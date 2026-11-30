@@ -18,6 +18,7 @@ from ._time import _validate_rfc3339
 
 
 _MAX_COUNTER_DIGITS = MAX_DECIMAL_ADJUSTED_EXPONENT + 1
+_MAX_COUNTER = 10**_MAX_COUNTER_DIGITS - 1
 
 
 def _ranged(value: object, name: str, maximum: int | None = None) -> Decimal:
@@ -28,7 +29,13 @@ def _ranged(value: object, name: str, maximum: int | None = None) -> Decimal:
 
 
 def _integer(value: object, name: str) -> int:
-    number = _ranged(value, name)
+    if isinstance(value, int) and not isinstance(value, bool):
+        if not 0 <= value <= _MAX_COUNTER:
+            raise ValidationError(f"{name} is outside its range")
+        return int(value)
+    number = _number(value, name)
+    if number.is_signed() and not number.is_zero():
+        raise ValidationError(f"{name} is outside its range")
     _, digits, exponent = number.as_tuple()
     if len(digits) > _MAX_COUNTER_DIGITS or (
         not number.is_zero() and number.adjusted() >= _MAX_COUNTER_DIGITS
@@ -38,7 +45,13 @@ def _integer(value: object, name: str) -> int:
         return 0
     if exponent < 0 and any(digits[exponent:]):
         raise ValidationError(f"{name} must be mathematically integral")
-    return int(number)
+    if exponent < 0:
+        digits = digits[:exponent]
+    result = 0
+    for offset in range(0, len(digits), 9):
+        chunk = digits[offset:offset + 9]
+        result = result * 10**len(chunk) + int("".join(map(str, chunk)))
+    return result * 10**max(exponent, 0)
 
 
 _STATE = frozenset(("e_base", "e_trust", "location", "tier", "lineage", "generation"))

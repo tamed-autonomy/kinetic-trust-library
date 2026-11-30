@@ -168,21 +168,27 @@ class TrajectoryParseTests(unittest.TestCase):
                 self.assertEqual(actual, int(value))
         counter_digits = 6_145
         maximum_counter = 10**counter_digits - 1
-        excessive_coefficient = Decimal("1." + "0" * counter_digits)
+        excessive_coefficient = Decimal((0, (1,) + (0,) * counter_digits, -counter_digits))
         counter_paths = integer_paths + [("previous_state", "generation")]
         for path in counter_paths:
-            for value in (maximum_counter, Decimal("1E+6144")):
+            for value, expected in (
+                (maximum_counter, maximum_counter),
+                (Decimal((0, (9,) * counter_digits, 0)), maximum_counter),
+                (Decimal("1E+6144"), 10**6144),
+                (Decimal((0, (9,) * (counter_digits - 1) + (0,), -1)), 10**6144 - 1),
+            ):
                 data = adjacent_transaction(official_transaction())
                 _at(data, path[:-1])[path[-1]] = value
                 actual = self._parse(data)
                 for key in path:
                     actual = getattr(actual, key)
-                self.assertEqual(actual, int(value))
+                self.assertEqual(actual, expected)
             for bad in (
                 maximum_counter + 1,
                 Decimal("1E+6145"),
                 Decimal("1E+1000000000"),
                 excessive_coefficient,
+                Decimal((0, (9,) * counter_digits, -1)),
             ):
                 with self.subTest(path=path, unsafe_counter=bad):
                     data = adjacent_transaction(official_transaction())
