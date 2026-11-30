@@ -53,7 +53,7 @@ class InstalledExecutionObservationTests(unittest.TestCase):
 
     def test_missing_observation_has_no_non_execution_claim(self):
         v,s,raw,op,_=fixture();s["observation"]=None;s["observation_record_digest"]=None;raw["observation"]=None
-        self.assertEqual(self.evaluate(v,op).projection.effect,"unverified")
+        self.assertEqual(self.evaluate(v,op).projection.evidence_state,"unknown")
 
     def test_authenticated_absent_decision_and_unenforced_dispatch(self):
         v,s,raw,op,_=fixture();s["decision"]=None;raw["decision"]=None
@@ -82,5 +82,5 @@ class InstalledExecutionObservationTests(unittest.TestCase):
     def test_misbound_real_observation_retained_but_not_admitted_as_effect(self):
         v,s,raw,op,_=fixture();s["observation"]["decision_id"]="another-decision"
         r=self.evaluate(v,op)
-        self.assertEqual(r.projection.effect,"unverified")
+        self.assertEqual(r.projection.evidence_state,"unknown")
         self.assertFalse(r.projection.reportable_as_not_executed)

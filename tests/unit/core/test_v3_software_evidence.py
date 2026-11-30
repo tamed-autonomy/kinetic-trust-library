@@ -115,6 +115,21 @@ class SoftwareEvidenceTests(unittest.TestCase):
         f["state"]["assessment"]["capacityKnown"]=False
         result=self.evaluate(f);self.assertTrue(result.valid);self.assertIn("operation_assessment",result.undefined_classes)
 
+    def test_new_rfc_numeric_edges_never_produce_a_usable_decision(self):
+        # RFC software-substrate vectors S54-S56, adopted before v3 release.
+        for kind, value in (("novelty", -0.1), ("control_latency", 10.5),
+                            ("control_latency", True)):
+            f=evidence_fixture()
+            record=next(r for r in f["records"] if r["kind"] ==
+                        ("operation_assessment" if kind == "novelty" else kind))
+            if kind == "novelty":
+                record["value"]["novelty"] = value
+            else:
+                record["value"] = value
+            f["refresh"]()
+            with self.subTest(kind=kind, value=value), self.assertRaises(ValidationError):
+                self.evaluate(f)
+
     def test_supervision_level_capability_must_be_declared_and_authenticated(self):
         import rfc8785
         from kinetic_trust_library.v3.demand_supplier import _digest

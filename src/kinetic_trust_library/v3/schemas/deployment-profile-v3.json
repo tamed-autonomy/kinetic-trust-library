@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kinetic-trust-protocol.net/specs/schemas/v3/deployment-profile.json",
-  "title": "KTP Deployment Profile \u2014 Unreleased v3",
-  "description": "The unreleased v3 declaration surface for a KTP deployment (specifications/deployment-profile.md). This version replaces inactivity-based standing decay with a required binding to a scoped readiness profile while preserving historical resilience. The published v2 schema is archived separately as deployment-profile-legacy-v2.json. This schema constrains shape; identifier-level validity (signal IDs exist, alias-set membership, synthetic-signal normalization coverage) is validated against catalog/ by scripts/check-declarations.py \u2014 the catalogue stays the single source of those lists. The checker also enforces weight and threshold finiteness, the five Risk Factor weights' unit sum, envelope-threshold ordering, standing-policy binding shape, and Oracle membership uniqueness and quorum bounds; schema validation alone is insufficient for those semantic checks or current authorization.",
+  "title": "KTP Deployment Profile — Unreleased v3",
+  "description": "The unreleased v3 declaration surface for a KTP deployment (specifications/deployment-profile.md). This version replaces inactivity-based standing decay with a required binding to a scoped readiness profile while preserving historical resilience. The published v2 schema is archived separately as deployment-profile-legacy-v2.json. This schema constrains shape; identifier-level validity (signal IDs exist, alias-set membership, synthetic-signal normalization coverage) is validated against catalog/ by scripts/check-declarations.py — the catalogue stays the single source of those lists. The checker also enforces weight and threshold finiteness, the five Risk Factor weights' unit sum, envelope-threshold ordering, standing-policy binding shape, and Oracle membership uniqueness and quorum bounds; schema validation alone is insufficient for those semantic checks or current authorization.",
   "type": "object",
   "required": [
     "profile_id",
@@ -20,7 +20,7 @@
       "type": "string",
       "minLength": 1,
       "pattern": "^[a-z0-9][a-z0-9._-]*$",
-      "description": "Stable identifier for this deployment profile. Records reference the profile as <profile_id>@<version> \u2014 the normalization-profile identifier carried by [KTP-AUDIT] 3.2 sensor_health (per #72)."
+      "description": "Stable identifier for this deployment profile. Records reference the profile as <profile_id>@<version> — the normalization-profile identifier carried by [KTP-AUDIT] 3.2 sensor_health (per #72)."
     },
     "version": {
       "type": "integer",
@@ -103,7 +103,26 @@
             "items": {
               "$ref": "#/$defs/signal_id"
             }
+          },
+          "independence_evidence": {
+            "type": "string",
+            "format": "uri",
+            "minLength": 1,
+            "description": "Installed evidence/profile reference establishing independence under the relevant signal population rule; required semantically for claimed redundancy."
+          },
+          "independence_group": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Declared source/control/failure group for an independently redundant feed. Labels alone do not establish independence."
           }
+        },
+        "dependentRequired": {
+          "independence_group": [
+            "independence_evidence"
+          ],
+          "independence_evidence": [
+            "independence_group"
+          ]
         }
       }
     },
@@ -494,6 +513,224 @@
             "minLength": 1
           },
           "description": "What the zone may not do. A zone MUST NOT act beyond the authority its declaration limits."
+        }
+      }
+    },
+    "enclosure": {
+      "type": "object",
+      "description": "The Enclosure Domain of a ring in a nested deployment ([KTP-SENSORS] 2.3.6; [KTP-ZONES] 3.7). Present for a ring at depth 1 or more, absent at depth 0. reach is how far the enclosure's exposure reaches into the ring; at depth 1 or more it MUST be greater than 0. attenuation_per_class_step attenuates the enclosure's signed Risk Factor across each Class Step and is not the propagation decay of KTP-FEDERATION.",
+      "required": [
+        "reach",
+        "attenuation_per_class_step"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "reach": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "attenuation_per_class_step": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "update_interval_ms": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "hand_back": {
+      "type": "object",
+      "required": [
+        "default_endpoint",
+        "recipients",
+        "classes",
+        "decision_review",
+        "ledger"
+      ],
+      "additionalProperties": false,
+      "description": "Declared by an implementation that claims the hand-back capability (specifications/hand-back.md). Absent otherwise.",
+      "properties": {
+        "default_endpoint": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The hand-back endpoint a template-less refusal resolves to when the mint request names no channel."
+        },
+        "recipients": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "recipient",
+              "capacity_binding"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "recipient": {
+                "type": "string",
+                "minLength": 1
+              },
+              "capacity_binding": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "description": "Per recipient: the reviewed capacity binding through which KTP-ENFORCE evidences that recipient's human operational capacity. Delivery to a recipient whose capacity is exhausted parks the hand-back (specifications/hand-back.md, Section 4.1)."
+        },
+        "classes": {
+          "type": "object",
+          "required": [
+            "logistics",
+            "coordination",
+            "relational"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "logistics": {
+              "type": "object",
+              "required": [
+                "reissue_min_seconds",
+                "escalation_cap",
+                "window_seconds",
+                "ack_sla_seconds"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "reissue_min_seconds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "escalation_cap": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "window_seconds": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "ack_sla_seconds": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "coordination": {
+              "type": "object",
+              "required": [
+                "reissue_min_seconds",
+                "escalation_cap",
+                "window_seconds",
+                "ack_sla_seconds"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "reissue_min_seconds": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "escalation_cap": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "window_seconds": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "ack_sla_seconds": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "relational": {
+              "type": "object",
+              "required": [
+                "reissue_min_seconds",
+                "escalation_cap",
+                "window_seconds",
+                "ack_sla_seconds"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "reissue_min_seconds": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "escalation_cap": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "window_seconds": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "ack_sla_seconds": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "description": "Per consequence class: the minimum reissue_not_before, the escalation cap, the hysteresis window, and the acknowledgment ceiling. The minimum is greater than zero for Coordination and Relational."
+        },
+        "decision_review": {
+          "type": "object",
+          "required": [
+            "sampling_rate",
+            "triggers",
+            "uniform_approval_threshold"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "sampling_rate": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "triggers": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "uniform_approval_threshold": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "description": "The exogenous schedule of decision meaningfulness: sampling rate, outcome triggers, and the run of uniform approvals that is a finding."
+        },
+        "ledger": {
+          "type": "object",
+          "required": [
+            "owner",
+            "retention_days"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "owner": {
+              "type": "string",
+              "minLength": 1
+            },
+            "retention_days": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "hostile_facing_surfaces": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Surfaces on which the zone declares full wire silence toward unmanaged traffic."
         }
       }
     }

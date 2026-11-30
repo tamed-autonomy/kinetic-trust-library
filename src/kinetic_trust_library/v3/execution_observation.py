@@ -1,7 +1,7 @@
 """Deterministic Core §7.6 execution-boundary observation classification.
 
 Private authenticated semantic inputs, not audit wire records. In this contract
-`executed` means observed dispatch, not #139 downstream effect confirmation.
+Dispatch is an execution-boundary observation, never downstream effect confirmation.
 Recording a failure/opening a breach are returned obligations, never asserted
 side effects. A decision alone supplies no observation of execution or its lack.
 """
@@ -63,7 +63,8 @@ class ExecutionObservation:
 
 @dataclass(frozen=True,slots=True)
 class ExecutionObservationProjection:
-    effect: str
+    evidence_state: str
+    effect_claimed: bool
     reason: str
     bypass: bool
     conformance_failure_record_required: bool
@@ -82,18 +83,18 @@ def classify_execution_observation(*,scope,decision,observation,enforcement_poin
             or observation is not None and type(observation) is not ExecutionObservation
             or type(enforcement_point_present) is not bool):
         raise ValidationError("exact execution observation inputs required")
-    def result(effect,reason,bypass=False):
-        return ExecutionObservationProjection(effect,reason,bypass,bypass,bypass,effect=="not-executed")
-    if decision is not None and decision.scope!=scope:return result("unverified","EXECUTION_DECISION_SCOPE")
-    if observation is None:return result("unverified","EXECUTION_OBSERVATION_ABSENT")
-    if observation.scope!=scope:return result("unverified","EXECUTION_OBSERVATION_SCOPE")
+    def result(state,reason,bypass=False):
+        return ExecutionObservationProjection(state,False,reason,bypass,bypass,bypass,state=="withheld")
+    if decision is not None and decision.scope!=scope:return result("unknown","EXECUTION_DECISION_SCOPE")
+    if observation is None:return result("unknown","EXECUTION_OBSERVATION_ABSENT")
+    if observation.scope!=scope:return result("unknown","EXECUTION_OBSERVATION_SCOPE")
     if decision is None:
         if observation.kind=="dispatch" and not enforcement_point_present:
-            return result("executed","EXECUTION_UNENFORCED_BYPASS",True)
-        return result("unverified","EXECUTION_DECISION_MISSING")
+            return result("dispatched","EXECUTION_UNENFORCED_BYPASS",True)
+        return result("unknown","EXECUTION_DECISION_MISSING")
     if (observation.decision_id!=decision.decision_id or observation.decision_digest!=decision.record_digest
             or observation.observed_at<decision.decided_at):
-        return result("unverified","EXECUTION_OBSERVATION_BINDING")
-    if observation.kind=="non_dispatch":return result("not-executed","EXECUTION_NON_DISPATCH_OBSERVED")
-    return result("executed","EXECUTION_DISPATCH_OBSERVED" if decision.execution_permitted
+        return result("unknown","EXECUTION_OBSERVATION_BINDING")
+    if observation.kind=="non_dispatch":return result("withheld","EXECUTION_NON_DISPATCH_OBSERVED")
+    return result("dispatched","EXECUTION_DISPATCH_OBSERVED" if decision.execution_permitted
                   else "EXECUTION_DENIAL_BYPASS",not decision.execution_permitted)

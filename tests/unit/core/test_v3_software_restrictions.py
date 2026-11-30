@@ -58,7 +58,7 @@ class SoftwareRestrictionTests(unittest.TestCase):
 
     def test_source_restriction_subset_not_trusted_fixture_authorization(self):
         original=(Path(__file__).parents[3]/"spec/proposals/software-substrate-execution-v1.json").read_bytes()
-        self.assertEqual(hashlib.sha256(original).hexdigest(),"f9fe44b3bc3cf5cbffb387ce246a2af04707ec8d7f67de0f882efef9aca944a3")
+        self.assertEqual(hashlib.sha256(original).hexdigest(),"b0f6efad9f71e8815db8cc64d633c52f77097a667cb565c9f997e646c084185d")
         raw=json.loads(original)
         selected={"S01-current-bound-action","S02-existing-supervision-floor","S03-existing-ceiling","S04-earlier-veto",
             "S28-capacity-unknown-conservative","S29-capacity-veto","S35-repair-path-unverified","S36-supervision-unavailable-stable","S37-repair-capacity-monotonic",

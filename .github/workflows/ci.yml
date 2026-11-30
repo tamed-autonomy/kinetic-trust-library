@@ -29,6 +29,8 @@ jobs:
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Install unit test dependencies
+        run: python -m pip install --disable-pip-version-check --no-input ".[v3-proofs]"
       - name: Run base tests and examples 01-03
         env:
           PYTHONPATH: src
@@ -57,6 +59,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install provisional v3 proof dependencies
         run: python -m pip install --disable-pip-version-check --no-input ".[v3-proofs]"
+      - name: Check provisional v3 JSON members
+        run: python tools/check_json_members.py
       - name: Run unit tests including v3 proposal vectors
         env:
           PYTHONPATH: src
@@ -113,7 +117,7 @@ jobs:
           test -f "$SDIST"
           test "$(find dist -maxdepth 1 -name '*.whl' | wc -l)" -eq 1
           test "$(find dist -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 1
-          python -c 'import email.parser,sys,zipfile; wheel=zipfile.ZipFile(sys.argv[1]); names=wheel.namelist(); metadata_name=next(name for name in names if name.endswith(".dist-info/METADATA")); metadata=email.parser.Parser().parsestr(wheel.read(metadata_name).decode()); requirements=metadata.get_all("Requires-Dist", []); payload=[name for name in names if ".dist-info/" not in name]; assert metadata["Name"] == "kinetic-trust-library"; assert metadata["Version"] == "2.1.0"; assert metadata["License-Expression"] == "Apache-2.0"; assert "Specification, https://github.com/nmcitra/ktp-rfc/tree/v2.1.0" in metadata.get_all("Project-URL", []); assert len(requirements) == 1 and requirements[0].startswith("cryptography") and "extra ==" in requirements[0]; assert payload and all(name.startswith("kinetic_trust_library/") for name in payload)' "$WHEEL"
+          python -c 'import email.parser,sys,zipfile; wheel=zipfile.ZipFile(sys.argv[1]); names=wheel.namelist(); metadata_name=next(name for name in names if name.endswith(".dist-info/METADATA")); metadata=email.parser.Parser().parsestr(wheel.read(metadata_name).decode()); requirements=metadata.get_all("Requires-Dist", []); payload=[name for name in names if ".dist-info/" not in name]; assert metadata["Name"] == "kinetic-trust-library"; assert metadata["Version"] == "2.1.0"; assert metadata["License-Expression"] == "Apache-2.0"; assert "Specification, https://github.com/nmcitra/ktp-rfc/tree/v2.1.0" in metadata.get_all("Project-URL", []); assert set(metadata.get_all("Provides-Extra", [])) == {"cryptography", "v3-proofs"}; assert len(requirements) == 4 and sum(req.startswith("cryptography") for req in requirements) == 2 and sum(req.startswith("rfc8785") for req in requirements) == 1 and sum(req.startswith("jsonschema") for req in requirements) == 1 and all("extra ==" in req for req in requirements); assert payload and all(name.startswith("kinetic_trust_library/") for name in payload)' "$WHEEL"
           python -c 'import sys,tarfile; names=tarfile.open(sys.argv[1], "r:gz").getnames(); assert any("/src/kinetic_trust_library/" in name for name in names); assert not any("/src/kinetic_trust_core/" in name for name in names); source_payload=[name.split("/src/", 1)[1] for name in names if "/src/" in name]; assert source_payload and all(name.startswith("kinetic_trust_library/") for name in source_payload); required=("/README.md", "/LICENSE", "/NOTICE", "/examples/"); assert all(any(part in name for name in names) for part in required)' "$SDIST"
       - name: Install the wheel and run source-distribution examples
         shell: bash
