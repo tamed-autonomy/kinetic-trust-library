@@ -11,7 +11,7 @@ from kinetic_trust_library.v3.installed_demand import (
 )
 
 
-VECTORS = Path(__file__).parents[3] / "spec/proposals/demand-supplier-v1.json"
+VECTORS = Path(__file__).parents[3] / "spec/proposals/demand-supplier-signed-local-fixture-v1.json"
 
 
 class FixtureAdapter:

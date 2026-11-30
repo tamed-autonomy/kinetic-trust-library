@@ -28,8 +28,8 @@
     {
       "path": "spec/proposals/trust-proof-v3.json",
       "source_path": "specifications/conformance/trust-proof-v3.json",
-      "source_commit": "81eed0a37845edb572bb4e541681309ac8770686",
-      "sha256": "3e1f6f641f46a66d69f2b7739a2dffe5756f5738ac69e5fbf0176955107249d3"
+      "source_commit": "2283b2e71032799e9e5e7e493d7b4b8dc41db3a3",
+      "sha256": "1ee23d8a12ad05eded802a433fb9eaebfe7e7df23e110bc3f939ad16e8fbacfe"
     },
     {
       "path": "src/kinetic_trust_library/v3/schemas/request-binding-v1.json",
@@ -46,8 +46,8 @@
     {
       "path": "spec/proposals/request-binding-v1.json",
       "source_path": "specifications/conformance/request-binding-v1.json",
-      "source_commit": "0330fea4c21f5fc33942e85031596c705198cf34",
-      "sha256": "85997aa73de8b51e3598bf0d607a27ae5ff740e2f5dd133cfcbfddabecefe9b4"
+      "source_commit": "8e868f0738cf5b15969ff776c838cde2b84ea32b",
+      "sha256": "2b7bada4cd00290d0af61c5e4407659a924a9a27b35dfeca713175cf2e6b3283"
     },
     {
       "path": "src/kinetic_trust_library/v3/schemas/decision-geometry-v1.json",
@@ -64,8 +64,8 @@
     {
       "path": "spec/proposals/decision-geometry-v1.json",
       "source_path": "specifications/conformance/decision-geometry-v1.json",
-      "source_commit": "a9e285f14fe962dca620f2ceaf09963bb988b336",
-      "sha256": "fb3eab13fe25544b1d26ac8739c498fdeb318ad58e169976416d14f597b61513"
+      "source_commit": "bbebc59c8d90c5fb4fa4b14b562416b6ecf68c73",
+      "sha256": "903ba46467fefd13d50a0c592f8d676a6a3acd302eedff0692afe8e73992452c"
     },
     {
       "path": "spec/proposals/demand-input-v1.json",
@@ -106,14 +106,14 @@
     {
       "path": "spec/proposals/external-root-v1.json",
       "source_path": "specifications/conformance/external-root-v1.json",
-      "source_commit": "81eed0a37845edb572bb4e541681309ac8770686",
-      "sha256": "1480384cf58b175c775209f7377f01f3b136a8434d07c56155caeb927c2da3af"
+      "source_commit": "2283b2e71032799e9e5e7e493d7b4b8dc41db3a3",
+      "sha256": "58120d45641339fbd31f4dcda808747b210b28d2e31d45d7649e2f8c1bec4b41"
     },
     {
       "path": "spec/proposals/missing-evidence-v1.json",
       "source_path": "specifications/conformance/missing-evidence-v1.json",
-      "source_commit": "f81824ae41af8089db9763f257a6479fb6bcaab6",
-      "sha256": "643d57231090523d6661367e817074a09c3dae0e3fa818f6399f8b261074950e"
+      "source_commit": "399837ca12d51f2ce0bd2ebbc444e41716313ce9",
+      "sha256": "2aa9b199ef3478e2b6ff279d85faaaf537c86a0c3c6a3ce0212fea3336f755ec"
     },
     {
       "path": "src/kinetic_trust_library/v3/schemas/sensor-config-v3.json",

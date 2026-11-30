@@ -21,7 +21,7 @@ class ExecutionObservationTests(unittest.TestCase):
 
     def test_EO01_dispatch_after_denial_requires_breach_and_failure_record(self):
         r=self.classify()
-        self.assertEqual(r.effect,"executed")
+        self.assertEqual(r.evidence_state,"dispatched")
         self.assertTrue(r.bypass)
         self.assertTrue(r.conformance_failure_record_required)
         self.assertTrue(r.breach_record_required)
@@ -30,14 +30,14 @@ class ExecutionObservationTests(unittest.TestCase):
     def test_EO02_missing_observation_never_proves_non_execution(self):
         for permitted,level in ((False,"silent_veto"),(True,"stable")):
             r=self.classify(decision=replace(self.decision,execution_permitted=permitted,supervision=level),observation=None)
-            self.assertEqual(r.effect,"unverified")
+            self.assertEqual(r.evidence_state,"unknown")
             self.assertFalse(r.reportable_as_not_executed)
             self.assertFalse(r.breach_record_required)
 
     def test_EO03_observed_non_dispatch_even_after_permit(self):
         r=self.classify(decision=replace(self.decision,execution_permitted=True,supervision="stable"),
                         observation=replace(self.observation,kind="non_dispatch"))
-        self.assertEqual(r.effect,"not-executed")
+        self.assertEqual(r.evidence_state,"withheld")
         self.assertTrue(r.reportable_as_not_executed)
         self.assertFalse(r.bypass)
 
@@ -57,7 +57,7 @@ class ExecutionObservationTests(unittest.TestCase):
                          replace(self.observation,decision_digest="sha256:"+"c"*64),
                          replace(self.observation,observed_at=89)]
         for obs in alternatives:
-            with self.subTest(obs=obs):self.assertEqual(self.classify(observation=obs).effect,"unverified")
+            with self.subTest(obs=obs):self.assertEqual(self.classify(observation=obs).evidence_state,"unknown")
 
     def test_independent_gate_denial_is_not_confused_with_stable_supervision(self):
         self.assertTrue(self.classify(decision=replace(self.decision,supervision="stable")).bypass)
@@ -76,11 +76,13 @@ class ExecutionObservationTests(unittest.TestCase):
         for vector in suite["vectors"]:
             given=vector["given"];d=given["decision"];obs=given["observation"]
             decision=replace(self.decision,decision_id=d["id"],execution_permitted=d["supervision"]!="silent_veto",
-                             supervision="stable" if d["supervision"]=="allow" else "silent_veto")
+                             supervision="stable" if d["supervision"]=="stable" else "silent_veto")
             observation=None if obs is None else replace(self.observation,decision_id=obs["boundTo"],kind=obs["kind"])
             result=self.classify(decision=decision,observation=observation)
             with self.subTest(vector=vector["id"]):
-                self.assertEqual(result.effect,vector["expect"]["effect"])
+                self.assertEqual(result.evidence_state,vector["expect"]["evidenceState"])
+                if "effectClaimed" in vector["expect"]:
+                    self.assertEqual(result.effect_claimed,vector["expect"]["effectClaimed"])
                 if "bypassOfEnforcementBoundary" in vector["expect"]:
                     self.assertEqual(result.bypass,vector["expect"]["bypassOfEnforcementBoundary"])
                 if vector["expect"].get("breachRecordOpened"):

@@ -16,7 +16,7 @@ class ClaimSubstrateAssessment:
     accepted: bool
     reason: str
     level: str | None
-    specified_test_ids_run_under: tuple[str,str] | None
+    specified_test_ids_run_under: str | None
     evidence_verified: bool
     runtime_conformance_established: bool
 
@@ -31,7 +31,7 @@ def assess_claim_substrate(claim,*,profiles_in_set):
     retains explicitly unverified evidence and runtime conformance.
     """
     if (type(profiles_in_set) is not tuple or len(profiles_in_set)>4096
-            or any(type(p) is not tuple or len(p)!=2 or any(not _literal(v) for v in p) for p in profiles_in_set)
+            or any(not _literal(p) for p in profiles_in_set)
             or len(set(profiles_in_set))!=len(profiles_in_set)):
         raise ValidationError("RFC-set substrate inventory must be immutable, exact and unambiguous")
     accepted=False;reason="CLAIM_METADATA_INVALID";profile=None;level=None
@@ -42,8 +42,8 @@ def assess_claim_substrate(claim,*,profiles_in_set):
                 and claim["status"] in ("proposed","specified","tested","independently reproduced")):
             candidate=claim.get("substrateProfile")
             reason="CLAIM_SUBSTRATE_MISSING"
-            if type(candidate) is dict and set(candidate)=={"id","version"} and all(_literal(candidate[k]) for k in ("id","version")):
-                profile=(candidate["id"],candidate["version"])
+            if type(candidate) is dict and set(candidate)=={"id"} and _literal(candidate["id"]):
+                profile=candidate["id"]
                 accepted=profile in profiles_in_set
                 reason="CLAIM_SUBSTRATE_RECOGNIZED" if accepted else "CLAIM_SUBSTRATE_NOT_IN_SET"
     result=object.__new__(ClaimSubstrateAssessment)
