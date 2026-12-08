@@ -34,7 +34,7 @@ Issues = "https://github.com/tamed-autonomy/kinetic-trust-library/issues"
 Specification = "https://github.com/nmcitra/ktp-rfc/tree/v2.1.0"
 
 [project.optional-dependencies]
-cryptography = ["cryptography>=50.0.0,<51"]
+cryptography = ["cryptography>=50.0.0,<52"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kinetic_trust_library"]
