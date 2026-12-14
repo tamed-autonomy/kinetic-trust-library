@@ -43,7 +43,12 @@ from .human_eligibility import InstalledHumanEligibilityVerifier
 from .human_capacity import InstalledHumanCapacityVerifier
 
 
+KTP_SPEC_TAG = "v3.0.0"
+KTP_SPEC_COMMIT = "34408d4a77834fa32fec87c9dc5ce484b06401ba"
+
+
 __all__=(
+    "KTP_SPEC_TAG", "KTP_SPEC_COMMIT",
     "validate_deployment_declaration","InstalledCounterpartyHandBackVerifier","CounterpartyHandBackAssessment",
     "KTPError","ValidationError","ProofFormatError",
     "NativeCoreContext","NativeCoreProjection","project_classified_native_core","NativeEnvelopeThresholds","project_comparable_envelope",

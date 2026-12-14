@@ -17,7 +17,6 @@ class TrajectoryTests(unittest.TestCase):
         for kind in ("Ed448","ES384","Ed25519"):
             with self.subTest(kind=kind):
                 record=json.loads(json.dumps(vectors["cases"][0]["record"]))
-                record["oracle_attestation"]["risk_factors"].pop("moment_criticality")
                 record.update(conformance_level=3,evaluation_profile_digest=t.digest({"fixture":"level3-profile"},3))
                 keys={};private={}
                 for role,byte in (("agent",17),("oracle",34)):
@@ -89,10 +88,6 @@ class TrajectoryTests(unittest.TestCase):
             record["agent_signature"]=sign(t.body(record),"agent")
             record["oracle_attestation"]["oracle_signature"]=sign(t.oracle_payload(record),"oracle")
             record["record_hash"]=t.record_digest(record)
-        for index,record in enumerate(records):
-            record["oracle_attestation"]["risk_factors"].pop("moment_criticality")
-            if index:record["previous_hash"]=records[index-1]["record_hash"]
-            seal(record)
         expected={**cases[0]["trusted_context"],"minimum_record_format":"ktp-trajectory-v3"}
         now=1800000000
         state=dict(checked_at=now,context=expected,head=t.head_binding(records[0]),predecessor=None,predecessor_context=None,migration=None)
@@ -169,7 +164,11 @@ class TrajectoryTests(unittest.TestCase):
         self.assertEqual(verify(records[1]).reason,"TRAJECTORY_VERIFIED")
         state.update(head=t.head_binding(records[0]),predecessor=None,predecessor_context=None)
         expected.pop("federated_sponsorship_profile_digest");verifier=original_verifier;adapter.genesis_binding=None
-        self.assertEqual(verify(cases[0]["record"]).reason,"TRAJECTORY_INVALID")
+        legacy_shape = json.loads(json.dumps(cases[0]["record"]))
+        legacy_shape["oracle_attestation"]["risk_factors"]["moment_criticality"] = 0.1
+        seal(legacy_shape)
+        state["head"] = t.head_binding(legacy_shape)
+        self.assertEqual(verify(legacy_shape).reason,"TRAJECTORY_INVALID")
         state.update(head=t.head_binding(records[1]),predecessor=records[0],predecessor_context=expected)
         self.assertEqual(verify(records[1]).reason,"TRAJECTORY_VERIFIED")
         changed=json.loads(json.dumps(records[1]));changed["action"]["details"]["nested"]["enabled"]=False

@@ -28,8 +28,8 @@
     {
       "path": "spec/proposals/trust-proof-v3.json",
       "source_path": "specifications/conformance/trust-proof-v3.json",
-      "source_commit": "2283b2e71032799e9e5e7e493d7b4b8dc41db3a3",
-      "sha256": "1ee23d8a12ad05eded802a433fb9eaebfe7e7df23e110bc3f939ad16e8fbacfe"
+      "source_commit": "34408d4a77834fa32fec87c9dc5ce484b06401ba",
+      "sha256": "922129d3291eaf9104402d783913955d8f77aab1f9346f5b4dd9267a9881d1fc"
     },
     {
       "path": "src/kinetic_trust_library/v3/schemas/request-binding-v1.json",
