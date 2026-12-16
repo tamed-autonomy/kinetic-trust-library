@@ -96,13 +96,9 @@ does not renew them. The next recheck can be earlier than signed-artifact expiry
 | A single positive component result | Composed current prerequisites, actual grant/template, applicable conditional software checks and Service commit conditions. |
 | Software-only standing/proof assumptions | Separate signed-act standing, person proof, eligibility and independently reviewed human measurements. |
 
-Before adopting the final tag, compare its exact source/schema/vector set with
-the retained [release inventory](traceability/v3-release-set.md), resolve the
-listed normative conflicts, apply localized changes and run the full regression
-and installed-package gates. Then switch the root exports to the candidate API,
-change package/spec metadata together, update the adoption examples and verify
-the consuming Service's independently owned source/fencing integration. Publish
-only after deliberate release approval. This branch has no PR or merge.
+The prerelease package root and RFC pin already target v3.0.0. Final release
+qualification still requires applicable tagged cases, installed-package checks,
+and verification of Service composition with product-owned sources and fences.
 
 Wire-number precision, final person trajectory and imported/local composition,
 person-proof prose reconciliation and stronger named crypto/receipt profiles
