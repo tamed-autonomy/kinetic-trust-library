@@ -4,7 +4,9 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Literal
 
-from kinetic_trust_library import EvaluationBundle, EvaluationRequest, RejectedRequest
+from kinetic_trust_library.models.envelope import EvaluationBundle
+from kinetic_trust_library.models.envelope import EvaluationRequest
+from kinetic_trust_library.models.envelope import RejectedRequest
 from kinetic_trust_library.core import evaluate
 from kinetic_trust_library.models.action import (
     ActionDemandDeclaration,

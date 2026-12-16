@@ -1,19 +1,10 @@
 # Candidate native 3.0 API and adoption
 
-Use `kinetic_trust_library.v3.api` for the reviewed high-level entry points.
-Detailed Source records and additional selected policies remain in their
-component modules. Install the `v3-proofs` extra for canonical JSON, schema and
-cryptographic operations. Importing the candidate API needs no optional
-dependencies. Native modules have no direct legacy runtime dependencies and load
-with those modules blocked under the tested future minimal package root. The
-current released package root still initializes legacy models until the
-deliberate root API cutover.
-
-The package root, published version and RFC pin still identify the released
-2.1.0 surface. This candidate namespace implements pinned untagged proposals;
-importing it establishes no final 3.0 release or deployment conformance claim.
-The final adoption will deliberately switch the root API/version/pin. Native
-processing already rejects incompatible wire contracts and has no v2 fallback.
+Import the native API from `kinetic_trust_library` or
+`kinetic_trust_library.v3.api`. Both expose the same entry points and immutable
+RFC v3.0.0 pin. Install the `v3-proofs` extra for canonical JSON, schema and
+cryptographic operations. The prerelease still includes historical modules
+for the v2 examples. Native evaluation uses the v3 contracts throughout.
 
 ## Provisional Celestial calculations
 

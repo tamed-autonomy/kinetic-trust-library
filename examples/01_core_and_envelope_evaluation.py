@@ -1,4 +1,5 @@
-from kinetic_trust_library import EvaluationBundle, EvaluationRequest
+from kinetic_trust_library.models.envelope import EvaluationBundle
+from kinetic_trust_library.models.envelope import EvaluationRequest
 from kinetic_trust_library.core import evaluate
 
 from _support import (

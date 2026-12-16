@@ -360,7 +360,7 @@ importlib.metadata.entry_points()
         self.assertEqual(project["version"], "3.0.0.dev0")
         self.assertEqual(
             project["urls"]["Specification"],
-            "https://github.com/nmcitra/ktp-rfc/tree/v2.1.0",
+            "https://github.com/nmcitra/ktp-rfc/tree/v3.0.0",
         )
         self.assertEqual(project["dependencies"], [])
         self.assertEqual(
