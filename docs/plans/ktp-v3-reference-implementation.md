@@ -1,0 +1,46 @@
+# KTP v3.0.0 reference implementation plan
+
+Baseline: [Ostrom v3.0.0](https://github.com/nmcitra/ktp-rfc/tree/v3.0.0), commit `34408d4a77834fa32fec87c9dc5ce484b06401ba`. The prior audit covered Library `e8ae5e0`. Service's inspected checkout still declares a 1.x Library dependency. Inventory both implementation heads and their published packages at kickoff.
+
+## Architecture
+
+| Owner | Contract |
+| --- | --- |
+| Library | Deterministic RFC evaluation, canonical artifact parsing and encoding, cryptographic checks, derived decisions and commit conditions. Expose stable typed inputs and results and injectable clock, key and evidence interfaces where required. |
+| Service | Replaceable synchronous composition through Library's public API. Map the actual invocation and authenticated provider inputs to Library calls, preserve exact signed bytes and typed decision outcomes, and present the outcome and conditions to the enforcing product. |
+| Reference deployment examples | Wire the two packages to concrete adapters. Demonstrate authenticated ingress, durable replay and audit, guarded dispatch, and recovery with a local reproducible deployment. Keep adapters outside both runtime packages. |
+| Product and providers | Own authentication and evidence truth, policy configuration, storage, transport, keys, enforcement, effects, operations and human workflows. |
+
+Flow: product reconstructs the actual invocation → Service invokes Library for proof/request binding, current readiness and applicable gates → Library returns a typed decision with supervision, constraints, bound context and earliest expiry → Service returns the decision and conditions → the product revalidates current state and atomically admits the exact permitted effect, then records the observed outcome. For remote effects, use a durable dispatch contract with target idempotency and reconciliation after uncertain outcomes. A delivery acknowledgment cannot establish execution. Failed prerequisites, stale snapshots and unsupported profiles terminate the applicable path without authority.
+
+Expose pure Library evaluation independently of Service. Service may improve ergonomics but preserves Library's policy and wire semantics. Bind installed policy and protocol selections independently of incoming artifacts. Keep the v3 path native throughout. Preserve v2 releases for historical users and require fresh v3 issuance where the RFC requires it.
+
+## Work and acceptance gates
+
+| Phase | Work | Exit evidence |
+| --- | --- | --- |
+| 1. Establish scope | Inventory normative clauses across the tagged series, companion specifications, schema dependencies and all 35 tagged suites. Record clause/role, applicability, owner, implementation symbol, vector case, evidence and status. Use statuses implemented and verified, partial, missing, optional unsupported, upstream ambiguity and external obligation. | Every clause has a disposition. Every required case has a named harness or a tracked gap. Tag, build, declarations and artifact digests are pinned. |
+| 2. Reconcile Library | Refresh tagged schema closures and vectors. Exercise trajectory signatures unchanged and use separate negative fixtures. Carry supplier fixture discrepancy upstream and keep the local corrected cases separate. Qualify common Core semantics (Soul, five factors, standing, tier, capacity and demand), full proof verification, request binding, geometry and readiness first. | Tagged cases run through public paths against expected outcomes. Preserve actual failures in the report. Confirm installed-package resource closure and reproducibility. |
+| 3. Complete Library profiles | Trace boundary and governance, adjudication, person standing and eligibility, repair and hand-back, federation and nested zones, observation, privacy, trajectory and migration. Resolve verified deterministic gaps. Qualify stronger crypto and explicitly selected optional capabilities. Celestial needs a named Extended Trust Proof contract before implementing issuance/verification, trajectory binding and arrival validation. Emergency and Oracle mesh need their own reviewed contracts and runtime harnesses. | Pure rules and signed artifact cases pass for each implemented profile. Missing/unsupported profiles fail safely. Record RFC limits and ambiguities, including issue #238 and the ordinary/Celestial lifetime boundary. |
+| 4. Compose Service | Adopt the public v3 Library API through one ordinary software path, then add applicable person, federation, continuing-use, repair and optional profile paths. Document provider contracts with input provenance, deadlines, error outcomes, exact bytes and commit bindings. | The same signed case produces the same protocol result through Library and Service. Test stale sources, failed clocks, replay, concurrent admission, changed policy or keys, queue delay and absent observations against the assembled reference deployment. |
+| 5. Qualify and release | Build a clean v3 wheel and source distribution, finalize package pins and public exports, run both installed artifacts together, document migration, then publish versioned examples and evidence with the release. | A third party can install both packages, run an allow and a denial, reproduce role results, and see which profiles and deployment guarantees were exercised. |
+
+## Claims and release evidence
+
+Start with Library `core-evaluation-v1` and `trust-proof-verifier-v1`. Qualify `evaluator-pdp-v1` against the Service assembly when its authenticated invocation and gate cases pass. Assess `oracle-issuer-v1` with installed sources and keys. Exercise `pep-enforcement-v1`, `flight-recorder-v1` and `transport-federation-v1` on concrete deployment adapters before making claims for those roles. Basic, Standard and Full require whole-deployment evidence.
+
+Publish the exact build, declaration digest, suite paths and hashes, harness revision, environment, schedules, per-case expected and observed results, and scope limits. Separate upstream defects from implementation defects. For the five tagged demand-supplier positives with stale digests, record the failing tagged expectation and test the corrected fixture under its own provenance. Resolve claim impact through an upstream correction or a documented scope and status consistent with the RFC. Use independently reproduced status only after actual independent reproduction.
+
+Provide an install-from-release quickstart, Library-only examples, a runnable two-package reference deployment, adapter contracts, a v2 migration guide and a role/capability matrix. Demonstrate three end-to-end paths: a permitted operation, a safe rejection under missing or stale evidence, and restart/recovery with no duplicate effect or fabricated success. Add two-zone interoperability and other profile-specific scenarios as their roles qualify.
+
+The initial supported profile is ordinary terrestrial v3. Full RFC coverage across both projects and their reference deployment also requires disposition of all other profiles. Track each unsupported optional profile as outstanding scope if the goal is complete feature coverage. An upstream ambiguity stays visible until resolved or narrowly profiled with its interpretation documented.
+
+## Initial Core and proof evidence
+
+| Tagged suite | Current evidence | Remaining qualification |
+| --- | --- | --- |
+| Trust Proof v3 | Exact tagged fixture pinned in the snapshot manifest. The complete verifier test exercises published ordered outcomes under fixture schema composition. | Run through the supported installed policy and package, and bind the report to that policy and build. |
+| Capacity gate | Native capacity projection has focused regression coverage. | Execute the tagged capacity cases through the native envelope, including missing inputs, malformed numbers, and threshold boundaries. |
+| Core levels | Tagged cases describe the common semantic contract across levels. | Build a case runner that resolves referenced capacity cases and verifies equal semantic results under identical inputs. |
+| Aggregation empty window | Existing catalog tests reference the v2.1.0 copy. | Verify tagged provenance and exercise the v3 unknown evidence and restriction path. |
+| Demand input | Native capacity tests include the worked example and preserve the unrounded intermediate. | Execute the full tagged demand-input suite. Keep demand-supplier signing evidence separate and retain the upstream discrepancy in the report. |

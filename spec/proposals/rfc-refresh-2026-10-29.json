@@ -1,0 +1,128 @@
+{
+  "status": "provisional-untagged",
+  "snapshots": [
+    {
+      "path": "spec/proposals/trust-proof-schema-v3.json",
+      "source_path": "schemas/trust-proof.json",
+      "source_commit": "81eed0a37845edb572bb4e541681309ac8770686",
+      "sha256": "cf98e703433904a76fc0ff69bfe837bedd94cc0633cac812ebf85cc7e1c2e896"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/trust-proof-v3.json",
+      "source_path": "schemas/trust-proof.json",
+      "source_commit": "81eed0a37845edb572bb4e541681309ac8770686",
+      "sha256": "cf98e703433904a76fc0ff69bfe837bedd94cc0633cac812ebf85cc7e1c2e896"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/risk-factors-native-v3.json",
+      "source_path": "schemas/risk-factors.json",
+      "source_commit": "4ea1b6774dbe823659d305a4e5be4fa1af0e69ba",
+      "sha256": "e17eda845ec14627ec89f876cca96c945bb00eeb4041e567f201914467f5fdb8"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/transaction-record-v3.json",
+      "source_path": "schemas/transaction-record.json",
+      "source_commit": "4ea1b6774dbe823659d305a4e5be4fa1af0e69ba",
+      "sha256": "dbd17400707b5026588841f20daa7b6fa2fbef486d38775db6927928709ff87c"
+    },
+    {
+      "path": "spec/proposals/trust-proof-v3.json",
+      "source_path": "specifications/conformance/trust-proof-v3.json",
+      "source_commit": "34408d4a77834fa32fec87c9dc5ce484b06401ba",
+      "sha256": "922129d3291eaf9104402d783913955d8f77aab1f9346f5b4dd9267a9881d1fc"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/request-binding-v1.json",
+      "source_path": "schemas/request-binding.json",
+      "source_commit": "4ea1b6774dbe823659d305a4e5be4fa1af0e69ba",
+      "sha256": "a166b5bb5986a105bfc2a760aed806ae48627cd36e099c055ca853d90ffcbb58"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/request-proof-association-v1.json",
+      "source_path": "schemas/request-proof-association.json",
+      "source_commit": "4ea1b6774dbe823659d305a4e5be4fa1af0e69ba",
+      "sha256": "531ceb1e0f561a879052281b962cd4d615147e509ee73b8370759758f7109201"
+    },
+    {
+      "path": "spec/proposals/request-binding-v1.json",
+      "source_path": "specifications/conformance/request-binding-v1.json",
+      "source_commit": "8e868f0738cf5b15969ff776c838cde2b84ea32b",
+      "sha256": "2b7bada4cd00290d0af61c5e4407659a924a9a27b35dfeca713175cf2e6b3283"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/decision-geometry-v1.json",
+      "source_path": "schemas/decision-geometry.json",
+      "source_commit": "a9e285f14fe962dca620f2ceaf09963bb988b336",
+      "sha256": "e04fd8eb6fc18cb5e2ff337cb70fa036a2e8b5e1215b86d499d6e1b1de29dfbe"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/decision-geometry-carrier-v1.json",
+      "source_path": "schemas/decision-geometry-carrier.json",
+      "source_commit": "4ea1b6774dbe823659d305a4e5be4fa1af0e69ba",
+      "sha256": "23521e0e504da343c9bdf54630499d737b5e66f8b4315df0aa6ec4663d7092ee"
+    },
+    {
+      "path": "spec/proposals/decision-geometry-v1.json",
+      "source_path": "specifications/conformance/decision-geometry-v1.json",
+      "source_commit": "bbebc59c8d90c5fb4fa4b14b562416b6ecf68c73",
+      "sha256": "903ba46467fefd13d50a0c592f8d676a6a3acd302eedff0692afe8e73992452c"
+    },
+    {
+      "path": "spec/proposals/demand-input-v1.json",
+      "source_path": "specifications/conformance/demand-input-v1.json",
+      "source_commit": "35f4759693d2c93c45b422a27c7e44f4daf6f83c",
+      "sha256": "163bf5f7d7619b0789907f051e928803ea28c9fc1811cf92e875b3800229deec"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/trust-proof-composed-v3.json",
+      "source_path": "schemas/trust-proof.json",
+      "source_commit": "81eed0a37845edb572bb4e541681309ac8770686",
+      "sha256": "cf98e703433904a76fc0ff69bfe837bedd94cc0633cac812ebf85cc7e1c2e896"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/root-instrument-v3.json",
+      "source_path": "schemas/root-instrument.json",
+      "source_commit": "81eed0a37845edb572bb4e541681309ac8770686",
+      "sha256": "1cf06b10cbe14f8fb3c7ed0ba87ba09ef09e0f98b387663fdb28d908271c4d83"
+    },
+    {
+      "path": "spec/proposals/hand-back-v1.json",
+      "source_path": "specifications/conformance/hand-back-v1.json",
+      "source_commit": "5ea926338cb69a80fa9cf6a816334891acf9bed5",
+      "sha256": "fbf844191d50fba69f8bd65a7ce12582ab4f4dfad70e236d6997c1e74f2ed1dd"
+    },
+    {
+      "path": "spec/proposals/breach-reconciliation-v1.json",
+      "source_path": "specifications/conformance/breach-reconciliation-v1.json",
+      "source_commit": "c34d955287f55686338a67efd486dd6c86deccb4",
+      "sha256": "4fe56f6d23d8f305de1582b4992139e6c0d1254222852d8465596ca080e1a6e5"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/adjudication-token.json",
+      "source_path": "schemas/adjudication-token.json",
+      "source_commit": "5e3b9344780225153552fc0381faa0c8f5ac74f8",
+      "sha256": "205001af22bd6ac4e4c7e2d9520020e85ca5bf82ee527b5fd901190fe699d101"
+    },
+    {
+      "path": "spec/proposals/external-root-v1.json",
+      "source_path": "specifications/conformance/external-root-v1.json",
+      "source_commit": "2283b2e71032799e9e5e7e493d7b4b8dc41db3a3",
+      "sha256": "58120d45641339fbd31f4dcda808747b210b28d2e31d45d7649e2f8c1bec4b41"
+    },
+    {
+      "path": "spec/proposals/missing-evidence-v1.json",
+      "source_path": "specifications/conformance/missing-evidence-v1.json",
+      "source_commit": "399837ca12d51f2ce0bd2ebbc444e41716313ce9",
+      "sha256": "2aa9b199ef3478e2b6ff279d85faaaf537c86a0c3c6a3ce0212fea3336f755ec"
+    },
+    {
+      "path": "src/kinetic_trust_library/v3/schemas/sensor-config-v3.json",
+      "source_path": "schemas/sensor-config.json",
+      "source_commit": "f81824ae41af8089db9763f257a6479fb6bcaab6",
+      "sha256": "a0556ecb686884fbb5e28bd97d49a950a499203d19443a9f285693463660de27"
+    }
+  ],
+  "composition_note": "Provisional proof and Root schemas and vectors track RFC PR #201 at 81eed0a; other entries retain their individually pinned proposal heads. Historical snapshots remain archived; no final release claim.",
+  "refresh_phase": "late-proposal-update",
+  "last_verified_refresh": "2026-11-17"
+}

@@ -24,19 +24,11 @@ import unittest
 
 import kinetic_trust_library
 
-ROOT_EXPORTS = (
-    "DeploymentProfile",
-    "EvaluationBundle",
-    "EvaluationRequest",
-    "KTPError",
-    "KTP_SPEC_TAG",
-    "KTP_SPEC_COMMIT",
-    "RejectedRequest",
-    "ValidatedActionDemand",
-    "ValidationError",
-    "validate_absolute_uri",
-    "__version__",
-)
+from kinetic_trust_library.models.action import ValidatedActionDemand
+from kinetic_trust_library.models.profile import DeploymentProfile
+from kinetic_trust_library.v3 import api as native_api
+
+ROOT_EXPORTS = (*native_api.__all__, "validate_absolute_uri", "__version__")
 CORE_EXPORTS = ("evaluate",)
 PROOF_EXPORTS = ("AsyncTrustProofs", "TrustProofs")
 ERROR_EXPORTS = (
@@ -69,11 +61,11 @@ ERROR_EXPORTS = (
     "OutcomeUnknownError",
 )
 ROOT_TYPE_OWNERS = {
-    "DeploymentProfile": "kinetic_trust_library.models.profile",
-    "EvaluationBundle": "kinetic_trust_library.models.envelope",
-    "EvaluationRequest": "kinetic_trust_library.models.envelope",
-    "RejectedRequest": "kinetic_trust_library.models.envelope",
-    "ValidatedActionDemand": "kinetic_trust_library.models.action",
+    "validate_deployment_declaration": "kinetic_trust_library.v3.deployment_declaration",
+    "NativeEvaluationResult": "kinetic_trust_library.v3.native_evaluation",
+    "InstalledNativeEvaluationVerifier": "kinetic_trust_library.v3.native_evaluation",
+    "InstalledProofVerifier": "kinetic_trust_library.v3.complete_proof_verifier",
+    "InstalledExistingAssociationVerifier": "kinetic_trust_library.v3.existing_association",
 }
 EXPECTED_FOCUSED_EXPORTS = {
     "kinetic_trust_library.models.capacity": (
@@ -158,7 +150,10 @@ EXPECTED_FOCUSED_EXPORTS = {
         "compute_envelope", "require_validated_envelope_result",
     ),
     "kinetic_trust_library.core.por": (
-        "calculate_por", "require_validated_por_result",
+        "calculate_por", "classify_friction", "require_validated_por_result",
+    ),
+    "kinetic_trust_library.agent_identity": (
+        "validate_agent_uri", "validate_sponsorship_binding",
     ),
     "kinetic_trust_library.core.risk": ("calculate_risk",),
     "kinetic_trust_library.core.soul": (
@@ -239,11 +234,11 @@ class PublicSurfaceTests(unittest.TestCase):
                     self.assertFalse(hasattr(facade, name))
 
     def test_protocol_provenance_is_explicit_beside_library_version(self):
-        self.assertEqual(kinetic_trust_library.__version__, "2.1.0")
-        self.assertEqual(kinetic_trust_library.KTP_SPEC_TAG, "v2.1.0")
+        self.assertEqual(kinetic_trust_library.__version__, "3.0.0.dev0")
+        self.assertEqual(kinetic_trust_library.KTP_SPEC_TAG, "v3.0.0")
         self.assertEqual(
             kinetic_trust_library.KTP_SPEC_COMMIT,
-            "15520035267546e1035aad7beea0cc3cf9ef8f2c",
+            "34408d4a77834fa32fec87c9dc5ce484b06401ba",
         )
 
     def test_obsolete_observation_module_is_absent(self):
@@ -265,8 +260,8 @@ class PublicSurfaceTests(unittest.TestCase):
         """Catches private mapping types or process addresses in public repr."""
         from tests.unit.models.test_profile import complete_profile_declaration
 
-        first = kinetic_trust_library.DeploymentProfile.validate(complete_profile_declaration())
-        second = kinetic_trust_library.DeploymentProfile.validate(
+        first = DeploymentProfile.validate(complete_profile_declaration())
+        second = DeploymentProfile.validate(
             complete_profile_declaration()
         )
 
@@ -285,7 +280,7 @@ class PublicSurfaceTests(unittest.TestCase):
         self.assertEqual(tuple(kinetic_trust_library.__all__), ROOT_EXPORTS)
         self.assertNotIn("_common", kinetic_trust_library.__all__)
         self.assertEqual(set(namespace) - {"__builtins__"}, set(ROOT_EXPORTS))
-        self.assertEqual(kinetic_trust_library.__version__, "2.1.0")
+        self.assertEqual(kinetic_trust_library.__version__, "3.0.0.dev0")
         self.assertEqual(len(kinetic_trust_library.__all__), len(set(kinetic_trust_library.__all__)))
 
     def test_root_uri_validator_preserves_valid_values_and_rejects_malformed_values(self):
@@ -454,7 +449,7 @@ class PublicSurfaceTests(unittest.TestCase):
         from tests.unit.models.test_profile import complete_profile_declaration
 
         declaration = complete_profile_declaration()
-        profile = kinetic_trust_library.DeploymentProfile.validate(declaration)
+        profile = DeploymentProfile.validate(declaration)
         original_digest = profile.digest
         factor = profile.factor(FactorName.EVIDENCE_DENSITY)
         aggregation = factor.aggregation
@@ -495,10 +490,10 @@ class PublicSurfaceTests(unittest.TestCase):
             complete_profile_declaration,
         )
 
-        profile = kinetic_trust_library.DeploymentProfile.validate(
+        profile = DeploymentProfile.validate(
             complete_profile_declaration()
         )
-        action = kinetic_trust_library.ValidatedActionDemand.validate(
+        action = ValidatedActionDemand.validate(
             complete_action(),
             profile=profile,
             capability=complete_capability(),
@@ -507,9 +502,9 @@ class PublicSurfaceTests(unittest.TestCase):
         original_digest = action.digest
 
         with self.assertRaises(TypeError):
-            kinetic_trust_library.DeploymentProfile()
+            DeploymentProfile()
         with self.assertRaises(TypeError):
-            kinetic_trust_library.ValidatedActionDemand()
+            ValidatedActionDemand()
         self.assertIsInstance(action.granted_constraints, MappingProxyType)
         self.assertIsInstance(action.requested_constraints, MappingProxyType)
         self.assertIsInstance(action.capability.constraint_ceiling, MappingProxyType)

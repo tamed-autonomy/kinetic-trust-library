@@ -200,7 +200,10 @@ class DependencyPolicyTests(unittest.TestCase):
                 with self.subTest(path=path, line=line_number, action=action):
                     self.assertTrue(
                         owner in {"actions", "github"}
-                        or action == "pypa/gh-action-pypi-publish"
+                        or action in {
+                            "pypa/gh-action-pypi-publish",
+                            "zizmorcore/zizmor-action",
+                        }
                     )
                     self.assertRegex(revision, r"\A[0-9a-f]{40}\Z")
         self.assertGreater(found, 0)
@@ -349,20 +352,27 @@ importlib.metadata.entry_points()
     def test_core_source_boundary_has_no_forbidden_runtime_access(self):
         self.assertEqual(source_boundary_violations(PACKAGE_DIRECTORY), ())
 
-    def test_metadata_has_dependency_free_base_and_exact_crypto_extra(self):
+    def test_metadata_has_dependency_free_base_and_explicit_proof_extras(self):
         with (ROOT / "pyproject.toml").open("rb") as source:
             project = tomllib.load(source)["project"]
 
         self.assertEqual(project["name"], "kinetic-trust-library")
-        self.assertEqual(project["version"], "2.1.0")
+        self.assertEqual(project["version"], "3.0.0.dev0")
         self.assertEqual(
             project["urls"]["Specification"],
-            "https://github.com/nmcitra/ktp-rfc/tree/v2.1.0",
+            "https://github.com/nmcitra/ktp-rfc/tree/v3.0.0",
         )
         self.assertEqual(project["dependencies"], [])
         self.assertEqual(
             project["optional-dependencies"],
-            {"cryptography": ["cryptography>=50.0.0,<51"]},
+            {
+                "cryptography": ["cryptography>=50.0.0,<51"],
+                "v3-proofs": [
+                    "cryptography>=50.0.0,<51",
+                    "rfc8785>=0.1.4,<0.2",
+                    "jsonschema>=4.26,<5",
+                ],
+            },
         )
 
     def test_old_source_namespace_is_absent(self):
@@ -414,7 +424,7 @@ assert not any(
         with (ROOT / "pyproject.toml").open("rb") as source:
             project_version = tomllib.load(source)["project"]["version"]
         self.assertEqual(project_version, kinetic_trust_library.__version__)
-        self.assertEqual(project_version, "2.1.0")
+        self.assertEqual(project_version, "3.0.0.dev0")
 
 
 if __name__ == "__main__":

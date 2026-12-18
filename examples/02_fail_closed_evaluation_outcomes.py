@@ -1,6 +1,7 @@
 from dataclasses import replace
 
-from kinetic_trust_library import EvaluationBundle, RejectedRequest
+from kinetic_trust_library.models.envelope import EvaluationBundle
+from kinetic_trust_library.models.envelope import RejectedRequest
 from kinetic_trust_library.core import evaluate
 
 from _support import build_observations, build_request

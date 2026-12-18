@@ -13,6 +13,22 @@ not a complete deployment or certification claim.
 Products own sensing, storage, keys, transport, failure handling, retries,
 human interaction, action, and enforcement.
 
+The provisional v3 namespace also includes adapted readiness and trajectory
+reference checks, human eligibility semantics and signature primitives from
+nmcitra/ktp-rfc scripts/readiness.py, scripts/trajectory_signatures.py and
+scripts/human_eligibility.py and scripts/privacy_evidence.py, commit
+9612f7955d88e25d193dab2a17d51d0c9d9075d0, under Apache-2.0.
+Copyright 2025-2026 Chris Perkins. Modifications isolate readiness signatures,
+load bundled schemas, and integrate installed immutable Library boundaries.
+The accompanying readiness and trajectory schemas retain their original source
+bytes. Native trajectory validation explicitly composes the five-factor v3 Risk
+Factors reference; it does not modify the archived source schema or fixtures.
+
+The provisional native deployment validator bundles the original Context Signals
+catalog JSON from nmcitra/ktp-rfc commit
+4ea1b6774dbe823659d305a4e5be4fa1af0e69ba under Apache-2.0.
+Per-file source hashes accompany the package; this snapshot is not a release.
+
 ---
 
 Kinetic Trust Protocol (KTP)

@@ -1,5 +1,17 @@
 # Kinetic Trust Library
 
+## Native v3 prerelease
+
+The `3.0.0.dev0` package exposes the native v3 API at
+`kinetic_trust_library` and `kinetic_trust_library.v3.api`. Both resolve to
+the same API and identify [RFC v3.0.0](https://github.com/nmcitra/ktp-rfc/tree/v3.0.0).
+Use the `v3-proofs` extra for proof, schema, and canonical JSON operations.
+See the [native API and migration guide](docs/native-v3-usage.md) for usage
+and the [release inventory](docs/traceability/v3-release-set.md) for scope.
+
+## Historical v2.1.0 reference
+
+
 Kinetic Trust Library implements selected deterministic KTP v2.1.0 protocol
 primitives in Python. It returns immutable protocol values and factual results,
 not product instructions.
@@ -79,15 +91,6 @@ semantic contract and component-scoped conformance claims. Until those
 proposals are adopted in an immutable specification, an application must
 assess the complete v2.1.0 tag, document its interpretations, and avoid
 representing this summary as certification evidence.
-
-> **Looking ahead (non-normative):** Upstream issue
-> [#182](https://github.com/nmcitra/ktp-rfc/issues/182) is an open proposal for
-> KTP v3.0.0 ("Ostrom"), with a planned—not committed—tag date of December 10,
-> 2026. Its proposed release set includes the still-open #154 and #155 work.
-> The tag is intended to wait until applicable review floors clear, required
-> pull requests are green, and required release evidence is complete. Until an
-> immutable v3 tag exists and these projects separately review and adopt it,
-> they remain pinned to KTP v2.1.0.
 
 ## Specification scope
 
