@@ -12,12 +12,10 @@ import kinetic_trust_library.models.profile as profile_module
 import kinetic_trust_library.core.capacity as capacity_module
 from kinetic_trust_library.models.capacity import CapacityRelation, CoreCapacityResult
 
-from kinetic_trust_library import (
-    EvaluationBundle,
-    EvaluationRequest,
-    ValidatedActionDemand,
-    ValidationError,
-)
+from kinetic_trust_library.models.envelope import EvaluationBundle
+from kinetic_trust_library.models.envelope import EvaluationRequest
+from kinetic_trust_library.models.action import ValidatedActionDemand
+from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library._canonical import canonical_sha256
 from kinetic_trust_library.core import evaluate
 from kinetic_trust_library.core.evidence import (

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from kinetic_trust_library import EvaluationBundle
+from kinetic_trust_library.models.envelope import EvaluationBundle
 from kinetic_trust_library.core import evaluate
 from kinetic_trust_library.models.evidence import (
     AdjudicatedMeasurementEnvelope,

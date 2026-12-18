@@ -1,4 +1,6 @@
 import unittest
+from unittest.mock import patch
+import _pydecimal
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from kinetic_trust_library.v3._exact import finite_decimal
@@ -13,6 +15,13 @@ FACTORS = ("evidence_density","trust_trend","adversarial_pressure","update_resis
 
 
 class ExactNativeArithmeticTests(unittest.TestCase):
+    def test_pure_python_decimal_avoids_integer_string_limit(self):
+        from kinetic_trust_library.v3 import _exact
+        with patch.object(_exact, "Decimal", _pydecimal.Decimal):
+            for text in ("1e6144", "1e-6143"):
+                self.assertEqual(_exact.finite_decimal(Fraction(Decimal(text))),
+                                 _pydecimal.Decimal(text))
+
     def test_terminating_conversion_at_extreme_exponents_and_repeating_rejection(self):
         with localcontext() as context:
             context.prec = 3

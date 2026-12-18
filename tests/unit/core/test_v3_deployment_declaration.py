@@ -28,6 +28,26 @@ class DeploymentDeclarationTests(unittest.TestCase):
         for patch in (dict(version=True),dict(version=1.5),dict(extra=True),dict(standing_decay_rate=2)):
             with self.subTest(patch=patch),self.assertRaises(ValidationError):self.validate(dict(p,**patch))
 
+    def test_merged_optional_enclosure_hand_back_and_feed_independence(self):
+        p=fixture()
+        p['enclosure']=dict(reach=0.5,attenuation_per_class_step=0.8)
+        p['feeds']['feed-01']['independence_group']='control-a'
+        p['feeds']['feed-01']['independence_evidence']='urn:evidence:independence-a'
+        p['hand_back']=dict(default_endpoint='urn:hand-back:default',
+            recipients=[dict(recipient='urn:person:reviewer',capacity_binding='urn:capacity:reviewer')],
+            classes={name:dict(reissue_min_seconds=0 if name=='logistics' else 1,
+                escalation_cap=1,window_seconds=60,ack_sla_seconds=30)
+                for name in ('logistics','coordination','relational')},
+            decision_review=dict(sampling_rate=0.1,triggers=['denial'],uniform_approval_threshold=1),
+            ledger=dict(owner='urn:ledger:owner',retention_days=30))
+        self.assertEqual(self.validate(p),p)
+        for mutation in ('missing_evidence','invalid_reach','missing_recipient_capacity'):
+            q=copy.deepcopy(p)
+            if mutation=='missing_evidence':del q['feeds']['feed-01']['independence_evidence']
+            elif mutation=='invalid_reach':q['enclosure']['reach']=0
+            else:del q['hand_back']['recipients'][0]['capacity_binding']
+            with self.subTest(mutation=mutation),self.assertRaises(ValidationError):self.validate(q)
+
     def test_catalog_existence_normalization_and_labels(self):
         p=fixture()
         for path in ('risk','feed','normalization','label_sets'):

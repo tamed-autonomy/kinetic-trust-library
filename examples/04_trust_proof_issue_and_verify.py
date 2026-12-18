@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
-from kinetic_trust_library import EvaluationBundle
+from kinetic_trust_library.models.envelope import EvaluationBundle
 from kinetic_trust_library.adapters.cryptography import (
     Ed25519LocalSigner,
     cryptography_proof_crypto,

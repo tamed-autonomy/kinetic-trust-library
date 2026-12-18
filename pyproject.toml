@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kinetic-trust-library"
-version = "2.1.0"
+version = "3.0.0.dev0"
 description = "Informative Python reference library for selected KTP protocol primitives"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -31,7 +31,7 @@ classifiers = [
 [project.urls]
 Repository = "https://github.com/tamed-autonomy/kinetic-trust-library"
 Issues = "https://github.com/tamed-autonomy/kinetic-trust-library/issues"
-Specification = "https://github.com/nmcitra/ktp-rfc/tree/v2.1.0"
+Specification = "https://github.com/nmcitra/ktp-rfc/tree/v3.0.0"
 
 [project.optional-dependencies]
 cryptography = ["cryptography>=50.0.0,<51"]

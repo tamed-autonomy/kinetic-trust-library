@@ -1,19 +1,10 @@
 # Candidate native 3.0 API and adoption
 
-Use `kinetic_trust_library.v3.api` for the reviewed high-level entry points.
-Detailed Source records and additional selected policies remain in their
-component modules. Install the `v3-proofs` extra for canonical JSON, schema and
-cryptographic operations. Importing the candidate API needs no optional
-dependencies. Native modules have no direct legacy runtime dependencies and load
-with those modules blocked under the tested future minimal package root. The
-current released package root still initializes legacy models until the
-deliberate root API cutover.
-
-The package root, published version and RFC pin still identify the released
-2.1.0 surface. This candidate namespace implements pinned untagged proposals;
-importing it establishes no final 3.0 release or deployment conformance claim.
-The final adoption will deliberately switch the root API/version/pin. Native
-processing already rejects incompatible wire contracts and has no v2 fallback.
+Import the native API from `kinetic_trust_library` or
+`kinetic_trust_library.v3.api`. Both expose the same entry points and immutable
+RFC v3.0.0 pin. Install the `v3-proofs` extra for canonical JSON, schema and
+cryptographic operations. The prerelease still includes historical modules
+for the v2 examples. Native evaluation uses the v3 contracts throughout.
 
 ## Provisional Celestial calculations
 
@@ -105,13 +96,9 @@ does not renew them. The next recheck can be earlier than signed-artifact expiry
 | A single positive component result | Composed current prerequisites, actual grant/template, applicable conditional software checks and Service commit conditions. |
 | Software-only standing/proof assumptions | Separate signed-act standing, person proof, eligibility and independently reviewed human measurements. |
 
-Before adopting the final tag, compare its exact source/schema/vector set with
-the retained [release inventory](traceability/v3-release-set.md), resolve the
-listed normative conflicts, apply localized changes and run the full regression
-and installed-package gates. Then switch the root exports to the candidate API,
-change package/spec metadata together, update the adoption examples and verify
-the consuming Service's independently owned source/fencing integration. Publish
-only after deliberate release approval. This branch has no PR or merge.
+The prerelease package root and RFC pin already target v3.0.0. Final release
+qualification still requires applicable tagged cases, installed-package checks,
+and verification of Service composition with product-owned sources and fences.
 
 Wire-number precision, final person trajectory and imported/local composition,
 person-proof prose reconciliation and stronger named crypto/receipt profiles

@@ -1,4 +1,4 @@
-"""Deterministic candidate checks from unreleased RFC PR #202."""
+"""Deterministic checks for merged demand supplier rules and signed fixtures."""
 
 import json
 import hashlib
@@ -9,7 +9,8 @@ from pathlib import Path
 from kinetic_trust_library.v3.demand_supplier import precheck_demand_value
 
 
-VECTORS = Path(__file__).parents[3] / "spec/proposals/demand-supplier-v1.json"
+VECTORS = Path(__file__).parents[3] / "spec/proposals/demand-supplier-signed-local-fixture-v1.json"
+MERGED_VECTORS = Path(__file__).parents[3] / "spec/proposals/demand-supplier-v1.json"
 
 
 def provenance(payload):
@@ -24,6 +25,23 @@ def provenance(payload):
     "install the v3-proofs extra for demand supplier checks",
 )
 class ProposedDemandSupplierPrecheck(unittest.TestCase):
+    def test_merged_boundary_change_invalidates_old_signed_value(self):
+        from kinetic_trust_library.v3.demand_supplier import _digest
+        vectors = json.loads(MERGED_VECTORS.read_text())
+        self.assertIn("boundary", vectors["deployment_profile"])
+        expected_accepts = [case for case in vectors["cases"] if case["expected"].get("valueAccepted") is True]
+        self.assertEqual(len(expected_accepts), 5)
+        self.assertTrue(all(case["payload"]["declaration_digest"] !=
+                            _digest(vectors["deployment_profile"], "sha256")
+                            for case in expected_accepts))
+        self.assertFalse(precheck_demand_value(
+            payload=vectors["cases"][0]["payload"], declaration=vectors["declaration"],
+            deployment_profile=vectors["deployment_profile"], actual_operation=vectors["operation"],
+            **provenance(vectors["provenance_payload"]),
+            evaluated_at=vectors["context"]["evaluated_at"],
+            clock_healthy=True, algorithm="sha256",
+        ))
+
     def test_provenance_digest_covers_exact_non_json_evidence_bytes(self):
         vectors = json.loads(VECTORS.read_text())
         payload = vectors["cases"][0]["payload"]

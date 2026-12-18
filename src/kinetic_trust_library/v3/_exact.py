@@ -16,5 +16,17 @@ def finite_decimal(value: Fraction) -> Decimal:
         raise ValueError("rational has no finite decimal expansion")
     scale = max(twos, fives)
     coefficient = abs(numerator) * 2 ** (scale - twos) * 5 ** (scale - fives)
-    digits = Decimal(coefficient).as_tuple().digits
+    # Decimal(int) uses str(int) on some Python builds, which rejects integers
+    # above the interpreter's digit limit. Extract bounded base-10 chunks.
+    if coefficient == 0:
+        digits = (0,)
+    else:
+        chunks = []
+        while coefficient:
+            coefficient, chunk = divmod(coefficient, 10**9)
+            chunks.append(chunk)
+        rendered = list(str(chunks.pop()))
+        for chunk in reversed(chunks):
+            rendered.extend(f"{chunk:09d}")
+        digits = tuple(int(digit) for digit in rendered)
     return Decimal((int(numerator < 0), digits, -scale))
