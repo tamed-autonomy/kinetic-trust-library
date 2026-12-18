@@ -39,6 +39,13 @@ class ProposedTrustProofSignature(unittest.TestCase):
                 )
         self.assertEqual(observed, CASES)
 
+    def test_malformed_compact_bytes_fail_closed(self):
+        for compact in ("header.payload.%", "héader.payload.AA"):
+            with self.subTest(compact=compact):
+                self.assertFalse(trust_proof_signature_valid(
+                    compact, algorithm="EdDSA", trusted_key={"alg": "EdDSA"},
+                ))
+
     def test_no_key_or_wrong_key_fails_closed(self):
         vectors = json.loads(VECTORS.read_text())
         proof = next(c["jws"] for c in vectors["cases"] if c["id"] == "clear")

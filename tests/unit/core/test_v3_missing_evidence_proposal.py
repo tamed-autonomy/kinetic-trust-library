@@ -29,6 +29,20 @@ class ProposedMissingEvidence(unittest.TestCase):
                     case["schemaAccepted"],
                 )
 
+    def test_independence_evidence_requires_an_absolute_uri(self):
+        config = {
+            "dimension": "adversarial_pressure",
+            "aggregation": "weighted_average",
+            "feeds": [{
+                "id": "node-errors", "source": "https://node.local/api/errors",
+                "enabled": True, "weight": 1, "independence_group": "node",
+                "independence_evidence": "urn:example:independence",
+            }],
+        }
+        self.assertTrue(validate_sensor_factor_config(config))
+        config["feeds"][0]["independence_evidence"] = "relative/path"
+        self.assertFalse(validate_sensor_factor_config(config))
+
     def test_risk_domains_are_not_a_separate_sensor_configuration(self):
         feed = {
             "id": "node-errors",

@@ -12,6 +12,8 @@ import json
 
 from kinetic_trust_library.errors import ValidationError
 
+from .schema_formats import installed_format_checker
+
 
 @lru_cache(maxsize=1)
 def _validator():
@@ -24,7 +26,7 @@ def _validator():
         .joinpath("schemas/sensor-config-v3.json")
         .read_text(encoding="utf-8")
     )
-    return Draft202012Validator(schema)
+    return Draft202012Validator(schema, format_checker=installed_format_checker())
 
 
 def validate_sensor_factor_config(configuration: dict[str, object]) -> bool:

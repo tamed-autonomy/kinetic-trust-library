@@ -34,9 +34,17 @@ def trust_proof_signature_valid(
     try:
         signature = _decode_segment(segments[2], name="signature")
         signed_bytes = (segments[0] + "." + segments[1]).encode("ascii")
+    except (ProofFormatError, UnicodeEncodeError):
+        return False
+
+    try:
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import ec, ed25519, utils
+    except ImportError:
+        return False
+
+    try:
 
         if algorithm == "ES256":
             if trusted_key.get("kty") != "EC" or trusted_key.get("crv") != "P-256":
@@ -64,11 +72,9 @@ def trust_proof_signature_valid(
             validate_ed25519_signature(signature)
             public_key = ed25519.Ed25519PublicKey.from_public_bytes(public_bytes)
             public_key.verify(signature, signed_bytes)
-    except ImportError:
-        return False
     except (
         InvalidSignature, ProofFormatError, _PublicKeyShapeError,
-        _SignatureShapeError, KeyError, TypeError, ValueError, UnicodeEncodeError,
+        _SignatureShapeError, KeyError, TypeError, ValueError,
     ):
         return False
     return True
