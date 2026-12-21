@@ -353,3 +353,18 @@ The retained PS13 case and a real signed person-proof regression exercise
 terminator standings 80/90 with reversed exposure strengths, selecting 90 and
 producing base standing 69. Mixed local/imported composition is a separate MAJOR
 decision deferred beyond 3.0; no max/sum rule is inferred here.
+
+
+## Software history and operation tier
+
+Install a `software_source` on the native evaluator. Its `assess` method
+receives the bound canonical operation and evaluation time. Return a current
+`project_classified_native_core` projection and the operation class selected
+by trusted product policy. Use `InstalledStandingVerifier` with
+`require_resilience_history=True` and supply the complete authenticated
+applicable attestation history. The gate rejects absent history, mismatched
+operation or deployment evidence, and actions above the current or signed
+tier. The source must authenticate the underlying records and classification.
+
+The existing modeled Service example requires this source before it can
+return valid software prerequisites with this Library revision.

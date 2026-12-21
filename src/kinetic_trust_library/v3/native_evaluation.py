@@ -5,6 +5,7 @@ permission. Products still establish remaining ordinary authorization and fence
 all current source state with protected effects. No legacy format is selected.
 """
 from dataclasses import dataclass
+from typing import Protocol
 from decimal import Decimal
 from kinetic_trust_library.errors import ValidationError
 from .request_association import InstalledRequestAssociationVerifier,RequestAssociationResult
@@ -23,6 +24,18 @@ from .risk import _FACTORS
 from .normative_demand import InstalledNormativeDemandVerifier,NormativeDemandAssessment
 from .demand_supplier import _digest
 from .native_capabilities import validate_native_capabilities,ORDINARY_NATIVE_EXECUTION_PROFILE
+
+from .core_projection import NativeCoreProjection
+from .installed_standing import NativeStandingAssessment
+from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
+from .trust_tier import classify_trust_tier, tier_allows_action
+
+
+class SoftwareEvaluationSource(Protocol):
+    """Resolve installed Core assessments and the trusted class of this operation."""
+
+    def assess(self, operation_bytes: bytes, *, evaluated_at: int) -> tuple[NativeCoreProjection, str]:
+        ...
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -65,6 +78,7 @@ class InstalledNativeEvaluationVerifier:
     normative_demand_verifier: InstalledNormativeDemandVerifier | None = None
     normative_classifier_profile_bytes: bytes | None = None
     execution_profile: str = ORDINARY_NATIVE_EXECUTION_PROFILE
+    software_source: SoftwareEvaluationSource | None = None
 
     def __post_init__(self):
         if (type(self.association_verifier) is not InstalledRequestAssociationVerifier
@@ -376,8 +390,51 @@ class InstalledNativeEvaluationVerifier:
             if any(value.gate_required and not value.gate_satisfied for value in adjudications):
                 return result("ADJ_GATE_UNSATISFIED", projected["supervision"])
             expiry=min((expiry,*(value.expires_at for value in adjudications if value.gate_required)))
+        if claims["ktp"].get("subject_kind") == "software_agent":
+            failure = self._software_gate(actual, claims["ktp"], now)
+            if failure is not None:
+                return result(failure)
         if association.expires_at is not None:expiry=min(expiry,association.expires_at)
         return result("NATIVE_PREREQUISITES_VALID",projected["supervision"],expiry)
 
 
-__all__=["InstalledNativeEvaluationVerifier","NativeEvaluationResult"]
+
+    def _software_gate(self, actual, proof, now):
+        if self.software_source is None:
+            return "SOFTWARE_HISTORY_REQUIRED"
+        try:
+            operation = {key: value for key, value in actual.items()
+                         if key not in ("version", "demand", "classification_profile")}
+            operation_bytes = canonical_demand_operation_bytes(operation)
+            core, action_class = self.software_source.assess(operation_bytes, evaluated_at=now)
+            if type(core) is not NativeCoreProjection:
+                return "SOFTWARE_HISTORY_REQUIRED"
+            standing = core.standing_assessment
+            if type(standing) is not NativeStandingAssessment or not standing.resilience_history_verified:
+                return "SOFTWARE_HISTORY_REQUIRED"
+            algorithm = self.association_verifier.algorithm
+            deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
+            demand = core.classified_demand
+            if (standing.evaluated_at != now
+                    or standing.operation_digest != digest_demand_operation(operation, algorithm=algorithm)
+                    or standing.deployment_digest != _digest(_parse_jcs_object(deployment), algorithm)
+                    or demand is None
+                    or demand.operation_digest != standing.operation_digest
+                    or demand.deployment_digest != standing.deployment_digest
+                    or demand.evaluated_at != now
+                    or demand.classification_profile_id != actual["classification_profile"]["id"]
+                    or demand.classification_profile_digest != actual["classification_profile"]["digest"]
+                    or demand.demand != Decimal(str(actual["demand"]["value"]))):
+                return "SOFTWARE_CORE_BINDING"
+            capacity = core.capacity
+            if (capacity is None or capacity.relation != "below"
+                    or not capacity.passes_tier_check(action_class)
+                    or proof["e_trust"] is None
+                    or not tier_allows_action(classify_trust_tier(proof["e_trust"]), action_class)):
+                return "SOFTWARE_TIER_RESTRICTED"
+        except (ValidationError, TypeError, ValueError, KeyError):
+            return "SOFTWARE_CORE_BINDING"
+        return None
+
+
+__all__=["InstalledNativeEvaluationVerifier","NativeEvaluationResult","SoftwareEvaluationSource"]

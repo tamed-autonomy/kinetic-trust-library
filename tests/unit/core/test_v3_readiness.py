@@ -134,8 +134,12 @@ class ReadinessTests(unittest.TestCase):
         pv=InstalledProofVerifier(native_schema_bundle(),rfc8785.dumps({ordinary_key["kid"]:ordinary_key}),rfc8785.dumps(dict(
             issuer=ordinary["iss"],audience=operation["audience"],zone="zone:alpha",subject=operation["actor"],subject_kind="software_agent",required_ceilings={},ring_depth=0)),
             ("EdDSA",),live_root)
+        software_classifier = dict(
+            id="urn:ktp:classifier:readiness-test", version="test",
+            unit="urn:ktp:unit:action-risk-points", formula="fixed fixture demand",
+        )
         actual={**operation,"version":"request-binding-v1","demand":{"value":35,"unit":"urn:ktp:unit:action-risk-points"},
-            "classification_profile":{"id":"urn:ktp:classifier:readiness-test","digest":d("classifier")}}
+            "classification_profile":dict(id=software_classifier["id"], digest=digest(software_classifier))}
         actual_bytes=rfc8785.dumps(actual)
         association_bytes=rfc8785.dumps(dict(version="request-proof-association-v1",request_digest=digest_canonical_request(actual,algorithm="sha256"),
             proof_digest=digest_complete_proof(ordinary_compact,algorithm="sha256"),proof_jti=ordinary["jti"]))
@@ -196,7 +200,91 @@ class ReadinessTests(unittest.TestCase):
         class BoundarySource:
             def resolve(self,**kwargs):return AuthenticatedBoundaryContext(rfc8785.dumps(boundary_state),b"modeled-current-boundary")
         bv=InstalledBoundaryVerifier(rfc8785.dumps(deployment),BoundarySource(),"sha256")
-        native=InstalledNativeEvaluationVerifier(av,dv,gv,1000,1006,boundary_verifier=bv)
+        from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
+        from kinetic_trust_library.v3.core_projection import NativeCoreContext, project_classified_native_core
+        from kinetic_trust_library.v3.demand_classification import InstalledDemandClassifier
+        from kinetic_trust_library.v3.installed_demand import DemandVerificationFailure, InstalledDemandVerifier
+        from kinetic_trust_library.v3.installed_environment import AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier
+        from kinetic_trust_library.v3.installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
+        from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
+
+        class History:
+            def verify(self, evidence, *, operation_bytes, **kwargs):
+                if evidence != b"authenticated-fixture-history" or json.loads(operation_bytes) != operation:
+                    raise ValidationError("unknown fixture history")
+                return AuthenticatedStandingEvidence(rfc8785.dumps(dict(
+                    subject=operation["actor"], generation=7, identity_assurance_level=3,
+                    trajectory_length=20000, peer_score=0, additional_ceilings={},
+                    resilience_history=[
+                        dict(attestation_id=f"act-{index}", friction=0.9, friction_category="CRISIS",
+                             action_risk=1, outcome="success")
+                        for index in range(400)
+                    ],
+                )))
+
+        class Soul:
+            def query(self, *, required_frameworks, **kwargs):
+                return tuple(AuthenticatedSoulResponse(name, "clear", b"fixture-authenticated")
+                             for name in required_frameworks)
+
+        class Environment:
+            def verify(self, *args, **kwargs):
+                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": {
+                    name: {"signals": dict.fromkeys(config["signals"], 0), "measured_stress": 0}
+                    for name, config in deployment["risk_factors"].items()
+                }}), ("body.hardware.bmc_reachable",))
+
+        class Demand:
+            def verify(self, *args, **kwargs):
+                raise DemandVerificationFailure("use the conservative fixture demand")
+
+            def classify(self, *args, **kwargs):
+                return 35
+
+        demand_vectors = json.loads((root / "spec/proposals/demand-supplier-v1.json").read_text())
+        deployment_bytes = rfc8785.dumps(deployment)
+
+        class Software:
+            action_class = "Write (logs)"
+
+            def assess(self, operation_bytes, *, evaluated_at):
+                actual_operation = json.loads(operation_bytes)
+                roots = select_assessed_roots((), context_bytes=rfc8785.dumps(dict(
+                    subject=operation["actor"], subject_profile="software", generation=7,
+                    lineage="guarantor", hop_bound=deployment["external_root"]["hop_bound"],
+                    deployment_digest=digest(deployment),
+                )), evaluated_at=evaluated_at, algorithm="sha256")
+                standing = InstalledStandingVerifier(
+                    deployment_bytes, History(), "sha256", require_resilience_history=True,
+                ).evaluate(b"authenticated-fixture-history", roots=roots,
+                           actual_operation=actual_operation, evaluated_at=evaluated_at)
+                facts = dict(actual_operation=actual_operation, evaluated_at=evaluated_at)
+                adapter = Demand()
+                demand = InstalledDemandVerifier(
+                    deployment_bytes, rfc8785.dumps(demand_vectors["supplier_profile_payload"]),
+                    rfc8785.dumps(demand_vectors["verification_profile_payload"]), adapter, "sha256",
+                ).evaluate(b"unavailable", clock_healthy=True, **facts)
+                selected = native.normative_classifier_profile_bytes or rfc8785.dumps(software_classifier)
+                normative = native.normative_demand_verifier
+                classified = InstalledDemandClassifier(
+                    deployment_bytes, adapter, "sha256", selected, normative,
+                ).classify(demand, clock_healthy=True, **facts)
+                context = NativeCoreContext(
+                    deployment_bytes, operation_bytes, evaluated_at, "sha256",
+                    normative_demand_profile_bytes=None if normative is None else normative.profile_bytes,
+                )
+                core = project_classified_native_core(
+                    InstalledSoulVerifier(deployment_bytes, Soul(), "sha256").evaluate(**facts),
+                    standing=standing, context=context, demand=classified,
+                    environment=InstalledEnvironmentVerifier(
+                        deployment_bytes, Environment(), "sha256",
+                    ).evaluate(b"authenticated-environment", **facts),
+                    boundary=bv.evaluate(clock_healthy=True, **facts),
+                )
+                return core, self.action_class
+
+        software = Software()
+        native=InstalledNativeEvaluationVerifier(av,dv,gv,1000,1006,boundary_verifier=bv,software_source=software)
         from dataclasses import replace
         for missing in ("boundary","label_sets"):
             incomplete=dict(deployment);del incomplete[missing]
@@ -225,6 +313,16 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(combined.reason,"NATIVE_PREREQUISITES_VALID")
         self.assertEqual(combined.supervision,"stable")
         self.assertEqual(combined.expires_at,1006)
+        history_enabled = native
+        native = replace(native, software_source=None)
+        self.assertEqual(whole().reason, "SOFTWARE_HISTORY_REQUIRED")
+        native = history_enabled
+        software.action_class = "Admin (security)"
+        tier_denial = whole()
+        self.assertEqual(tier_denial.reason, "SOFTWARE_TIER_RESTRICTED")
+        self.assertEqual(tier_denial.supervision, "silent_veto")
+        self.assertIsNone(tier_denial.expires_at)
+        software.action_class = "Write (logs)"
         from tests.unit.core._v3_existing_native_checks import check_native_revalidation
         reservation_verifier,reservation_state=check_native_revalidation(self,native,combined,state,boundary_state)
         from tests.unit.core._v3_clearance_fixture import fixture as clearance_fixture
@@ -903,7 +1001,7 @@ class ReadinessTests(unittest.TestCase):
             def sign(self,message,**kwargs):return private.sign(message)
         carrier=InstalledGeometryCarrierIssuer(GeometrySource(),GeometrySigner(),cv,"EdDSA",carrier_key["kid"]).issue(now=1000,clock_healthy=True)
         protected_av=InstalledRequestAssociationVerifier(Invocation(),pv,Replay(),"sha256",True,AssociationGeometryCarrier(carrier.compact,cv))
-        protected=InstalledNativeEvaluationVerifier(protected_av,dv,boundary_verifier=bv)
+        protected=InstalledNativeEvaluationVerifier(protected_av,dv,boundary_verifier=bv,software_source=software)
         protected_result=protected.verify(actual_bytes,association_bytes,ordinary_compact,decision_bytes=rfc8785.dumps(decision),
             attestation_bytes=rfc8785.dumps(attestation),invocation_evidence=b"fixture-actual-invocation",now=1000,clock_healthy=True)
         self.assertEqual(protected_result.reason,"NATIVE_PREREQUISITES_VALID")

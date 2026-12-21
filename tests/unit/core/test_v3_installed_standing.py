@@ -10,6 +10,29 @@ from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvi
 
 @unittest.skipUnless(find_spec("rfc8785") and find_spec("jsonschema"), "install v3-proofs")
 class InstalledStandingTests(unittest.TestCase):
+    def test_software_history_scores_published_friction_boundaries(self):
+        from decimal import Decimal
+        from kinetic_trust_library.v3.software_por import score_software_resilience
+
+        path = Path(__file__).parents[3] / "spec/proposals/por-friction-boundaries-v3.json"
+        for case in json.loads(path.read_text())["cases"]:
+            with self.subTest(case=case["id"]):
+                expected = case["expected"]
+                act = dict(attestation_id=case["id"], friction=case["friction"],
+                           action_risk=case["action_risk"], outcome=case["outcome"],
+                           friction_category=expected["category"] or "CALM")
+                if not expected["valid"]:
+                    with self.assertRaises(ValidationError):
+                        score_software_resilience([act])
+                    continue
+                result = score_software_resilience([act])
+                self.assertEqual(result.score, Decimal(expected["resilience_score_contribution"]))
+                with self.assertRaises(ValidationError):
+                    score_software_resilience([act, act])
+                act["friction_category"] = expected["mismatched_declared_category"]
+                with self.assertRaises(ValidationError):
+                    score_software_resilience([act])
+
     def test_assessed_root_ratio_reaches_standing_without_display_rounding(self):
         import rfc8785
         from kinetic_trust_library.v3.installed_root import InstalledRootVerifier,AuthenticatedRootInstrument
@@ -60,11 +83,27 @@ class InstalledStandingTests(unittest.TestCase):
             self.assertEqual(dict(result.base.ceilings)["ial"], 95)
             self.assertIs(result.roots, roots)
             self.assertEqual(result.original_evidence, b"standing evidence")
-            for friction, crisis, ceiling in ((.5, False, 60), (.7, False, 80), (.9, True, 100)):
+            for friction, crisis, ceiling in ((.5, False, 80), (.7, False, 90), (.9, True, 100)):
                 body["maximum_adversity_friction"] = friction
                 body["crisis_exposure"] = crisis
                 boundary = installed.evaluate(b"standing evidence", roots=roots, actual_operation=operation, evaluated_at=1030)
                 self.assertEqual(dict(boundary.base.ceilings)["adversity"], ceiling)
+            history_verifier = InstalledStandingVerifier(
+                rfc8785.dumps(profile), Adapter(), "sha256", require_resilience_history=True,
+            )
+            with self.assertRaises(ValidationError):
+                history_verifier.evaluate(b"standing evidence", roots=roots, actual_operation=operation, evaluated_at=1030)
+            for field in ("por_contribution", "maximum_adversity_friction", "crisis_exposure"):
+                del body[field]
+            body["resilience_history"] = [
+                dict(attestation_id="act-1", friction=0.9, friction_category="CRISIS",
+                     action_risk=0.9, outcome="success"),
+            ]
+            history_result = history_verifier.evaluate(
+                b"standing evidence", roots=roots, actual_operation=operation, evaluated_at=1030,
+            )
+            self.assertEqual(history_result.base.base_trust, 10)
+            self.assertEqual(dict(history_result.base.ceilings)["adversity"], 100)
             with self.assertRaises(ValidationError):
                 installed.evaluate(b"standing evidence", roots=roots, actual_operation=operation, evaluated_at=1031)
 
