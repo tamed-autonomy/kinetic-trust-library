@@ -175,12 +175,62 @@ class ReadinessTests(unittest.TestCase):
         with self.assertRaisesRegex(ValidationError,"Level 3"):
             InstalledReadinessDecisionVerifier(stronger_readiness,pv)
         def check_decision(now=1000):return dv.verify(rfc8785.dumps(decision),rfc8785.dumps(attestation),association,evaluated_at=now,clock_healthy=True)
-        self.assertEqual(check_decision().reason,"READINESS_DECISION_VALID")
-        state["checked_at"]=1001
-        current=check_decision(1001)
-        self.assertEqual(current.reason,"READINESS_DECISION_VALID")
-        self.assertEqual(current.proof_verification.root_verification.checked_at,1001)
-        state["checked_at"]=1000
+        valid_decision = check_decision()
+        self.assertEqual(valid_decision.reason, "READINESS_DECISION_VALID")
+        self.assertEqual(valid_decision.verified_signature_scope, "classical_artifacts")
+        from dataclasses import replace
+        from kinetic_trust_library.v3.threshold_assurance import (
+            AuthenticatedThresholdParticipation, InstalledThresholdPolicy,
+        )
+
+        class ThresholdSource:
+            def verify(self, binding):
+                self.binding = binding
+                return self.evidence
+
+        threshold_source = ThresholdSource()
+        threshold_source.evidence = None
+        with self.assertRaises(ValidationError):
+            InstalledThresholdPolicy("urn:fixture:standard-threshold", ("one", "two"), 2, threshold_source)
+        threshold_verifier = replace(dv, threshold_policy=InstalledThresholdPolicy(
+            "urn:fixture:standard-threshold", ("one", "two", "three"), 2, threshold_source,
+        ))
+
+        def check_threshold():
+            return threshold_verifier.verify(
+                rfc8785.dumps(decision), rfc8785.dumps(attestation), association,
+                evaluated_at=1000, clock_healthy=True,
+            )
+
+        self.assertEqual(check_threshold().reason, "READINESS_THRESHOLD_UNVERIFIED")
+        binding = threshold_source.binding
+        self.assertEqual(binding.proof_sha256, hashlib.sha256(ordinary_compact.encode("ascii")).hexdigest())
+        self.assertEqual(binding.decision_sha256, hashlib.sha256(rfc8785.dumps(decision)).hexdigest())
+        participation = AuthenticatedThresholdParticipation(binding, ("one", "two"), 1004)
+        threshold_source.evidence = participation
+        verified_threshold = check_threshold()
+        self.assertEqual(verified_threshold.verified_signature_scope, "classical_and_threshold_participation")
+        self.assertEqual(verified_threshold.expires_at, 1004)
+        for invalid in (
+            replace(participation, participants=("one", "one")),
+            replace(participation, participants=("one", "unknown")),
+            replace(participation, expires_at=1000),
+            replace(participation, binding=replace(binding, decision_sha256="0" * 64)),
+        ):
+            threshold_source.evidence = invalid
+            self.assertEqual(check_threshold().reason, "READINESS_THRESHOLD_UNVERIFIED")
+        issuer_key["revoked"] = True
+        revoked = check_decision()
+        self.assertEqual(revoked.reason, "READINESS_DECISION_INVALID")
+        self.assertIsNone(revoked.verified_signature_scope)
+        issuer_key["revoked"] = False
+        self.assertEqual(check_decision(1001).reason, "READINESS_BINDING_INVALID")
+        from dataclasses import replace
+        other_policy = InstalledReadinessDecisionVerifier(verifier, replace(pv))
+        self.assertEqual(other_policy.verify(
+            rfc8785.dumps(decision), rfc8785.dumps(attestation), association,
+            evaluated_at=1000, clock_healthy=True,
+        ).reason, "READINESS_BINDING_INVALID")
         from kinetic_trust_library.v3 import InstalledNativeEvaluationVerifier
         from kinetic_trust_library.v3.geometry_verifier import InstalledGeometryVerifier,AuthenticatedGeometryReproduction
         geometry=json.loads((root/"spec/proposals/decision-geometry-v1.json").read_text())["bodies"]["complete"]
