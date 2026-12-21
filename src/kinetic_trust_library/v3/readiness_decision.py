@@ -8,9 +8,10 @@ from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from .installed_readiness import InstalledReadinessVerifier, ReadinessVerificationResult
 from .complete_proof_verifier import InstalledProofVerifier, ProofVerificationResult
-from .request_association import RequestAssociationResult
+from .request_association import InstalledRequestAssociationVerifier, RequestAssociationResult
 from .trust_proof_json import _parse_jcs_object
 from .root_lifecycle import _time
+from .threshold_assurance import InstalledThresholdPolicy
 from ._jws_keys import load_key_binding as _binding
 
 
@@ -22,6 +23,7 @@ class ReadinessDecisionResult:
     decision_bytes: bytes | None
     expires_at: int | None
     proof_verification: ProofVerificationResult | None
+    threshold_verified: bool
 
     def __init__(self,*args,**kwargs):
         raise TypeError("readiness decision results are derived by an installed verifier")
@@ -31,10 +33,24 @@ class ReadinessDecisionResult:
         return self.reason=="READINESS_DECISION_VALID"
 
 
+    @property
+    def verified_signature_scope(self) -> str | None:
+        """Describe the signature evidence verified by this readiness result.
+
+        The declared conformance level describes the deployment policy. The
+        ordinary proof and readiness checks establish classical verification.
+        An installed threshold policy can additionally verify participation.
+        """
+        if not self.valid:
+            return None
+        return "classical_and_threshold_participation" if self.threshold_verified else "classical_artifacts"
+
+
 @dataclass(frozen=True, slots=True)
 class InstalledReadinessDecisionVerifier:
     readiness_verifier: InstalledReadinessVerifier
     proof_verifier: InstalledProofVerifier
+    threshold_policy: InstalledThresholdPolicy | None = None
 
     def __post_init__(self):
         if (type(self.readiness_verifier) is not InstalledReadinessVerifier
@@ -42,6 +58,11 @@ class InstalledReadinessDecisionVerifier:
             raise ValidationError("installed readiness decision policy is invalid")
         if self.readiness_verifier.conformance_level==3:
             raise ValidationError("native ordinary proof verification does not yet establish the Level 3 cryptographic profile")
+        if self.threshold_policy is not None and (
+            type(self.threshold_policy) is not InstalledThresholdPolicy
+            or self.readiness_verifier.conformance_level != 2
+        ):
+            raise ValidationError("threshold policy requires the Standard readiness level")
         context=_parse_jcs_object(self.proof_verifier.expected_context_bytes)
         if context["zone"]!=self.readiness_verifier.receiving_zone or context["subject_kind"]!="software_agent":
             raise ValidationError("readiness and ordinary proof scope/subject class differ")
@@ -54,17 +75,21 @@ class InstalledReadinessDecisionVerifier:
             raise ValidationError("readiness sidecar requires immutable evidence and a derived association")
         readiness=None
         proof=None
-        def result(reason,expiry=None):
+        def result(reason,expiry=None,threshold_verified=False):
             value=object.__new__(ReadinessDecisionResult)
             for name,member in (("reason",reason),("readiness",readiness),("association",association),
                 ("decision_bytes",decision_bytes if reason=="READINESS_DECISION_VALID" else None),("expires_at",expiry),
-                ("proof_verification",proof)):
+                ("proof_verification",proof),("threshold_verified",threshold_verified)):
                 object.__setattr__(value,name,member)
             return value
         if association.reason not in ("RB_BOUND","RB_CURRENT") or association.canonical_request_bytes is None:
             return result("READINESS_BINDING_INVALID")
-        if association.reason=="RB_CURRENT" and (association.checked_at!=evaluated_at
-                or not _time(association.expires_at) or evaluated_at>=association.expires_at):
+        if (type(association.verifier) is not InstalledRequestAssociationVerifier
+                or association.verifier.proof_verifier is not self.proof_verifier
+                or association.checked_at != evaluated_at):
+            return result("READINESS_BINDING_INVALID")
+        if association.reason=="RB_CURRENT" and (
+                not _time(association.expires_at) or evaluated_at>=association.expires_at):
             return result("READINESS_BINDING_INVALID")
         if clock_healthy is not True:
             return result("READINESS_UNAVAILABLE")
@@ -97,8 +122,19 @@ class InstalledReadinessDecisionVerifier:
                 state=trusted,assessor=assessor,issuer=issuer,now=evaluated_at,level=self.readiness_verifier.conformance_level)
         except (r.InvalidRecord,ProofFormatError,KeyError,ValueError,TypeError,UnicodeError,RecursionError):
             return result("READINESS_DECISION_INVALID")
-        return result("READINESS_DECISION_VALID",min(decision["expires_at"],association.expires_at)
-            if association.reason=="RB_CURRENT" else decision["expires_at"])
+        expiry = decision["expires_at"]
+        if association.reason == "RB_CURRENT":
+            expiry = min(expiry, association.expires_at)
+        if self.threshold_policy is None:
+            return result("READINESS_DECISION_VALID", expiry)
+        threshold_expiry = self.threshold_policy.verify(
+            association.canonical_request_bytes, association.compact_proof.encode("ascii"),
+            attestation_bytes, decision_bytes, now=evaluated_at,
+        )
+        if threshold_expiry is None:
+            return result("READINESS_THRESHOLD_UNVERIFIED")
+        return result("READINESS_DECISION_VALID", min(expiry, threshold_expiry), True)
+
 
 
 __all__=["InstalledReadinessDecisionVerifier","ReadinessDecisionResult"]

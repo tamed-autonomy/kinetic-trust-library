@@ -368,3 +368,47 @@ tier. The source must authenticate the underlying records and classification.
 
 The existing modeled Service example requires this source before it can
 return valid software prerequisites with this Library revision.
+
+## Standard threshold participation evidence
+
+Install an `InstalledThresholdPolicy` on the Level 2 readiness decision
+verifier to require threshold evidence for that path. The policy pins a named
+profile, membership and signer minimum. Standard requires at least two
+signers and three enrolled members. Its trusted provider verifies
+participation under independently installed keys and returns evidence for the
+exact request, compact proof, readiness attestation and decision digests at
+the current evaluation time. Library checks binding, freshness and distinct
+installed members, then caps the result's expiry by that evidence.
+
+A policy without an authenticated participation result fails closed. A
+readiness verifier with no threshold policy reports classical artifact
+verification. The threshold source is the integration boundary for a reviewed
+threshold implementation. A modeled source establishes Library behavior and
+needs an interoperable provider run before supporting a Standard claim.
+
+### FROST Ed25519 provider
+
+Build the optional verification bridge and run its 2-of-3 interoperability
+check from the Library checkout:
+
+```sh
+cargo build --locked --manifest-path tools/frost-ed25519-verifier/Cargo.toml --bins --examples
+python -m pip install '.[v3-proofs]'
+python tools/frost-ed25519-verifier/check_interoperability.py
+```
+
+Use `install_frost_ed25519_policy` from
+`kinetic_trust_library.v3.frost_ed25519` and pass the result as
+`threshold_policy` to `InstalledReadinessDecisionVerifier`. Install the
+absolute verifier executable path, serialized FROST public-key package, and
+member-to-FROST-identifier mapping through trusted configuration. The source
+fetches a signing package and labeled shares for the binding. Signers sign
+the bytes returned by `frost_participation_message`, which include the
+profile, artifact digests, evaluation time and evidence expiry.
+
+The bridge checks the enrolled identifiers and configured minimum against
+the public-key package, verifies each share with its enrolled verifying
+share, and verifies aggregation. The interoperability check also verifies
+the resulting aggregate with Python's Ed25519 verifier. Live enrollment,
+key custody, transcript collection, and an actual Standard deployment claim
+require separate operational evidence.
