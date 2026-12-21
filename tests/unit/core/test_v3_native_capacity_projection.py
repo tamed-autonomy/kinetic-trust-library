@@ -78,6 +78,21 @@ class NativeV3CapacityProjection(unittest.TestCase):
         self.assertEqual(result.measured_effective_trust, Decimal("43.72375"))
         self.assertEqual(result.relation, "below")
 
+    def test_software_action_cannot_exceed_measured_tier(self):
+        result = project_native_capacity(preflight(), standing=standing95(), demand=80)
+        self.assertEqual(result.measured_tier, "admin")
+        self.assertTrue(result.passes_tier_check("Admin (security)"))
+        standing = calculate_native_base_trust(
+            por_contribution=40, root_score=100, peer_share=0, peer_score=0,
+            ceilings={"generation": 100, "ial": 95, "trajectory": 100, "adversity": 100},
+        )
+        result = project_native_capacity(preflight(), standing=standing, demand=1)
+        self.assertEqual(result.measured_tier, "analyst")
+        self.assertFalse(result.passes_tier_check("Admin (security)"))
+        result = project_native_capacity(preflight(missing=True), standing=standing95(), demand=0)
+        self.assertIsNone(result.measured_tier)
+        self.assertFalse(result.passes_tier_check("Heartbeat"))
+
     def test_exact_complete_measurement_and_relation(self):
         result = project_native_capacity(preflight(), standing=standing95(), demand=80)
         self.assertEqual(result.measured_effective_trust, Decimal(95))

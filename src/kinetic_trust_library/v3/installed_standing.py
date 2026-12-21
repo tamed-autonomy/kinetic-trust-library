@@ -1,9 +1,9 @@
 """Context-bound native software standing from an installed evidence provider.
 
-The provider authenticates PoR acts/corrections, derives their Identity-defined
-contribution and adversity exposure, verifies identity/trajectory and independent
-peer evidence, extra ceilings and the complete required root candidate set. This
-boundary derives Core shares and ceilings; it supplies no human standing model.
+The provider authenticates applicable history, identity, trajectory, peer
+evidence, ceilings and root candidates. With require_resilience_history set,
+Library calculates PoR and adversity from the authenticated history. Existing
+staged callers can still supply the earlier provider-computed projection.
 """
 from dataclasses import dataclass
 from decimal import Decimal
@@ -20,6 +20,7 @@ from .installed_repair import InstalledRepairVerifier,RepairAssessment
 from .federation import InstalledFederationVerifier,FederationAssessment,FEDERATION_CEILING_PREFIX
 from .imported_standing import BoundedStanding
 from ._exact import finite_decimal
+from .software_por import score_software_resilience
 from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
 
 
@@ -30,6 +31,7 @@ class AuthenticatedStandingEvidence:
 
 @dataclass(frozen=True, slots=True, init=False)
 class NativeStandingAssessment:
+    resilience_history_verified: bool
     base: BoundedStanding
     roots: AssessedRootSelection
     original_evidence: bytes
@@ -51,11 +53,14 @@ class InstalledStandingVerifier:
     algorithm: str
     repair_verifier: InstalledRepairVerifier | None = None
     federation_verifier: InstalledFederationVerifier | None = None
+    require_resilience_history: bool = False
 
     def __post_init__(self):
         if (type(self.deployment_profile_bytes) is not bytes or self.algorithm not in ("sha256", "sha384")
                 or not callable(getattr(self.adapter, "verify", None))):
             raise ValidationError("installed standing verifier is invalid")
+        if type(self.require_resilience_history) is not bool:
+            raise ValidationError("standing history policy must be explicit")
         _parse_jcs_object(self.deployment_profile_bytes)
         if self.repair_verifier is not None and (type(self.repair_verifier) is not InstalledRepairVerifier
                 or self.repair_verifier.deployment_profile_bytes!=self.deployment_profile_bytes
@@ -104,10 +109,19 @@ class InstalledStandingVerifier:
             lineage = "sponsored" if generation < 3 else "independent" if generation < 7 else "guarantor"
             if root_context.get("generation") != generation or root_context.get("lineage") != lineage:
                 raise ValidationError("standing identity differs from root evaluation")
-            friction = as_decimal(body["maximum_adversity_friction"], name="adversity friction", minimum=0, maximum=1)
-            crisis = body["crisis_exposure"]
-            if type(crisis) is not bool or (crisis and friction < Decimal("0.9")):
-                raise ValidationError("standing adversity evidence is inconsistent")
+            if self.require_resilience_history:
+                if {"por_contribution", "maximum_adversity_friction", "crisis_exposure"} & body.keys():
+                    raise ValidationError("history policy does not accept provider-computed resilience")
+                resilience = score_software_resilience(body["resilience_history"])
+                friction = resilience.maximum_friction
+                crisis = friction >= Decimal("0.9")
+                por_contribution = resilience.contribution
+            else:
+                friction = as_decimal(body["maximum_adversity_friction"], name="adversity friction", minimum=0, maximum=1)
+                crisis = body["crisis_exposure"]
+                if type(crisis) is not bool or (crisis and friction < Decimal("0.9")):
+                    raise ValidationError("standing adversity evidence is inconsistent")
+                por_contribution = body.get("por_contribution")
             extra = body["additional_ceilings"]
             if (type(extra) is not dict or set(extra) & {"generation", "ial", "trajectory", "adversity", "external_root_missing","repair_reentry"}
                     or "federated_sponsor" in extra
@@ -116,7 +130,7 @@ class InstalledStandingVerifier:
             ceilings = {**extra, "generation": (25,35,45,55,65,75,85)[generation] if generation < 7 else 100,
                         "ial": {1:40,2:80,3:95}[ial],
                         "trajectory": 50 if trajectory < 1000 else 70 if trajectory < 10000 else 100,
-                        "adversity": 100 if crisis else 90 if friction > Decimal("0.7") else 80 if friction > Decimal("0.5") else 60}
+                        "adversity": 100 if crisis else 90 if friction >= Decimal("0.7") else 80 if friction >= Decimal("0.5") else 60}
             if repair is not None and repair.standing_ceiling is not None:ceilings["repair_reentry"]=repair.standing_ceiling
             cross=None if roots.selected is None else roots.selected.federated_sponsorship
             if cross is not None:
@@ -126,13 +140,13 @@ class InstalledStandingVerifier:
                 if cross.credit_ceiling_name is None:raise ValidationError("current cross-zone root credit lacks its declared binding")
                 ceilings[cross.credit_ceiling_name]=ceilings["federated_sponsor"]
             base = federation.derive_standing(ceilings=ceilings,root_available=roots.selected is not None) if federation is not None else calculate_native_base_trust(
-                por_contribution=body["por_contribution"], root_score=0 if roots.selected is None else
+                por_contribution=por_contribution, root_score=0 if roots.selected is None else
                     Fraction(roots.selected.score_numerator,roots.selected.score_denominator),
                 peer_share=profile["peer_share"], peer_score=body["peer_score"], ceilings=ceilings)
         except (KeyError, TypeError) as exc:
             raise ValidationError("standing evidence is incomplete") from exc
         result = object.__new__(NativeStandingAssessment)
-        for name, value in (("base", base), ("roots", roots), ("original_evidence", evidence),
+        for name, value in (("resilience_history_verified", self.require_resilience_history and federation is None), ("base", base), ("roots", roots), ("original_evidence", evidence),
                             ("authenticated_body_bytes", authenticated.body_bytes),
                             ("deployment_digest", deployment_digest),
                             ("operation_digest", digest_demand_operation(operation, algorithm=self.algorithm)),
