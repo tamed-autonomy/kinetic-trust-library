@@ -39,11 +39,33 @@ The initial supported profile is ordinary terrestrial v3. Full RFC coverage acro
 
 | Tagged suite | Current evidence | Remaining qualification |
 | --- | --- | --- |
-| Trust Proof v3 | Exact tagged fixture pinned in the snapshot manifest. The complete verifier test exercises published ordered outcomes under fixture schema composition. | Run through the supported installed policy and package, and bind the report to that policy and build. |
+| Trust Proof v3 | All 119 exact tagged proofs match their ordered outcomes under the packaged native schema and configured proof policy. | The run uses tagged public test keys, a modeled current inventory and institutional standing feed, and tagged signed External Root instruments. |
 | Capacity gate | All 17 tagged cases run at each signed assurance level. Malformed values are rejected at request or geometry decoding and validation. The negative-threshold case fails at profile validation before producing a restrictive evaluator result. | Capacity fixtures use modeled authenticated geometry with the tagged values. |
 | Core levels | All 39 tagged cases run against the shared paths. Separate Basic, Standard and Full fixtures exercise signed baselines, exact capacity and authenticated tier values, and the tagged proof-time and constraint rules. Declaration cases run at installation. | The signed Soul and prior-veto checks vary the relevant gate against the baseline operation. Tier cases classify authenticated standing and carry no claim of execution permission. |
 | Aggregation empty window | The six tagged cases exercise the Library consumer boundary and signed Basic, Standard, and Full evaluation. Empty, flagged-zero, and missing-count entries remain unavailable and can restrict an operation. A single reading retains its defined statistics and has no variance. | Aggregator cases use the tagged output shapes as consumer input. Producer emission and host retention require transport adapter evidence. |
 | Demand input | All 11 tagged vectors pass at the applicable Library boundaries. The installed Core uses the conservative maximum for missing, stale, or misbound input and preserves exact Stadium arithmetic. The Stadium migration case checks an offline declaration edit. | Supplier independence is established by the installed verifier and deployment review. Demand-supplier signing evidence and its upstream fixture discrepancy are tracked separately. |
+
+
+### Installed Trust Proof replay
+
+The `3.0.0.dev0` wheel built from Library commit
+`c9071b27bb1eab910fdb125231a2b835e1f7e62f` passed all 119 tagged cases on
+CPython 3.15 with cryptography 50.0.2. Wheel SHA-256
+`0eb465e820cf29b758c8387b124d02e1736be36e0752b6eedc9b7d1a1ea97ae1`.
+
+The test uses the packaged native schema, an explicit trusted subject class,
+the configured ES256 or ES256/Ed25519 policy, a current key source, and the
+installed External Root verifier. It compares the first decision reason,
+proof validity and continuation signal. Proof inputs remain byte-for-byte
+unchanged. Successful proof verification authorizes continuation to the
+operation gates.
+
+Run the replay from the checkout with the wheel and its `v3-proofs` extra
+installed in an isolated environment:
+
+```sh
+python -E -m unittest tests.unit.core.test_v3_tagged_installed_proof
+```
 
 
 ## Reference deployment progress
