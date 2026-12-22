@@ -6,6 +6,7 @@ The Library enforces required signal coverage and never permits that aggregate
 to replace missing measurements. Operational provider failures propagate.
 """
 from dataclasses import dataclass
+from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
 from .risk import _FACTORS
 from .evidence_state import FactorEvidenceState, UndefinedInputState, assess_required_factor,_factor_state,canonical_undefined_inputs
@@ -15,6 +16,28 @@ from .demand_operation import canonical_demand_operation_bytes, digest_demand_op
 from .demand_supplier import _digest
 from .trust_proof_json import _parse_jcs_object
 from .root_lifecycle import _time
+
+
+def read_aggregation_statistic(entry: dict, statistic: str = "value") -> Decimal | None:
+    """Read a statistic from an authenticated aggregation entry.
+
+    Use before normalization in an environment adapter. Missing or invalid
+    sample counts and omitted statistics represent unavailable measurements.
+    Feed authentication, freshness and source admission belong to the adapter.
+    """
+    if type(entry) is not dict or statistic not in ("value", "variance", "min", "max", "p95"):
+        raise ValidationError("invalid aggregation entry or statistic")
+    count = entry.get("sample_count")
+    minimum_count = 2 if statistic == "variance" else 1
+    if type(count) is not int or not minimum_count <= count <= 2**53 - 1:
+        return None
+    value = entry.get(statistic)
+    if type(value) not in (int, float, Decimal):
+        return None
+    try:
+        return as_decimal(value, name=f"aggregation {statistic}")
+    except ValidationError:
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,4 +149,5 @@ class InstalledEnvironmentVerifier:
         return result
 
 
-__all__ = ["AuthenticatedEnvironmentEvidence", "NativeEnvironmentAssessment", "InstalledEnvironmentVerifier"]
+__all__ = ["AuthenticatedEnvironmentEvidence", "NativeEnvironmentAssessment", "InstalledEnvironmentVerifier",
+           "read_aggregation_statistic"]

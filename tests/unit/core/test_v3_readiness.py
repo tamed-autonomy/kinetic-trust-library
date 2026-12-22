@@ -334,8 +334,12 @@ class ReadinessTests(unittest.TestCase):
                 return tuple(AuthenticatedSoulResponse(name, self.state, b"fixture-authenticated")
                              for name in required_frameworks)
 
+        from kinetic_trust_library.v3.installed_environment import read_aggregation_statistic
+        from tests.unit.core._v3_aggregation_window_cases import check_aggregation_windows
+
         class Environment:
             missing_factor = False
+            aggregation_entries = None
 
             def verify(self, *args, **kwargs):
                 factors = {
@@ -344,6 +348,20 @@ class ReadinessTests(unittest.TestCase):
                 }
                 if self.missing_factor:
                     factors["evidence_density"] = {"signals": {}}
+                if self.aggregation_entries is not None:
+                    signals = deployment["risk_factors"]["evidence_density"]["signals"]
+                    readings = [read_aggregation_statistic(entry) for entry in self.aggregation_entries]
+                    if len(readings) == 1:
+                        readings *= len(signals)
+                    failures = [
+                        {"input": entry["host"], "layer": "feed", "state": "undefined"}
+                        for entry in self.aggregation_entries if read_aggregation_statistic(entry) is None
+                    ]
+                    factors["evidence_density"] = {
+                        "signals": dict(zip(signals, (None if value is None else float(value) for value in readings))),
+                        "measured_stress": None if failures else float(readings[0]),
+                        "feed_undefined": failures,
+                    }
                 return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": factors}),
                     ("body.hardware.bmc_reachable",))
 
@@ -457,6 +475,7 @@ class ReadinessTests(unittest.TestCase):
             check_proof_times(self, "Full", ordinary, sign_full, evaluate)
             check_soul_cases(self, "Full", soul_source, evaluate)
             check_prior_veto(self, "Full", full_geometry, evaluate)
+            check_aggregation_windows(self, "Full", environment, rfc8785.dumps(operation), full.software_source, evaluate)
             check_capacity_cases(self, "Full", full, actual, full_geometry, ordinary, sign_full, sign_full_decision, sidecar, attestation, full.software_source)
             check_tier_cases(self, "Full", full, actual, full_geometry, ordinary, sign_full, sign_full_decision,
                              sidecar, attestation, full.software_source)
@@ -527,6 +546,7 @@ class ReadinessTests(unittest.TestCase):
             check_proof_times(self, label, ordinary, sign_ordinary, evaluate)
             check_soul_cases(self, label, soul_source, evaluate)
             check_prior_veto(self, label, geometry, evaluate)
+            check_aggregation_windows(self, label, environment, rfc8785.dumps(operation), software, evaluate)
             check_capacity_cases(self, label, selected, actual_bytes, geometry, ordinary, sign_ordinary, sign_decision,
                                  rfc8785.dumps(decision), rfc8785.dumps(attestation), software)
             check_tier_cases(self, label, selected, actual_bytes, geometry, ordinary, sign_ordinary, sign_decision,
