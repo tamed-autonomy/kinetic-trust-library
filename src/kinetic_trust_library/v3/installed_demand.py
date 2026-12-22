@@ -14,7 +14,7 @@ from typing import Protocol
 
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
-from .demand_supplier import _digest, _schemas, precheck_demand_value
+from .demand_supplier import _digest, _schemas, precheck_demand_value, supplier_is_requester
 from .trust_proof_json import _parse_jcs_object
 
 
@@ -79,6 +79,8 @@ class InstalledDemandVerifier:
         if declaration is not None:
             if not _schemas()[0].is_valid(declaration):
                 raise ValidationError("installed demand declaration is invalid")
+            if supplier_is_requester(declaration["supplier"]):
+                raise ValidationError("demand supplier is the requesting party")
             for field, raw in (("supplier_profile", self.supplier_profile_bytes),
                                ("verification_profile", self.verification_profile_bytes)):
                 parsed = _parse_jcs_object(raw)
@@ -99,11 +101,11 @@ class InstalledDemandVerifier:
         authenticated = None
         reason = "unavailable"
         try:
-            if type(clock_healthy) is not bool or not clock_healthy or declaration is None:
-                raise DemandVerificationFailure("clock_or_declaration")
             operation_bytes = canonical_demand_operation_bytes(actual_operation)
             operation = _parse_jcs_object(operation_bytes)
             operation_digest = digest_demand_operation(operation, algorithm=self.algorithm)
+            if type(clock_healthy) is not bool or not clock_healthy or declaration is None:
+                raise DemandVerificationFailure("clock_or_declaration")
             authenticated = self.adapter.verify(
                 evidence, deployment_profile_bytes=self.deployment_profile_bytes,
                 operation_bytes=operation_bytes, evaluated_at=evaluated_at,
