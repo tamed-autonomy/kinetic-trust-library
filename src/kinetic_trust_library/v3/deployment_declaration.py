@@ -12,6 +12,7 @@ import json
 from kinetic_trust_library.errors import ValidationError
 from .trust_proof_json import _parse_jcs_object
 from .schema_formats import installed_format_checker
+from .demand_supplier import supplier_is_requester
 
 
 @lru_cache(maxsize=1)
@@ -103,6 +104,9 @@ def validate_deployment_declaration(raw):
     if any(type(v) is not int or not 1<=v<=2**53-1 for v in controls):
         raise ValidationError('deployment integer controls must be positive safe integers')
     validate_environment_declaration(profile)
+    demand=profile.get("demand_inputs",{}).get("moment_criticality")
+    if demand is not None and supplier_is_requester(demand["supplier"]):
+        raise ValidationError("demand supplier is the requesting party")
     thresholds=profile.get('envelope_thresholds')
     if thresholds is not None and not thresholds['m_veto']<thresholds['m_allow']:
         raise ValidationError('deployment thresholds require m_veto < m_allow')

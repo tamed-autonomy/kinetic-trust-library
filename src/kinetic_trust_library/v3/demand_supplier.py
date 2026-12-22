@@ -37,6 +37,11 @@ def _digest(value: object, algorithm: str) -> str:
     return f"{algorithm}:{hashlib.new(algorithm, rfc8785.dumps(value)).hexdigest()}"
 
 
+def supplier_is_requester(supplier: str) -> bool:
+    """Recognize the literal requester aliases in the RFC declaration checker."""
+    return supplier.strip().lower() in {"requester", "request", "the request", "action request"}
+
+
 def precheck_demand_value(
     *,
     payload: dict[str, object] | None,
@@ -80,7 +85,7 @@ def precheck_demand_value(
         demand_inputs = deployment_profile.get("demand_inputs")
         if type(demand_inputs) is not dict or demand_inputs.get("moment_criticality") != declaration:
             return False
-        if payload["supplier"] != declaration["supplier"]:
+        if supplier_is_requester(declaration["supplier"]) or payload["supplier"] != declaration["supplier"]:
             return False
         if payload["supplier_profile"] != declaration["supplier_profile"]:
             return False
