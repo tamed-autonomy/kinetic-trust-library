@@ -1,7 +1,7 @@
 """Bind independently verified threshold participation to readiness artifacts."""
 
 from dataclasses import dataclass
-from hashlib import sha256
+from hashlib import sha256, sha384
 from typing import Protocol
 
 from kinetic_trust_library.errors import ValidationError
@@ -18,14 +18,24 @@ class ThresholdBinding:
 
 
 @dataclass(frozen=True, slots=True)
+class Level3ThresholdBinding:
+    profile_id: str
+    request_sha384: str
+    proof_sha384: str
+    attestation_sha384: str
+    decision_sha384: str
+    evaluated_at: int
+
+
+@dataclass(frozen=True, slots=True)
 class AuthenticatedThresholdParticipation:
-    binding: ThresholdBinding
+    binding: ThresholdBinding | Level3ThresholdBinding
     participants: tuple[str, ...]
     expires_at: int
 
 
 class ThresholdParticipationSource(Protocol):
-    def verify(self, binding: ThresholdBinding) -> AuthenticatedThresholdParticipation | None:
+    def verify(self, binding: ThresholdBinding | Level3ThresholdBinding) -> AuthenticatedThresholdParticipation | None:
         """Verify participation under installed keys and return authenticated evidence."""
         ...
 
@@ -36,6 +46,7 @@ class InstalledThresholdPolicy:
     members: tuple[str, ...]
     minimum_signers: int
     source: ThresholdParticipationSource
+    level: int = 2
 
     def __post_init__(self):
         if (
@@ -44,16 +55,18 @@ class InstalledThresholdPolicy:
             or any(type(member) is not str or not member for member in self.members)
             or len(set(self.members)) != len(self.members)
             or type(self.minimum_signers) is not int
-            or len(self.members) < 3
-            or not 2 <= self.minimum_signers <= len(self.members)
+            or type(self.level) is not int or self.level not in (2, 3)
+            or len(self.members) < (5 if self.level == 3 else 3)
+            or not (3 if self.level == 3 else 2) <= self.minimum_signers <= len(self.members)
             or not callable(getattr(self.source, "verify", None))
         ):
             raise ValidationError("invalid installed threshold participation policy")
 
     def verify(self, request: bytes, proof: bytes, attestation: bytes, decision: bytes, *, now: int) -> int | None:
-        binding = ThresholdBinding(
-            self.profile_id, sha256(request).hexdigest(), sha256(proof).hexdigest(),
-            sha256(attestation).hexdigest(), sha256(decision).hexdigest(), now,
+        binding_type, digest = (Level3ThresholdBinding, sha384) if self.level == 3 else (ThresholdBinding, sha256)
+        binding = binding_type(
+            self.profile_id, digest(request).hexdigest(), digest(proof).hexdigest(),
+            digest(attestation).hexdigest(), digest(decision).hexdigest(), now,
         )
         try:
             evidence = self.source.verify(binding)

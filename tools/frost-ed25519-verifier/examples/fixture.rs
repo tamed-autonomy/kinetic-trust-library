@@ -7,13 +7,16 @@ use std::{collections::BTreeMap, io::Read};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut message = Vec::new();
     std::io::stdin().read_to_end(&mut message)?;
+    let mut args = std::env::args().skip(1);
+    let total = args.next().map(|value| value.parse()).transpose()?.unwrap_or(3);
+    let minimum = args.next().map(|value| value.parse()).transpose()?.unwrap_or(2);
     let (shares, keys) = frost::keys::generate_with_dealer(
-        3, 2, frost::keys::IdentifierList::Default, &mut OsRng,
+        total, minimum, frost::keys::IdentifierList::Default, &mut OsRng,
     )?;
     let enrolled: Vec<_> = shares.keys().map(|id| id.serialize()).collect();
     let mut commitments = BTreeMap::new();
     let mut signing_keys = BTreeMap::new();
-    for (id, share) in shares.into_iter().take(2) {
+    for (id, share) in shares.into_iter().take(usize::from(minimum)) {
         let key = frost::keys::KeyPackage::try_from(share)?;
         let (nonces, commitment) = frost::round1::commit(key.signing_share(), &mut OsRng);
         commitments.insert(id, commitment);

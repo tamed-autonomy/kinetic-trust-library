@@ -10,7 +10,7 @@ from collections.abc import Mapping
 
 
 _PROTECTED_TYPE = "ktp-trust-proof+jwt"
-_SUPPORTED_ALGORITHMS = frozenset({"ES256", "EdDSA"})
+_SUPPORTED_ALGORITHMS = frozenset({"ES256", "ES384", "EdDSA"})
 
 
 def trust_proof_stage2_reason(
