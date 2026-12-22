@@ -40,7 +40,22 @@ The initial supported profile is ordinary terrestrial v3. Full RFC coverage acro
 | Tagged suite | Current evidence | Remaining qualification |
 | --- | --- | --- |
 | Trust Proof v3 | Exact tagged fixture pinned in the snapshot manifest. The complete verifier test exercises published ordered outcomes under fixture schema composition. | Run through the supported installed policy and package, and bind the report to that policy and build. |
-| Capacity gate | Native capacity projection has focused regression coverage. | Execute the tagged capacity cases through the native envelope, including missing inputs, malformed numbers, and threshold boundaries. |
-| Core levels | Tagged cases describe the common semantic contract across levels. | Build a case runner that resolves referenced capacity cases and verifies equal semantic results under identical inputs. |
+| Capacity gate | All 17 tagged cases run at each signed assurance level. Malformed values are rejected at request or geometry decoding and validation. The negative-threshold case fails at profile validation before producing a restrictive evaluator result. | Capacity fixtures use modeled authenticated geometry with the tagged values. |
+| Core levels | All 39 tagged cases run against the shared paths. Separate Basic, Standard and Full fixtures exercise signed baselines, exact capacity and authenticated tier values, and the tagged proof-time and constraint rules. Declaration cases run at installation. | The signed Soul and prior-veto checks vary the relevant gate against the baseline operation. Tier cases classify authenticated standing and carry no claim of execution permission. |
 | Aggregation empty window | Existing catalog tests reference the v2.1.0 copy. | Verify tagged provenance and exercise the v3 unknown evidence and restriction path. |
 | Demand input | Native capacity tests include the worked example and preserve the unrounded intermediate. | Execute the full tagged demand-input suite. Keep demand-supplier signing evidence separate and retain the upstream discrepancy in the report. |
+
+
+## Reference deployment progress
+
+**Flight Recorder recovery is complete for the reference example.** [Service PR
+#15](https://github.com/tamed-autonomy/kinetic-trust-service/pull/15) demonstrates
+atomic audit and local effect persistence, rollback on audit failure, recovery
+after reopening, and duplicate rejection. External anchoring, enterprise audit
+services, and production retention and erasure remain product integration points.
+
+The next qualification slice is the ordinary Core contract. The capacity
+runner uses the exact tagged v3.0.0 capacity suite. On cases with declared outer
+thresholds, the fixture explicitly supplies internal bands. The tests check
+supervision and capacity behavior without treating an envelope result as
+execution permission.

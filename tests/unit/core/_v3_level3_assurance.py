@@ -5,12 +5,10 @@ import base64
 import hashlib
 import json
 import os
-from pathlib import Path
-import subprocess
 
 
 def check_level3(test, *, level3, deployment, profile, request, state, attestation, decision,
-                 ordinary, operation_bytes, proof_verifier, replay, key):
+                 ordinary, operation_bytes, proof_verifier, replay, key, native_check, classifier, demand_vectors):
     import rfc8785
     from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
     from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
@@ -69,10 +67,14 @@ def check_level3(test, *, level3, deployment, profile, request, state, attestati
         hybrid_signature_source=companion,
     )
     actual = level3(json.loads(operation_bytes))
+    actual["classification_profile"]["digest"] = digest(rfc8785.dumps(classifier))
     actual_bytes = rfc8785.dumps(actual)
     scope = dict(level3(request["scope"]), parameters_digest=digest(rfc8785.dumps(actual["parameters"])))
     profile = dict(profile, operations=[dict(item, scope=scope) for item in profile["operations"]])
     profile_digest = digest(rfc8785.dumps(profile))
+    for name in ("supplier_profile", "verification_profile"):
+        deployment["demand_inputs"]["moment_criticality"][name]["digest"] = digest(
+            rfc8785.dumps(demand_vectors[name + "_payload"]))
     deployment_bytes = rfc8785.dumps(dict(
         deployment, standing_policy=dict(deployment["standing_policy"], digest=profile_digest),
     ))
@@ -102,10 +104,15 @@ def check_level3(test, *, level3, deployment, profile, request, state, attestati
 
     association_verifier = InstalledRequestAssociationVerifier(Invocation(), proof_verifier, replay, "sha384")
 
-    def bind(kid, private, pq):
-        compact = sign(ordinary, private, kid, "ktp-trust-proof+jwt")
+    def sign_hybrid(claims, kid, private, pq):
+        compact = sign(claims, private, kid, "ktp-trust-proof+jwt")
         raw = compact.encode("ascii")
         hybrids[raw] = pq.sign(raw, context=b"KTP-NATIVE-PROOF-HYBRID-MLDSA65-V1")
+        return compact
+
+    def bind(kid, private, pq):
+        compact = sign_hybrid(ordinary, kid, private, pq)
+        raw = compact.encode("ascii")
         association = association_verifier.verify(
             actual_bytes, rfc8785.dumps(dict(
                 version="request-proof-association-v1",
@@ -120,7 +127,7 @@ def check_level3(test, *, level3, deployment, profile, request, state, attestati
         sidecar["signature"] = sign(sidecar, issuer, "issuer", "ktp-readiness-decision-v1")
         return association, rfc8785.dumps(sidecar)
 
-    def verify(association, sidecar, *, share_count=3):
+    def verify(association, sidecar, *, share_count=3, check_native=False):
         class Threshold:
             def verify(self, binding):
                 test.assertIs(type(binding), Level3ThresholdBinding)
@@ -131,41 +138,26 @@ def check_level3(test, *, level3, deployment, profile, request, state, attestati
         policy = InstalledThresholdPolicy(profile_id, members, 3, Threshold(), level=3)
         tools = os.environ.get("KTP_FROST_TEST_TOOLS")
         if tools:
-            from kinetic_trust_library.v3.frost_ed25519 import (
-                FrostTranscript, frost_participation_message, install_frost_ed25519_policy,
-            )
-            directory = Path(tools).resolve()
+            from tests.unit.core._v3_frost_fixture import install_fixture_frost
+
             artifacts = (actual_bytes, association.compact_proof.encode("ascii"), attestation_bytes, sidecar)
             binding = Level3ThresholdBinding(
                 profile_id, *(hashlib.sha384(raw).hexdigest() for raw in artifacts), now,
             )
-            fixture = json.loads(subprocess.check_output(
-                [directory / "examples/fixture", "5", "3"],
-                input=frost_participation_message(binding, 1004), timeout=10,
-            ))
-
-            class Transcript:
-                def fetch(self, expected):
-                    if expected != binding:
-                        return None
-                    return FrostTranscript(
-                        bytes(fixture["signing_package"]),
-                        tuple((name, bytes(raw)) for name, raw in zip(members, fixture["shares"][:share_count])),
-                        1004,
-                    )
-
-            policy = install_frost_ed25519_policy(
-                verifier=directory / "ktp-frost-ed25519-verifier", profile_id=profile_id,
-                public_keys=bytes(fixture["public_keys"]),
-                members=tuple((name, bytes(raw)) for name, raw in zip(members, fixture["enrolled"])),
-                minimum_signers=3, transcripts=Transcript(), level=3,
-            )
-        return InstalledReadinessDecisionVerifier(readiness, proof_verifier, policy).verify(
+            policy = install_fixture_frost(tools, binding, members, 3, level=3, share_count=share_count)
+        verifier = InstalledReadinessDecisionVerifier(readiness, proof_verifier, policy)
+        if check_native:
+            native_check(association_verifier, verifier, actual_bytes, association.canonical_association_bytes,
+                         association.compact_proof, sidecar, attestation_bytes,
+                         lambda claims: sign_hybrid(claims, "old", old, old_pq),
+                         lambda payload: dict(payload, signature=sign(
+                             payload, issuer, "issuer", "ktp-readiness-decision-v1")))
+        return verifier.verify(
             sidecar, attestation_bytes, association, evaluated_at=now, clock_healthy=True,
         )
 
     old_association, old_sidecar = bind("old", old, old_pq)
-    result = verify(old_association, old_sidecar)
+    result = verify(old_association, old_sidecar, check_native=True)
     test.assertEqual(result.reason, "READINESS_DECISION_VALID")
     test.assertEqual(result.expires_at, 1004)
     test.assertEqual(result.verified_signature_scope, "hybrid_proof_and_threshold_participation")
