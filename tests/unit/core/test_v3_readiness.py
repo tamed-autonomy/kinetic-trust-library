@@ -1,5 +1,6 @@
 """Fresh signed readiness, independent current state and exact scope binding."""
 import json
+import os
 import unittest
 from pathlib import Path
 from importlib.util import find_spec
@@ -45,6 +46,12 @@ class ReadinessTests(unittest.TestCase):
                     with self.assertRaises(InvalidRecord):verify_jws(high_s,payload,binding,level=level)
 
     def test_signed_assessment_current_state_and_restrictive_failures(self):
+        self.check_signed_evaluation(2)
+
+    def test_basic_signed_evaluation(self):
+        self.check_signed_evaluation(1)
+
+    def check_signed_evaluation(self, level):
         import base64
         import hashlib
         import rfc8785
@@ -57,7 +64,7 @@ class ReadinessTests(unittest.TestCase):
         scope=dict(zone_id="zone:alpha",resource_id=operation["resource"],environment_digest=d("environment"),parameters_digest=digest(operation["parameters"]))
         subject=dict(agent_id=operation["actor"],lineage_id="fixture-lineage",**{n+"_digest":d(n) for n in
             ("software","model","configuration","toolchain","permissions")})
-        profile=dict(profile_version="ktp-readiness-profile-v1",profile_id="fixture-readiness",version=2,conformance_level=2,
+        profile=dict(profile_version="ktp-readiness-profile-v1",profile_id="fixture-readiness",version=2,conformance_level=level,
             assessor_registry_digest=d("registry"),operations=[dict(operation_id=operation["operation"],scope=scope,
                 assessment_spec_digest=d("assessment-spec"),max_age_seconds=300,required_checks=["rollback","permissions"],assessor_ids=["assessor-1"])])
         deployment=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-v1.json").read_text())["deployment_profile"]
@@ -98,7 +105,7 @@ class ReadinessTests(unittest.TestCase):
                 self.calls+=1
                 return AuthenticatedReadinessContext(rfc8785.dumps(request),rfc8785.dumps(state),rfc8785.dumps(keys))
         adapter=Adapter()
-        verifier=InstalledReadinessVerifier(rfc8785.dumps(deployment),rfc8785.dumps(profile),adapter,2,"zone:alpha")
+        verifier=InstalledReadinessVerifier(rfc8785.dumps(deployment),rfc8785.dumps(profile),adapter,level,"zone:alpha")
         def evaluate(raw=None,**kwargs):
             return verifier.evaluate(rfc8785.dumps(attestation) if raw is None else raw,actual_operation=operation,
                 evaluated_at=kwargs.get("now",1000),clock_healthy=kwargs.get("clock",True))
@@ -120,8 +127,12 @@ class ReadinessTests(unittest.TestCase):
         ordinary["ktp"].update(subject_kind="software_agent",root_instrument=dict(kind="none",status="none",reason="missing"))
         ordinary["ktp"]["applicable_ceilings"].append(dict(ceiling="repair_reentry",value=75))
         ordinary_key={**key,"kid":"ordinary-key","issuer":ordinary["iss"],"zone":"zone:alpha","role":"trust-proof-oracle"}
-        signing=(segment(rfc8785.dumps(dict(alg="EdDSA",kid=ordinary_key["kid"],typ="ktp-trust-proof+jwt")))+"."+segment(rfc8785.dumps(ordinary))).encode()
-        ordinary_compact=signing.decode()+"."+segment(private.sign(signing))
+        def sign_ordinary(claims):
+            header = segment(rfc8785.dumps(dict(alg="EdDSA", kid=ordinary_key["kid"], typ="ktp-trust-proof+jwt")))
+            signing = f"{header}.{segment(rfc8785.dumps(claims))}".encode("ascii")
+            return signing.decode("ascii") + "." + segment(private.sign(signing))
+
+        ordinary_compact = sign_ordinary(ordinary)
         from kinetic_trust_library.v3.live_root import InstalledLiveRootVerifier,AuthenticatedRootInventory
         from kinetic_trust_library.v3.installed_root import InstalledRootVerifier
         root_context=rfc8785.dumps(dict(subject=operation["actor"],subject_profile="software"))
@@ -156,31 +167,17 @@ class ReadinessTests(unittest.TestCase):
         decision=dict(decision_version="ktp-readiness-decision-v1",request_digest=digest(request),
             proof_digest="sha256:"+hashlib.sha256(ordinary_compact.encode("ascii")).hexdigest(),attestation_digest=digest(attestation),
             readiness_profile_digest=digest(profile),deployment_profile_digest=digest(deployment),readiness_epoch=3,evaluated_at=1000,expires_at=1008,issuer_id="oracle-1")
+        def sign_decision(payload):
+            header = segment(rfc8785.dumps(dict(alg="EdDSA", kid=issuer_key["kid"], typ=issuer_key["purpose"])))
+            body = segment(rfc8785.dumps({k: v for k, v in payload.items() if k != "signature"}))
+            message = f"{header}.{body}".encode("ascii")
+            return dict(payload, signature=message.decode("ascii") + "." + segment(private.sign(message)))
+
         def seal_decision():
-            message=(segment(rfc8785.dumps(dict(alg="EdDSA",kid=issuer_key["kid"],typ=issuer_key["purpose"])))+"."+
-                segment(rfc8785.dumps({k:v for k,v in decision.items() if k!="signature"}))).encode()
-            decision["signature"]=message.decode()+"."+segment(private.sign(message))
+            decision.update(sign_decision(decision))
         seal_decision()
         dv=InstalledReadinessDecisionVerifier(verifier,pv)
-        def level3(value):
-            if type(value) is dict:return {k:level3(v) for k,v in value.items()}
-            if type(value) is list:return [level3(v) for v in value]
-            if type(value) is str and value.startswith("sha256:"):return "sha384:"+hashlib.sha384(value.encode()).hexdigest()
-            return value
-        stronger=level3(profile);stronger["conformance_level"]=3
-        stronger_deployment=json.loads(rfc8785.dumps(deployment))
-        stronger_deployment["standing_policy"]["digest"]="sha384:"+hashlib.sha384(rfc8785.dumps(stronger)).hexdigest()
-        stronger_readiness=InstalledReadinessVerifier(rfc8785.dumps(stronger_deployment),rfc8785.dumps(stronger),adapter,3,"zone:alpha")
         from kinetic_trust_library.errors import ValidationError
-        with self.assertRaisesRegex(ValidationError,"Level 3"):
-            InstalledReadinessDecisionVerifier(stronger_readiness,pv)
-        from tests.unit.core._v3_level3_assurance import check_level3
-        check_level3(
-            self, level3=level3, deployment=stronger_deployment, profile=stronger,
-            request=request, state=state, attestation=attestation, decision=decision,
-            ordinary=ordinary, operation_bytes=actual_bytes, proof_verifier=pv,
-            replay=Replay(), key=key,
-        )
         def check_decision(now=1000):return dv.verify(rfc8785.dumps(decision),rfc8785.dumps(attestation),association,evaluated_at=now,clock_healthy=True)
         valid_decision = check_decision()
         self.assertEqual(valid_decision.reason, "READINESS_DECISION_VALID")
@@ -190,42 +187,43 @@ class ReadinessTests(unittest.TestCase):
             AuthenticatedThresholdParticipation, InstalledThresholdPolicy,
         )
 
-        class ThresholdSource:
-            def verify(self, binding):
-                self.binding = binding
-                return self.evidence
+        if level == 2:
+            class ThresholdSource:
+                def verify(self, binding):
+                    self.binding = binding
+                    return self.evidence
 
-        threshold_source = ThresholdSource()
-        threshold_source.evidence = None
-        with self.assertRaises(ValidationError):
-            InstalledThresholdPolicy("urn:fixture:standard-threshold", ("one", "two"), 2, threshold_source)
-        threshold_verifier = replace(dv, threshold_policy=InstalledThresholdPolicy(
-            "urn:fixture:standard-threshold", ("one", "two", "three"), 2, threshold_source,
-        ))
+            threshold_source = ThresholdSource()
+            threshold_source.evidence = None
+            with self.assertRaises(ValidationError):
+                InstalledThresholdPolicy("urn:fixture:standard-threshold", ("one", "two"), 2, threshold_source)
+            threshold_verifier = replace(dv, threshold_policy=InstalledThresholdPolicy(
+                "urn:fixture:standard-threshold", ("one", "two", "three"), 2, threshold_source,
+            ))
 
-        def check_threshold():
-            return threshold_verifier.verify(
-                rfc8785.dumps(decision), rfc8785.dumps(attestation), association,
-                evaluated_at=1000, clock_healthy=True,
-            )
+            def check_threshold():
+                return threshold_verifier.verify(
+                    rfc8785.dumps(decision), rfc8785.dumps(attestation), association,
+                    evaluated_at=1000, clock_healthy=True,
+                )
 
-        self.assertEqual(check_threshold().reason, "READINESS_THRESHOLD_UNVERIFIED")
-        binding = threshold_source.binding
-        self.assertEqual(binding.proof_sha256, hashlib.sha256(ordinary_compact.encode("ascii")).hexdigest())
-        self.assertEqual(binding.decision_sha256, hashlib.sha256(rfc8785.dumps(decision)).hexdigest())
-        participation = AuthenticatedThresholdParticipation(binding, ("one", "two"), 1004)
-        threshold_source.evidence = participation
-        verified_threshold = check_threshold()
-        self.assertEqual(verified_threshold.verified_signature_scope, "classical_and_threshold_participation")
-        self.assertEqual(verified_threshold.expires_at, 1004)
-        for invalid in (
-            replace(participation, participants=("one", "one")),
-            replace(participation, participants=("one", "unknown")),
-            replace(participation, expires_at=1000),
-            replace(participation, binding=replace(binding, decision_sha256="0" * 64)),
-        ):
-            threshold_source.evidence = invalid
             self.assertEqual(check_threshold().reason, "READINESS_THRESHOLD_UNVERIFIED")
+            binding = threshold_source.binding
+            self.assertEqual(binding.proof_sha256, hashlib.sha256(ordinary_compact.encode("ascii")).hexdigest())
+            self.assertEqual(binding.decision_sha256, hashlib.sha256(rfc8785.dumps(decision)).hexdigest())
+            participation = AuthenticatedThresholdParticipation(binding, ("one", "two"), 1004)
+            threshold_source.evidence = participation
+            verified_threshold = check_threshold()
+            self.assertEqual(verified_threshold.verified_signature_scope, "classical_and_threshold_participation")
+            self.assertEqual(verified_threshold.expires_at, 1004)
+            for invalid in (
+                replace(participation, participants=("one", "one")),
+                replace(participation, participants=("one", "unknown")),
+                replace(participation, expires_at=1000),
+                replace(participation, binding=replace(binding, decision_sha256="0" * 64)),
+            ):
+                threshold_source.evidence = invalid
+                self.assertEqual(check_threshold().reason, "READINESS_THRESHOLD_UNVERIFIED")
         issuer_key["revoked"] = True
         revoked = check_decision()
         self.assertEqual(revoked.reason, "READINESS_DECISION_INVALID")
@@ -330,69 +328,167 @@ class ReadinessTests(unittest.TestCase):
                 )))
 
         class Soul:
+            state = "clear"
+
             def query(self, *, required_frameworks, **kwargs):
-                return tuple(AuthenticatedSoulResponse(name, "clear", b"fixture-authenticated")
+                return tuple(AuthenticatedSoulResponse(name, self.state, b"fixture-authenticated")
                              for name in required_frameworks)
 
         class Environment:
+            missing_factor = False
+
             def verify(self, *args, **kwargs):
-                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": {
+                factors = {
                     name: {"signals": dict.fromkeys(config["signals"], 0), "measured_stress": 0}
                     for name, config in deployment["risk_factors"].items()
-                }}), ("body.hardware.bmc_reachable",))
+                }
+                if self.missing_factor:
+                    factors["evidence_density"] = {"signals": {}}
+                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": factors}),
+                    ("body.hardware.bmc_reachable",))
 
         class Demand:
             def verify(self, *args, **kwargs):
                 raise DemandVerificationFailure("use the conservative fixture demand")
 
             def classify(self, *args, **kwargs):
-                return 35
+                return self.value
 
         demand_vectors = json.loads((root / "spec/proposals/demand-supplier-v1.json").read_text())
         deployment_bytes = rfc8785.dumps(deployment)
 
+        environment = Environment()
+        soul_source = Soul()
+
         class Software:
             action_class = "Write (logs)"
+            demand_value = 35
+
+            def __init__(self, full_deployment=None, full_boundary=None):
+                self.full_deployment = full_deployment
+                self.full_boundary = full_boundary
 
             def assess(self, operation_bytes, *, evaluated_at):
+                algorithm = "sha256" if self.full_deployment is None else "sha384"
+                source_bytes = deployment_bytes if self.full_deployment is None else self.full_deployment
+                source_boundary = bv if self.full_boundary is None else self.full_boundary
+                source_profile = json.loads(source_bytes)
+                source_digest = algorithm + ":" + hashlib.new(algorithm, source_bytes).hexdigest()
                 actual_operation = json.loads(operation_bytes)
                 roots = select_assessed_roots((), context_bytes=rfc8785.dumps(dict(
                     subject=operation["actor"], subject_profile="software", generation=7,
-                    lineage="guarantor", hop_bound=deployment["external_root"]["hop_bound"],
-                    deployment_digest=digest(deployment),
-                )), evaluated_at=evaluated_at, algorithm="sha256")
+                    lineage="guarantor", hop_bound=source_profile["external_root"]["hop_bound"],
+                    deployment_digest=source_digest,
+                )), evaluated_at=evaluated_at, algorithm=algorithm)
                 standing = InstalledStandingVerifier(
-                    deployment_bytes, History(), "sha256", require_resilience_history=True,
+                    source_bytes, History(), algorithm, require_resilience_history=True,
                 ).evaluate(b"authenticated-fixture-history", roots=roots,
                            actual_operation=actual_operation, evaluated_at=evaluated_at)
                 facts = dict(actual_operation=actual_operation, evaluated_at=evaluated_at)
                 adapter = Demand()
+                adapter.value = self.demand_value
                 demand = InstalledDemandVerifier(
-                    deployment_bytes, rfc8785.dumps(demand_vectors["supplier_profile_payload"]),
-                    rfc8785.dumps(demand_vectors["verification_profile_payload"]), adapter, "sha256",
+                    source_bytes, rfc8785.dumps(demand_vectors["supplier_profile_payload"]),
+                    rfc8785.dumps(demand_vectors["verification_profile_payload"]), adapter, algorithm,
                 ).evaluate(b"unavailable", clock_healthy=True, **facts)
-                selected = native.normative_classifier_profile_bytes or rfc8785.dumps(software_classifier)
-                normative = native.normative_demand_verifier
+                normative = native.normative_demand_verifier if self.full_deployment is None else None
+                selected = (native.normative_classifier_profile_bytes if normative is not None
+                            else rfc8785.dumps(software_classifier))
                 classified = InstalledDemandClassifier(
-                    deployment_bytes, adapter, "sha256", selected, normative,
+                    source_bytes, adapter, algorithm, selected, normative,
                 ).classify(demand, clock_healthy=True, **facts)
                 context = NativeCoreContext(
-                    deployment_bytes, operation_bytes, evaluated_at, "sha256",
+                    source_bytes, operation_bytes, evaluated_at, algorithm,
                     normative_demand_profile_bytes=None if normative is None else normative.profile_bytes,
                 )
                 core = project_classified_native_core(
-                    InstalledSoulVerifier(deployment_bytes, Soul(), "sha256").evaluate(**facts),
+                    InstalledSoulVerifier(source_bytes, soul_source, algorithm).evaluate(**facts),
                     standing=standing, context=context, demand=classified,
                     environment=InstalledEnvironmentVerifier(
-                        deployment_bytes, Environment(), "sha256",
+                        source_bytes, environment, algorithm,
                     ).evaluate(b"authenticated-environment", **facts),
-                    boundary=bv.evaluate(clock_healthy=True, **facts),
+                    boundary=source_boundary.evaluate(clock_healthy=True, **facts),
                 )
                 return core, self.action_class
 
         software = Software()
         native=InstalledNativeEvaluationVerifier(av,dv,gv,1000,1006,boundary_verifier=bv,software_source=software)
         from dataclasses import replace
+        from tests.unit.core._v3_signed_core_cases import (
+            check_capacity_cases, check_constraints, check_declaration_installation, check_prior_veto, check_proof_times, check_soul_cases, check_tier_cases,
+        )
+
+        def check_full_native(association_verifier, decision_verifier, actual, bound, compact, sidecar, attestation,
+                              sign_full, sign_full_decision):
+            full_deployment = decision_verifier.readiness_verifier.deployment_profile_bytes
+            full_boundary_state = dict(boundary_state,
+                deployment_digest="sha384:" + hashlib.sha384(full_deployment).hexdigest(),
+                operation_digest=digest_demand_operation(operation, algorithm="sha384"))
+
+            class FullBoundary:
+                def resolve(self, **kwargs):
+                    return AuthenticatedBoundaryContext(rfc8785.dumps(full_boundary_state), b"full-fixture-boundary")
+
+            full_boundary = InstalledBoundaryVerifier(full_deployment, FullBoundary(), "sha384")
+            full_geometry = dict(level3(geometry), association=json.loads(bound))
+
+            class FullGeometry:
+                def reproduce(self, *, evaluated_at):
+                    return AuthenticatedGeometryReproduction(rfc8785.dumps(full_geometry), actual, compact, True)
+
+            full = InstalledNativeEvaluationVerifier(
+                association_verifier, decision_verifier,
+                InstalledGeometryVerifier(FullGeometry(), association_verifier.proof_verifier, "sha384"),
+                1000, 1006, boundary_verifier=full_boundary,
+                software_source=Software(full_deployment, full_boundary),
+            )
+
+            def evaluate(candidate=compact):
+                association = dict(json.loads(bound), proof_digest=digest_complete_proof(candidate, algorithm="sha384"))
+                return full.verify(actual, rfc8785.dumps(association), candidate, decision_bytes=sidecar,
+                    attestation_bytes=attestation, invocation_evidence=b"level3-fixture",
+                    now=1000, clock_healthy=True, geometry_body_bytes=rfc8785.dumps(full_geometry))
+
+            valid = evaluate()
+            self.assertEqual(valid.reason, "NATIVE_PREREQUISITES_VALID")
+            self.assertEqual(valid.readiness.verified_signature_scope, "hybrid_proof_and_threshold_participation")
+            check_declaration_installation(self, "Full", full)
+            check_constraints(self, "Full", full_geometry, evaluate)
+            check_proof_times(self, "Full", ordinary, sign_full, evaluate)
+            check_soul_cases(self, "Full", soul_source, evaluate)
+            check_prior_veto(self, "Full", full_geometry, evaluate)
+            check_capacity_cases(self, "Full", full, actual, full_geometry, ordinary, sign_full, sign_full_decision, sidecar, attestation, full.software_source)
+            check_tier_cases(self, "Full", full, actual, full_geometry, ordinary, sign_full, sign_full_decision,
+                             sidecar, attestation, full.software_source)
+            environment.missing_factor = True
+            try:
+                missing = evaluate()
+                self.assertEqual(missing.reason, "SOFTWARE_TIER_RESTRICTED")
+                self.assertEqual(missing.supervision, "silent_veto")
+            finally:
+                environment.missing_factor = False
+
+        if level == 2:
+            def level3(value):
+                if type(value) is dict:return {k:level3(v) for k,v in value.items()}
+                if type(value) is list:return [level3(v) for v in value]
+                if type(value) is str and value.startswith("sha256:"):return "sha384:"+hashlib.sha384(value.encode()).hexdigest()
+                return value
+            stronger=level3(profile);stronger["conformance_level"]=3
+            stronger_deployment=json.loads(rfc8785.dumps(deployment))
+            stronger_deployment["standing_policy"]["digest"]="sha384:"+hashlib.sha384(rfc8785.dumps(stronger)).hexdigest()
+            stronger_readiness=InstalledReadinessVerifier(rfc8785.dumps(stronger_deployment),rfc8785.dumps(stronger),adapter,3,"zone:alpha")
+            from kinetic_trust_library.errors import ValidationError
+            with self.assertRaisesRegex(ValidationError,"Level 3"):
+                InstalledReadinessDecisionVerifier(stronger_readiness,pv)
+            from tests.unit.core._v3_level3_assurance import check_level3
+            check_level3(
+                self, level3=level3, deployment=stronger_deployment, profile=stronger,
+                request=request, state=state, attestation=attestation, decision=decision,
+                ordinary=ordinary, operation_bytes=actual_bytes, proof_verifier=pv,
+                replay=Replay(), key=key, native_check=check_full_native,
+                classifier=software_classifier, demand_vectors=demand_vectors,
+            )
         for missing in ("boundary","label_sets"):
             incomplete=dict(deployment);del incomplete[missing]
             incomplete_readiness=replace(dv.readiness_verifier,deployment_profile_bytes=rfc8785.dumps(incomplete))
@@ -416,10 +512,47 @@ class ReadinessTests(unittest.TestCase):
                 decision_bytes=rfc8785.dumps(decision),attestation_bytes=rfc8785.dumps(attestation),
                 invocation_evidence=b"fixture-actual-invocation",now=1000,clock_healthy=True,
                 geometry_body_bytes=rfc8785.dumps(geometry if body is None else body),adjudication_token=token,adjudication_tokens=tokens)
+        def check_signed_core(selected, label):
+            def evaluate(candidate=ordinary_compact):
+                association = dict(json.loads(association_bytes),
+                    proof_digest=digest_complete_proof(candidate, algorithm="sha256"))
+                return selected.verify(actual_bytes, rfc8785.dumps(association), candidate,
+                    decision_bytes=rfc8785.dumps(decision), attestation_bytes=rfc8785.dumps(attestation),
+                    invocation_evidence=b"fixture-actual-invocation", now=1000, clock_healthy=True,
+                    geometry_body_bytes=rfc8785.dumps(geometry))
+
+            self.assertEqual(evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+            check_declaration_installation(self, label, selected)
+            check_constraints(self, label, geometry, evaluate)
+            check_proof_times(self, label, ordinary, sign_ordinary, evaluate)
+            check_soul_cases(self, label, soul_source, evaluate)
+            check_prior_veto(self, label, geometry, evaluate)
+            check_capacity_cases(self, label, selected, actual_bytes, geometry, ordinary, sign_ordinary, sign_decision,
+                                 rfc8785.dumps(decision), rfc8785.dumps(attestation), software)
+            check_tier_cases(self, label, selected, actual_bytes, geometry, ordinary, sign_ordinary, sign_decision,
+                             rfc8785.dumps(decision), rfc8785.dumps(attestation), software)
+
+        if level == 2:
+            threshold_source.evidence = participation
+            tools = os.environ.get("KTP_FROST_TEST_TOOLS")
+            if tools:
+                from tests.unit.core._v3_frost_fixture import install_fixture_frost
+
+                policy = install_fixture_frost(tools, binding, ("one", "two", "three"), 2, level=2)
+                threshold_verifier = replace(threshold_verifier, threshold_policy=policy)
+            check_signed_core(replace(native, readiness_verifier=threshold_verifier), "Standard")
+        else:
+            check_signed_core(native, "Basic")
         combined=whole()
         self.assertEqual(combined.reason,"NATIVE_PREREQUISITES_VALID")
         self.assertEqual(combined.supervision,"stable")
         self.assertEqual(combined.expires_at,1006)
+        environment.missing_factor = True
+        missing_factor = whole()
+        self.assertEqual(missing_factor.reason, "SOFTWARE_TIER_RESTRICTED")
+        self.assertEqual(missing_factor.supervision, "silent_veto")
+        self.assertIsNone(missing_factor.expires_at)
+        environment.missing_factor = False
         history_enabled = native
         native = replace(native, software_source=None)
         self.assertEqual(whole().reason, "SOFTWARE_HISTORY_REQUIRED")
@@ -430,6 +563,8 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(tier_denial.supervision, "silent_veto")
         self.assertIsNone(tier_denial.expires_at)
         software.action_class = "Write (logs)"
+        if level == 1:
+            return
         from tests.unit.core._v3_existing_native_checks import check_native_revalidation
         reservation_verifier,reservation_state=check_native_revalidation(self,native,combined,state,boundary_state)
         from tests.unit.core._v3_clearance_fixture import fixture as clearance_fixture

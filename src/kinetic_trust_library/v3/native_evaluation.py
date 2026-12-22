@@ -27,6 +27,8 @@ from .native_capabilities import validate_native_capabilities,ORDINARY_NATIVE_EX
 
 from .core_projection import NativeCoreProjection
 from .installed_standing import NativeStandingAssessment
+from .installed_soul import NativeSoulAssessment
+from .soul import SoulGateState
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .trust_tier import classify_trust_tier, tier_allows_action
 
@@ -343,6 +345,11 @@ class InstalledNativeEvaluationVerifier:
             return result("DG_BINDING")
         projected=body.get("consumer_result",body["result"])
         levels=("stable","metacognitive","assisted","regulated","silent_veto")
+        for term in body["inputs"]:
+            if term["name"] == "prior_supervision" and term["layer"] == "term" and term["state"] == "observed":
+                prior = term.get("value")
+                if prior not in levels or levels.index(body["result"]["supervision"]) < levels.index(prior):
+                    return result("DG_CONSTRAINTS")
         capacity=body.get("capacity")
         if capacity is not None:
             claims=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)
@@ -354,16 +361,7 @@ class InstalledNativeEvaluationVerifier:
                 return result("DG_ORDER")
             if not capacity["capacityKnown"] and levels.index(body["result"]["supervision"])<levels.index("assisted"):
                 return result("DG_CONSTRAINTS")
-        def ceilings(value):
-            items=value["tightenedConstraints"]["ceilings"]
-            values={item["magnitude"]:Decimal(str(item["max"])) for item in items}
-            return values if len(values)==len(items) else None
-        producer_caps,consumer_caps=ceilings(body["result"]),ceilings(projected)
-        if (producer_caps is None or consumer_caps is None
-                or projected["tightenedConstraints"]["profile"]!=body["evaluation_profile"]["id"]
-                or body["result"]["tightenedConstraints"]["profile"]!=body["evaluation_profile"]["id"]
-                or levels.index(projected["supervision"])<levels.index(body["result"]["supervision"])
-                or any(name not in consumer_caps or consumer_caps[name]>limit for name,limit in producer_caps.items())):
+        if not _preserves_core_constraints(body["result"], projected, body["evaluation_profile"]["id"]):
             return result("DG_CONSTRAINTS")
         constraints=rfc8785.dumps(projected["tightenedConstraints"])
         if projected["supervision"]=="silent_veto":return result("NATIVE_EVALUATION_RESTRICTED")
@@ -409,15 +407,26 @@ class InstalledNativeEvaluationVerifier:
             core, action_class = self.software_source.assess(operation_bytes, evaluated_at=now)
             if type(core) is not NativeCoreProjection:
                 return "SOFTWARE_HISTORY_REQUIRED"
+            algorithm = self.association_verifier.algorithm
+            deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
+            operation_digest = digest_demand_operation(operation, algorithm=algorithm)
+            deployment_digest = _digest(_parse_jcs_object(deployment), algorithm)
+            if core.soul.state is not SoulGateState.CLEAR:
+                soul = core.soul_assessment
+                if (type(soul) is not NativeSoulAssessment
+                        or soul.operation_digest != operation_digest
+                        or soul.deployment_digest != deployment_digest
+                        or soul.evaluated_at != now):
+                    return "SOFTWARE_CORE_BINDING"
+                return ("SOVEREIGNTY_CONSTRAINT" if core.soul.state is SoulGateState.VETO
+                        else "SOVEREIGNTY_UNDETERMINED")
             standing = core.standing_assessment
             if type(standing) is not NativeStandingAssessment or not standing.resilience_history_verified:
                 return "SOFTWARE_HISTORY_REQUIRED"
-            algorithm = self.association_verifier.algorithm
-            deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
             demand = core.classified_demand
             if (standing.evaluated_at != now
-                    or standing.operation_digest != digest_demand_operation(operation, algorithm=algorithm)
-                    or standing.deployment_digest != _digest(_parse_jcs_object(deployment), algorithm)
+                    or standing.operation_digest != operation_digest
+                    or standing.deployment_digest != deployment_digest
                     or demand is None
                     or demand.operation_digest != standing.operation_digest
                     or demand.deployment_digest != standing.deployment_digest
@@ -435,6 +444,24 @@ class InstalledNativeEvaluationVerifier:
         except (ValidationError, TypeError, ValueError, KeyError):
             return "SOFTWARE_CORE_BINDING"
         return None
+
+
+def _preserves_core_constraints(producer, consumer, profile):
+    """Check the receiving constraint floor without mutating either result."""
+    levels = ("stable", "metacognitive", "assisted", "regulated", "silent_veto")
+
+    def ceilings(value):
+        items = value["tightenedConstraints"]["ceilings"]
+        values = {item["magnitude"]: Decimal(str(item["max"])) for item in items}
+        return values if len(values) == len(items) else None
+
+    producer_caps, consumer_caps = ceilings(producer), ceilings(consumer)
+    return (
+        producer_caps is not None and consumer_caps is not None
+        and producer["tightenedConstraints"]["profile"] == consumer["tightenedConstraints"]["profile"] == profile
+        and levels.index(consumer["supervision"]) >= levels.index(producer["supervision"])
+        and all(name in consumer_caps and consumer_caps[name] <= limit for name, limit in producer_caps.items())
+    )
 
 
 __all__=["InstalledNativeEvaluationVerifier","NativeEvaluationResult","SoftwareEvaluationSource"]

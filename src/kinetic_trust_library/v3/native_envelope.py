@@ -11,6 +11,9 @@ from kinetic_trust_library.errors import ValidationError
 from .core_capacity import NativeCapacityProjection
 
 
+_SUPERVISION = ("stable", "metacognitive", "assisted", "regulated", "silent_veto")
+
+
 @dataclass(frozen=True, slots=True)
 class NativeEnvelopeThresholds:
     veto: Decimal
@@ -48,7 +51,7 @@ def project_native_envelope(capacity: NativeCapacityProjection, *,
         decision_capacity=capacity.decision_effective_trust,capacity_known=capacity.capacity_known,thresholds=thresholds)
 
 
-def project_comparable_envelope(*,demand,decision_capacity,capacity_known,thresholds=None):
+def project_comparable_envelope(*,demand,decision_capacity,capacity_known,thresholds=None,prior_supervision="stable"):
     """Exact envelope for independently established comparable measurements.
 
     This function supplies no standing or evidence authentication. Both native
@@ -58,15 +61,19 @@ def project_comparable_envelope(*,demand,decision_capacity,capacity_known,thresh
     decision_capacity=as_decimal(decision_capacity,name="comparable capacity",minimum=0,maximum=100)
     if type(capacity_known) is not bool or thresholds is not None and type(thresholds) is not NativeEnvelopeThresholds:
         raise ValidationError("explicit capacity state and installed thresholds required")
-    return _project_comparable_envelope(demand=demand,decision_capacity=decision_capacity,
-        capacity_known=capacity_known,thresholds=thresholds)
+    if type(prior_supervision) is not str or prior_supervision not in _SUPERVISION:
+        raise ValidationError("unknown prior supervision")
+    return _project_comparable_envelope(
+        demand=demand, decision_capacity=decision_capacity, capacity_known=capacity_known,
+        thresholds=thresholds, prior_supervision=prior_supervision,
+    )
 
 
-def _project_comparable_envelope(*,demand,decision_capacity,capacity_known,thresholds):
+def _project_comparable_envelope(*,demand,decision_capacity,capacity_known,thresholds,prior_supervision="stable"):
     # Native derived arithmetic can legitimately exceed source-number precision.
     # Validate raw human/public measurements in the public wrapper, not here.
     margin = None
-    if decision_capacity == 0 or demand > decision_capacity:
+    if prior_supervision == "silent_veto" or decision_capacity == 0 or demand > decision_capacity:
         supervision = "silent_veto"
     else:
         # Compare ratios by cross multiplication so rounded display margins
@@ -90,6 +97,7 @@ def _project_comparable_envelope(*,demand,decision_capacity,capacity_known,thres
             supervision = "regulated"
     if not capacity_known and supervision in ("stable", "metacognitive"):
         supervision = "assisted"
+    supervision = max(supervision, prior_supervision, key=_SUPERVISION.index)
     result = object.__new__(NativeEnvelopeProjection)
     for name, value in (("margin", margin), ("supervision", supervision),
                         ("capacity_known", capacity_known)):
