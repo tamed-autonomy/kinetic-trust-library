@@ -120,12 +120,12 @@ def check_level3(test, *, level3, deployment, profile, request, state, attestati
         sidecar["signature"] = sign(sidecar, issuer, "issuer", "ktp-readiness-decision-v1")
         return association, rfc8785.dumps(sidecar)
 
-    class Threshold:
-        def verify(self, binding):
-            test.assertIs(type(binding), Level3ThresholdBinding)
-            return AuthenticatedThresholdParticipation(binding, ("one", "two", "three")[:share_count], 1004)
-
     def verify(association, sidecar, *, share_count=3):
+        class Threshold:
+            def verify(self, binding):
+                test.assertIs(type(binding), Level3ThresholdBinding)
+                return AuthenticatedThresholdParticipation(binding, ("one", "two", "three")[:share_count], 1004)
+
         profile_id = "urn:ktp:fixture:level3-3of5"
         members = ("one", "two", "three", "four", "five")
         policy = InstalledThresholdPolicy(profile_id, members, 3, Threshold(), level=3)
