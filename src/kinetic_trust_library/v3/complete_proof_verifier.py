@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Callable
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from ._trust_proof_preconditions import first_precondition_failure
+from .hybrid_proof import hybrid_proof_valid
 from .trust_proof_framing import parse_compact_framing
 from .trust_proof_json import parse_proof_json_objects, _parse_jcs_object
 from .trust_proof_invariants import _invariants_hold, trust_proof_stage7_reason
@@ -63,6 +64,17 @@ class ProofVerificationResult:
 
 
 @dataclass(frozen=True, slots=True)
+class AuthenticatedProofKeys:
+    """Current issuer/zone key inventory from an installed trusted source."""
+
+    issuer: str
+    zone: str
+    checked_at: int
+    keys_bytes: bytes
+    signing_kid: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class InstalledProofVerifier:
     schema_bundle: InstalledSchemaBundle
     trusted_keys_bytes: bytes
@@ -73,16 +85,29 @@ class InstalledProofVerifier:
     extension_handlers: tuple[tuple[str, Callable[[bytes], bool]], ...] = ()
     fixture_software_default: bool = False
     ingress_policy: InstalledIngressVerifier | None = None
+    key_source: Callable[..., AuthenticatedProofKeys | None] | None = None
+    eddsa_curve: str = "Ed25519"
+    hybrid_signature_source: Callable[..., bytes | None] | None = None
 
     def __post_init__(self):
         if (type(self.schema_bundle) is not InstalledSchemaBundle
                 or type(self.trusted_keys_bytes) is not bytes or type(self.expected_context_bytes) is not bytes
                 or type(self.installed_algorithms) is not tuple or not callable(self.root_verifier)
-                or type(self.extension_handlers) is not tuple):
+                or type(self.extension_handlers) is not tuple
+                or self.eddsa_curve not in ("Ed25519", "Ed448")):
             raise ValidationError("installed proof verifier policy is invalid")
         if self.schema_bundle.root_id != NATIVE_PROOF_SCHEMA_ID:
             raise ValidationError("installed proof verifier requires the native v3 schema identity")
-        _parse_jcs_object(self.trusted_keys_bytes)
+        static_keys = _parse_jcs_object(self.trusted_keys_bytes)
+        if self.key_source is not None and (not callable(self.key_source) or static_keys):
+            raise ValidationError("live proof keys require an installed source and no static fallback")
+        if self.hybrid_signature_source is not None and (
+            not callable(self.hybrid_signature_source) or self.key_source is None
+            or not self.installed_algorithms
+            or any(alg not in ("ES384", "EdDSA") for alg in self.installed_algorithms)
+            or ("EdDSA" in self.installed_algorithms and self.eddsa_curve != "Ed448")
+        ):
+            raise ValidationError("hybrid proof policy requires live ES384 or Ed448 keys")
         context = _parse_jcs_object(self.expected_context_bytes)
         if self.ingress_policy is not None:
             if type(self.ingress_policy) is not InstalledIngressVerifier:
@@ -103,20 +128,45 @@ class InstalledProofVerifier:
         if len(set(names)) != len(names):
             raise ValidationError("duplicate installed extension handler")
 
+    def _resolve_keys(self, context, now, *, signing_kid=None):
+        if self.key_source is None:
+            return _parse_jcs_object(self.trusted_keys_bytes)
+        if type(now) is not int or not 0 <= now <= 2**53 - 1:
+            raise ValidationError("invalid proof key lookup time")
+        snapshot = self.key_source(issuer=context["issuer"], zone=context["zone"], evaluated_at=now)
+        if (
+            type(snapshot) is not AuthenticatedProofKeys
+            or snapshot.issuer != context["issuer"]
+            or snapshot.zone != context["zone"]
+            or type(snapshot.checked_at) is not int
+            or snapshot.checked_at != now
+            or type(snapshot.keys_bytes) is not bytes
+            or (signing_kid is not None and snapshot.signing_kid != signing_kid)
+        ):
+            raise ValidationError("current proof key inventory or signing key is unavailable")
+        return _parse_jcs_object(snapshot.keys_bytes)
+
     def verify(self, compact: str, *, now: int, clock_healthy: bool) -> ProofVerificationResult:
         import rfc8785
         context = _parse_jcs_object(self.expected_context_bytes)
-        keys = _parse_jcs_object(self.trusted_keys_bytes)
+        try:
+            keys = self._resolve_keys(context, now)
+        except (ValidationError, ProofFormatError):
+            keys = {}
         reason = first_precondition_failure(compact, expected_issuer=context["issuer"],
             expected_audience=context["audience"], expected_zone=context["zone"], now=now,
-            clock_healthy=clock_healthy, installed_algorithms=self.installed_algorithms, trusted_keys=keys)
+            clock_healthy=clock_healthy, installed_algorithms=self.installed_algorithms, trusted_keys=keys, eddsa_curve=self.eddsa_curve)
         stages = {"TP_FORMAT":1, "TP_TYPE":2, "TP_ALGORITHM":2, "TP_HEADER":2,
                   "TP_KEY_UNTRUSTED":3, "TP_KEY_REVOKED":3, "TP_KEY_ROLE":3, "TP_KEY_ALGORITHM":3,
                   "TP_SIGNATURE":4, "TP_ISSUER":5, "TP_AUDIENCE":5, "TP_TIME":5}
         if reason is not None:
             return _result(compact, reason, stages[reason], None)
         framing = parse_compact_framing(compact)
-        _, payload = parse_proof_json_objects(framing)
+        header, payload = parse_proof_json_objects(framing)
+        if self.hybrid_signature_source is not None and not hybrid_proof_valid(
+            compact, keys[header["kid"]], self.hybrid_signature_source, now=now,
+        ):
+            return _result(compact, "TP_HYBRID_SIGNATURE", 4, None)
         raw = framing.payload_bytes
         if not self.schema_bundle.valid(raw):
             return _result(compact, "TP_SCHEMA", 6, raw)

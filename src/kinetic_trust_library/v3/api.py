@@ -11,7 +11,7 @@ from .counterparty_hand_back import InstalledCounterpartyHandBackVerifier,Counte
 from kinetic_trust_library.errors import KTPError,ValidationError,ProofFormatError
 from .core_projection import NativeCoreContext,NativeCoreProjection,project_classified_native_core
 from .native_envelope import NativeEnvelopeThresholds,project_comparable_envelope
-from .complete_proof_verifier import InstalledProofVerifier,ProofVerificationResult
+from .complete_proof_verifier import AuthenticatedProofKeys,InstalledProofVerifier,ProofVerificationResult
 from .native_proof_profile import native_schema_bundle,RootProofBinding
 from .installed_root import InstalledRootVerifier
 from .live_root import InstalledLiveRootVerifier,AuthenticatedRootInventory
@@ -52,7 +52,7 @@ __all__=(
     "validate_deployment_declaration","InstalledCounterpartyHandBackVerifier","CounterpartyHandBackAssessment",
     "KTPError","ValidationError","ProofFormatError",
     "NativeCoreContext","NativeCoreProjection","project_classified_native_core","NativeEnvelopeThresholds","project_comparable_envelope",
-    "InstalledProofVerifier","ProofVerificationResult","native_schema_bundle","RootProofBinding","InstalledProofIssuer","IssuedProof",
+    "AuthenticatedProofKeys","InstalledProofVerifier","ProofVerificationResult","native_schema_bundle","RootProofBinding","InstalledProofIssuer","IssuedProof",
     "InstalledRootVerifier","InstalledLiveRootVerifier","AuthenticatedRootInventory",
     "NativeCoreClaimsSource","NativePersonClaimsSource","InstalledNativeEvaluationVerifier","NativeEvaluationResult",
     "InstalledClearanceVerifier","ClearanceAssessment","InstalledHandBackVerifier","InstalledHandBackTemplateVerifier",

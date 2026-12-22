@@ -412,3 +412,32 @@ share, and verifies aggregation. The interoperability check also verifies
 the resulting aggregate with Python's Ed25519 verifier. Live enrollment,
 key custody, transcript collection, and an actual Standard deployment claim
 require separate operational evidence.
+
+## Live proof keys and rotation
+
+An installed proof verifier can take a `key_source` and an empty static key
+object. The source returns `AuthenticatedProofKeys` for the requested issuer,
+zone, and evaluation time. Include old and new verification keys during an
+approved overlap. Identify the active signing key separately with
+`signing_kid`. Issuance checks that selection before calling the signer.
+Each verification, including readiness's proof recheck, resolves the
+current inventory. Missing, stale, or out-of-scope inventories cannot fall
+back to static keys. Existing key role, validity, and revocation checks
+still apply.
+
+The source authenticates the registry and applies the deployment's rotation,
+overlap, and revocation policy. The signer owns key custody. This interface
+supports ordinary verification during rotation. Level 3 readiness requires SHA-384 request association, a live hybrid proof
+policy, and an installed Level 3 threshold policy with at least three signers
+and five enrolled members.
+
+An Ed448 proof uses JOSE EdDSA with an independently installed Ed448 curve
+selection. The hybrid policy uses a detached ML-DSA-65 companion over the
+complete compact proof, with context `KTP-NATIVE-PROOF-HYBRID-MLDSA65-V1`.
+Install the paired public key in the live Oracle key record. This Library
+profile leaves the canonical JWS format intact and requires both signatures.
+The readiness signatures themselves are classical Ed448 or ES384. Run the
+Level 3 fixture with `KTP_FROST_TEST_TOOLS` pointing at the built FROST
+debug tools directory to exercise real 3-of-5 participation. The fixture
+tests old-key overlap, revocation, and new-key acceptance. Deployment key
+custody and broader Full conformance require separate evidence.

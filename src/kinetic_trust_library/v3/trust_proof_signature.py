@@ -23,10 +23,10 @@ from kinetic_trust_library._jws_encoding import _decode_segment
 def trust_proof_signature_valid(
     compact: str, *, algorithm: str, trusted_key: Mapping[str, object] | None
 ) -> bool:
-    """Verify raw ES256/EdDSA JWS bytes under an already authorized key."""
+    """Verify raw ES256, ES384, or EdDSA JWS bytes under an already authorized key."""
     if type(compact) is not str or not isinstance(trusted_key, Mapping):
         return False
-    if algorithm not in ("ES256", "EdDSA") or trusted_key.get("alg") != algorithm:
+    if algorithm not in ("ES256", "ES384", "EdDSA") or trusted_key.get("alg") != algorithm:
         return False
     segments = compact.split(".")
     if len(segments) != 3 or any(not segment for segment in segments):
@@ -40,37 +40,52 @@ def trust_proof_signature_valid(
     try:
         from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.primitives import hashes
-        from cryptography.hazmat.primitives.asymmetric import ec, ed25519, utils
+        from cryptography.hazmat.primitives.asymmetric import ec, ed25519, ed448, utils
     except ImportError:
         return False
 
     try:
-
-        if algorithm == "ES256":
-            if trusted_key.get("kty") != "EC" or trusted_key.get("crv") != "P-256":
+        if algorithm in ("ES256", "ES384"):
+            stronger = algorithm == "ES384"
+            curve = ec.SECP384R1() if stronger else ec.SECP256R1()
+            size = 48 if stronger else 32
+            if trusted_key.get("kty") != "EC" or trusted_key.get("crv") != ("P-384" if stronger else "P-256"):
                 return False
             x = _decode_segment(trusted_key["x"], name="key x")
             y = _decode_segment(trusted_key["y"], name="key y")
-            if len(x) != 32 or len(y) != 32:
+            if len(x) != size or len(y) != size or len(signature) != 2 * size:
                 return False
-            public_bytes = b"\x04" + x + y
-            validate_es256_public_key(public_bytes)
-            validate_es256_signature(signature)
+            r = int.from_bytes(signature[:size], "big")
+            s = int.from_bytes(signature[size:], "big")
+            if stronger:
+                from ._readiness_crypto import ORDERS
+
+                order = ORDERS["ES384"]
+                if not (0 < r < order and 0 < s <= order // 2):
+                    return False
+            else:
+                validate_es256_public_key(b"\x04" + x + y)
+                validate_es256_signature(signature)
             public_key = ec.EllipticCurvePublicNumbers(
-                int.from_bytes(x, "big"), int.from_bytes(y, "big"), ec.SECP256R1()
+                int.from_bytes(x, "big"), int.from_bytes(y, "big"), curve,
             ).public_key()
-            encoded_der = utils.encode_dss_signature(
-                int.from_bytes(signature[:32], "big"),
-                int.from_bytes(signature[32:], "big"),
+            public_key.verify(
+                utils.encode_dss_signature(r, s), signed_bytes,
+                ec.ECDSA(hashes.SHA384() if stronger else hashes.SHA256()),
             )
-            public_key.verify(encoded_der, signed_bytes, ec.ECDSA(hashes.SHA256()))
         else:
-            if trusted_key.get("kty") != "OKP" or trusted_key.get("crv") != "Ed25519":
+            curve = trusted_key.get("crv")
+            if trusted_key.get("kty") != "OKP" or curve not in ("Ed25519", "Ed448"):
                 return False
             public_bytes = _decode_segment(trusted_key["x"], name="key x")
-            validate_ed25519_public_key(public_bytes)
-            validate_ed25519_signature(signature)
-            public_key = ed25519.Ed25519PublicKey.from_public_bytes(public_bytes)
+            if curve == "Ed448":
+                if len(public_bytes) != 57 or len(signature) != 114:
+                    return False
+                public_key = ed448.Ed448PublicKey.from_public_bytes(public_bytes)
+            else:
+                validate_ed25519_public_key(public_bytes)
+                validate_ed25519_signature(signature)
+                public_key = ed25519.Ed25519PublicKey.from_public_bytes(public_bytes)
             public_key.verify(signature, signed_bytes)
     except (
         InvalidSignature, ProofFormatError, _PublicKeyShapeError,

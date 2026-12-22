@@ -11,7 +11,7 @@ from kinetic_trust_library.errors import ValidationError
 from .threshold_assurance import (
     AuthenticatedThresholdParticipation,
     InstalledThresholdPolicy,
-    ThresholdBinding,
+    ThresholdBinding, Level3ThresholdBinding,
 )
 
 
@@ -23,11 +23,11 @@ class FrostTranscript:
 
 
 class FrostTranscriptSource(Protocol):
-    def fetch(self, binding: ThresholdBinding) -> FrostTranscript | None:
+    def fetch(self, binding: ThresholdBinding | Level3ThresholdBinding) -> FrostTranscript | None:
         ...
 
 
-def frost_participation_message(binding: ThresholdBinding, expires_at: int) -> bytes:
+def frost_participation_message(binding: ThresholdBinding | Level3ThresholdBinding, expires_at: int) -> bytes:
     """Encode the versioned message signed by the installed FROST group."""
     import rfc8785
 
@@ -44,7 +44,7 @@ class _FrostSource:
     minimum_signers: int
     transcripts: FrostTranscriptSource
 
-    def verify(self, binding: ThresholdBinding) -> AuthenticatedThresholdParticipation | None:
+    def verify(self, binding: ThresholdBinding | Level3ThresholdBinding) -> AuthenticatedThresholdParticipation | None:
         transcript = self.transcripts.fetch(binding)
         if (
             type(transcript) is not FrostTranscript
@@ -95,7 +95,7 @@ class _FrostSource:
 def install_frost_ed25519_policy(
     *, verifier: Path, profile_id: str, public_keys: bytes,
     members: tuple[tuple[str, bytes], ...], minimum_signers: int,
-    transcripts: FrostTranscriptSource,
+    transcripts: FrostTranscriptSource, level: int = 2,
 ) -> InstalledThresholdPolicy:
     """Install locally trusted executable, public-key package and member mapping."""
     if (
@@ -110,4 +110,4 @@ def install_frost_ed25519_policy(
     ):
         raise ValidationError("invalid installed FROST verifier configuration")
     source = _FrostSource(verifier, public_keys, members, minimum_signers, transcripts)
-    return InstalledThresholdPolicy(profile_id, tuple(name for name, _ in members), minimum_signers, source)
+    return InstalledThresholdPolicy(profile_id, tuple(name for name, _ in members), minimum_signers, source, level)

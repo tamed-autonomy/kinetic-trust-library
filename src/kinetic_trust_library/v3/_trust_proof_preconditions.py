@@ -27,6 +27,7 @@ def first_precondition_failure(
     clock_healthy: bool,
     installed_algorithms: tuple[str, ...],
     trusted_keys: Mapping[str, Mapping[str, object]],
+    eddsa_curve: str = "Ed25519",
 ) -> str | None:
     """Return first failure through stage 5, given authenticated local state."""
     try:
@@ -42,7 +43,7 @@ def first_precondition_failure(
     key = trusted_keys.get(header["kid"])
     stage3 = trust_proof_stage3_reason(
         header, trusted_key=key,
-        expected_issuer=expected_issuer, expected_zone=expected_zone,
+        expected_issuer=expected_issuer, expected_zone=expected_zone, eddsa_curve=eddsa_curve,
     )
     if stage3 is not None:
         return stage3

@@ -174,6 +174,13 @@ class ReadinessTests(unittest.TestCase):
         from kinetic_trust_library.errors import ValidationError
         with self.assertRaisesRegex(ValidationError,"Level 3"):
             InstalledReadinessDecisionVerifier(stronger_readiness,pv)
+        from tests.unit.core._v3_level3_assurance import check_level3
+        check_level3(
+            self, level3=level3, deployment=stronger_deployment, profile=stronger,
+            request=request, state=state, attestation=attestation, decision=decision,
+            ordinary=ordinary, operation_bytes=actual_bytes, proof_verifier=pv,
+            replay=Replay(), key=key,
+        )
         def check_decision(now=1000):return dv.verify(rfc8785.dumps(decision),rfc8785.dumps(attestation),association,evaluated_at=now,clock_healthy=True)
         valid_decision = check_decision()
         self.assertEqual(valid_decision.reason, "READINESS_DECISION_VALID")
@@ -231,6 +238,56 @@ class ReadinessTests(unittest.TestCase):
             rfc8785.dumps(decision), rfc8785.dumps(attestation), association,
             evaluated_at=1000, clock_healthy=True,
         ).reason, "READINESS_BINDING_INVALID")
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec, utils
+        from kinetic_trust_library.v3._readiness_crypto import ORDERS
+        from kinetic_trust_library.v3.complete_proof_verifier import AuthenticatedProofKeys
+
+        rotating_keys = {}
+        for kid in ("p384-old", "p384-new"):
+            signing_key = ec.generate_private_key(ec.SECP384R1())
+            point = signing_key.public_key().public_numbers()
+            rotating_keys[kid] = dict(
+                ordinary_key, kid=kid, alg="ES384", kty="EC", crv="P-384",
+                x=segment(point.x.to_bytes(48, "big")), y=segment(point.y.to_bytes(48, "big")),
+            )
+            if kid == "p384-old":
+                header = segment(rfc8785.dumps(dict(alg="ES384", kid=kid, typ="ktp-trust-proof+jwt")))
+                message = f"{header}.{segment(rfc8785.dumps(ordinary))}"
+                r, signature_s = utils.decode_dss_signature(
+                    signing_key.sign(message.encode("ascii"), ec.ECDSA(hashes.SHA384()))
+                )
+                low_s = min(signature_s, ORDERS["ES384"] - signature_s)
+                strong_proof = f"{message}.{segment(r.to_bytes(48, 'big') + low_s.to_bytes(48, 'big'))}"
+
+        def rotated_registry(*, issuer, zone, evaluated_at):
+            return AuthenticatedProofKeys(issuer, zone, evaluated_at, rfc8785.dumps(rotating_keys), "p384-new")
+
+        stronger_proof_verifier = replace(
+            pv, trusted_keys_bytes=b"{}", installed_algorithms=("ES384",), key_source=rotated_registry,
+        )
+        stronger_association = rfc8785.dumps(dict(
+            json.loads(association_bytes), proof_digest=digest_complete_proof(strong_proof, algorithm="sha256"),
+        ))
+        rotated = InstalledRequestAssociationVerifier(
+            Invocation(), stronger_proof_verifier, Replay(), "sha256",
+        ).verify(actual_bytes, stronger_association, strong_proof,
+                 invocation_evidence=b"fixture-actual-invocation", now=1000, clock_healthy=True)
+        self.assertEqual(rotated.reason, "RB_BOUND")
+        original_decision = decision.copy()
+        decision["proof_digest"] = "sha256:" + hashlib.sha256(strong_proof.encode("ascii")).hexdigest()
+        seal_decision()
+        stronger_decision_verifier = InstalledReadinessDecisionVerifier(verifier, stronger_proof_verifier)
+        self.assertEqual(stronger_decision_verifier.verify(
+            rfc8785.dumps(decision), rfc8785.dumps(attestation), rotated,
+            evaluated_at=1000, clock_healthy=True,
+        ).reason, "READINESS_DECISION_VALID")
+        rotating_keys["p384-old"]["revoked"] = True
+        self.assertEqual(stronger_decision_verifier.verify(
+            rfc8785.dumps(decision), rfc8785.dumps(attestation), rotated,
+            evaluated_at=1000, clock_healthy=True,
+        ).reason, "READINESS_PROOF_INVALID")
+        decision = original_decision
         from kinetic_trust_library.v3 import InstalledNativeEvaluationVerifier
         from kinetic_trust_library.v3.geometry_verifier import InstalledGeometryVerifier,AuthenticatedGeometryReproduction
         geometry=json.loads((root/"spec/proposals/decision-geometry-v1.json").read_text())["bodies"]["complete"]

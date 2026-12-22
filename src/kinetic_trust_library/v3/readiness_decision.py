@@ -43,6 +43,8 @@ class ReadinessDecisionResult:
         """
         if not self.valid:
             return None
+        if self.threshold_verified and self.readiness.conformance_level == 3:
+            return "hybrid_proof_and_threshold_participation"
         return "classical_and_threshold_participation" if self.threshold_verified else "classical_artifacts"
 
 
@@ -56,13 +58,17 @@ class InstalledReadinessDecisionVerifier:
         if (type(self.readiness_verifier) is not InstalledReadinessVerifier
                 or type(self.proof_verifier) is not InstalledProofVerifier):
             raise ValidationError("installed readiness decision policy is invalid")
-        if self.readiness_verifier.conformance_level==3:
-            raise ValidationError("native ordinary proof verification does not yet establish the Level 3 cryptographic profile")
+        level = self.readiness_verifier.conformance_level
         if self.threshold_policy is not None and (
             type(self.threshold_policy) is not InstalledThresholdPolicy
-            or self.readiness_verifier.conformance_level != 2
+            or self.threshold_policy.level != level
         ):
-            raise ValidationError("threshold policy requires the Standard readiness level")
+            raise ValidationError("threshold policy level differs from installed readiness")
+        if level == 3 and (
+            self.proof_verifier.hybrid_signature_source is None
+            or self.threshold_policy is None
+        ):
+            raise ValidationError("Level 3 readiness requires installed hybrid and 3-of-5 threshold policies")
         context=_parse_jcs_object(self.proof_verifier.expected_context_bytes)
         if context["zone"]!=self.readiness_verifier.receiving_zone or context["subject_kind"]!="software_agent":
             raise ValidationError("readiness and ordinary proof scope/subject class differ")
@@ -86,6 +92,7 @@ class InstalledReadinessDecisionVerifier:
             return result("READINESS_BINDING_INVALID")
         if (type(association.verifier) is not InstalledRequestAssociationVerifier
                 or association.verifier.proof_verifier is not self.proof_verifier
+                or (self.readiness_verifier.conformance_level == 3 and association.verifier.algorithm != "sha384")
                 or association.checked_at != evaluated_at):
             return result("READINESS_BINDING_INVALID")
         if association.reason=="RB_CURRENT" and (

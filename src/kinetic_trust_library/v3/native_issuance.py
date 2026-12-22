@@ -37,7 +37,7 @@ class InstalledProofIssuer:
         if (type(self.verifier) is not InstalledProofVerifier
                 or not callable(getattr(self.claim_source, "produce", None))
                 or not callable(getattr(self.signer, "sign", None))
-                or self.algorithm not in ("ES256", "EdDSA")
+                or self.algorithm not in ("ES256", "ES384", "EdDSA")
                 or self.algorithm not in self.verifier.installed_algorithms
                 or type(self.kid) is not str or not self.kid):
             raise ValidationError("installed proof issuance policy is invalid")
@@ -59,9 +59,9 @@ class InstalledProofIssuer:
             raise ValidationError("claim source returned claims outside the installed schema")
         header_object = {"alg": self.algorithm, "kid": self.kid, "typ": "ktp-trust-proof+jwt"}
         context = _parse_jcs_object(self.verifier.expected_context_bytes)
-        key = _parse_jcs_object(self.verifier.trusted_keys_bytes).get(self.kid)
+        key = self.verifier._resolve_keys(context, now, signing_kid=self.kid).get(self.kid)
         reason = trust_proof_stage3_reason(header_object, trusted_key=key,
-            expected_issuer=context["issuer"], expected_zone=context["zone"])
+            expected_issuer=context["issuer"], expected_zone=context["zone"], eddsa_curve=self.verifier.eddsa_curve)
         if reason is None:
             reason = trust_proof_stage5_reason(claims, expected_issuer=context["issuer"],
                 expected_audience=context["audience"], now=now, clock_healthy=clock_healthy,
