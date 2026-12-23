@@ -68,6 +68,27 @@ python -E -m unittest tests.unit.core.test_v3_tagged_installed_proof
 ```
 
 
+### Installed demand-supplier replay
+
+The Library `3.0.0.dev0` wheel built from `ac2f33a` matched all 15
+declaration cases and all 37 expected rejections in the exact tagged
+`demand-supplier-v1.json`. The five expected accepts were unavailable with
+maximum criticality. The separately retained pre-boundary test declaration
+reproduced all 42 published value outcomes using the signed cases.
+
+**RFC fixture correction required.** The signed payloads in `valid-value`,
+`range-zero`, `range-one`, `equivalent-operation-member-order`, and
+`freshness-at-inclusive-limit` bind the pre-boundary deployment digest
+`sha256:8c0cac8c7bed63dade96df1a8b6562767324eeb3391b9409754299ed4c91fb9d`.
+The tagged deployment digest is
+`sha256:a5705d4e1f5481bf85978c9bdb28139bd244aec86dfa463d2291c8c94897b31f`.
+The fixture deployment also aggregates `body.hardware.bmc_reachable` without
+its required label set. Add that set to the declaration, recompute the
+canonical digest, and reissue the affected signed fixtures while preserving
+the deliberately invalid inputs and their intended checks. Library retains
+strict declaration binding.
+
+
 ## Reference deployment progress
 
 **Flight Recorder recovery is complete for the reference example.** [Service PR

@@ -12,6 +12,22 @@ from kinetic_trust_library.v3.installed_demand import (
 
 
 VECTORS = Path(__file__).parents[3] / "spec/proposals/demand-supplier-signed-local-fixture-v1.json"
+TAGGED_VECTORS = VECTORS.with_name("demand-supplier-v1.json")
+STALE_BINDING_CASES = frozenset({
+    "valid-value", "range-zero", "range-one",
+    "equivalent-operation-member-order", "freshness-at-inclusive-limit",
+})
+
+
+def install_fixture(vectors, profile, context):
+    import rfc8785
+
+    return InstalledDemandVerifier(
+        deployment_profile_bytes=rfc8785.dumps(profile),
+        supplier_profile_bytes=rfc8785.dumps(vectors["supplier_profile_payload"]),
+        verification_profile_bytes=rfc8785.dumps(vectors["verification_profile_payload"]),
+        adapter=FixtureAdapter(vectors, context), algorithm=context["digest_algorithm"],
+    )
 
 
 class FixtureAdapter:
@@ -103,29 +119,62 @@ class InstalledDemandVerifierTests(unittest.TestCase):
             installed.evaluate(b"evidence", actual_operation=vectors["operation"],
                                evaluated_at=1030, clock_healthy=True)
 
-    def test_all_published_value_cases_through_installed_adapter(self):
-        import rfc8785
-        vectors = json.loads(VECTORS.read_text())
+    def test_local_signed_value_cases_through_installed_adapter(self):
+        self.check_value_cases(VECTORS, stale_cases=frozenset())
+
+    def test_exact_tagged_value_cases_through_installed_adapter(self):
+        self.check_value_cases(TAGGED_VECTORS, stale_cases=STALE_BINDING_CASES)
+
+    def test_tagged_declarations_through_installed_adapter(self):
+        from copy import deepcopy
+
+        from kinetic_trust_library.errors import ValidationError
+
+        vectors = json.loads(TAGGED_VECTORS.read_text())
+        for case in vectors["declaration_cases"]:
+            with self.subTest(case=case["id"]):
+                profile = deepcopy(vectors["deployment_profile"])
+                profile["demand_inputs"]["moment_criticality"] = case["declaration"]
+                if case["schemaAccepted"]:
+                    install_fixture(vectors, profile, vectors["context"])
+                else:
+                    with self.assertRaises(ValidationError):
+                        install_fixture(vectors, profile, vectors["context"])
+
+    def check_value_cases(self, path, *, stale_cases):
+        from copy import deepcopy
+
+        from kinetic_trust_library.v3.demand_supplier import _digest
+
+        vectors = json.loads(path.read_text())
+        seen_stale = set()
         for case in vectors["cases"]:
             with self.subTest(case=case["id"]):
                 context = {**vectors["context"], **case["context_overrides"]}
-                profile = json.loads(json.dumps(vectors["deployment_profile"]))
+                profile = deepcopy(vectors["deployment_profile"])
                 if not context["declaration_installed"]:
                     profile.pop("demand_inputs")
-                installed = InstalledDemandVerifier(
-                    deployment_profile_bytes=rfc8785.dumps(profile),
-                    supplier_profile_bytes=rfc8785.dumps(vectors["supplier_profile_payload"]),
-                    verification_profile_bytes=rfc8785.dumps(vectors["verification_profile_payload"]),
-                    adapter=FixtureAdapter(vectors, context), algorithm=context["digest_algorithm"],
-                )
-                result = installed.evaluate(
+                verifier = install_fixture(vectors, profile, context)
+                result = verifier.evaluate(
                     case["jws"].encode(), actual_operation=context["actual_operation"],
                     evaluated_at=context["evaluated_at"], clock_healthy=context["clock_healthy"],
                 )
-                self.assertEqual(result.state, case["expected"]["state"])
-                self.assertEqual(float(result.decision_reading), case["expected"]["effectiveReading"])
-                self.assertEqual(result.observed_value is not None, case["expected"]["valueAccepted"])
+                expected = case["expected"]
+                if case["id"] in stale_cases:
+                    seen_stale.add(case["id"])
+                    self.assertTrue(expected["valueAccepted"])
+                    self.assertEqual(json.loads(result.payload_bytes), case["payload"])
+                    algorithm = context["digest_algorithm"]
+                    self.assertNotEqual(case["payload"]["declaration_digest"], _digest(profile, algorithm))
+                    del profile["boundary"]
+                    self.assertEqual(case["payload"]["declaration_digest"], _digest(profile, algorithm))
+                    self.assertEqual(result.reason, "value_preconditions")
+                    expected = dict(state="unavailable", effectiveReading=1, valueAccepted=False)
+                self.assertEqual(result.state, expected["state"])
+                self.assertEqual(float(result.decision_reading), expected["effectiveReading"])
+                self.assertEqual(result.observed_value is not None, expected["valueAccepted"])
                 self.assertEqual(result.original_evidence, case["jws"].encode())
+        self.assertEqual(seen_stale, stale_cases)
 
 
 if __name__ == "__main__":
