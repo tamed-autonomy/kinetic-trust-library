@@ -76,7 +76,7 @@ declaration cases and all 37 expected rejections in the exact tagged
 maximum criticality. The separately retained pre-boundary test declaration
 reproduced all 42 published value outcomes using the signed cases.
 
-**RFC fixture correction required.** The signed payloads in `valid-value`,
+**Original tagged fixture discrepancy.** The signed payloads in `valid-value`,
 `range-zero`, `range-one`, `equivalent-operation-member-order`, and
 `freshness-at-inclusive-limit` bind the pre-boundary deployment digest
 `sha256:8c0cac8c7bed63dade96df1a8b6562767324eeb3391b9409754299ed4c91fb9d`.
@@ -87,6 +87,14 @@ its required label set. Add that set to the declaration, recompute the
 canonical digest, and reissue the affected signed fixtures while preserving
 the deliberately invalid inputs and their intended checks. Library retains
 strict declaration binding.
+
+[RFC PR #242](https://github.com/nmcitra/ktp-rfc/pull/242) corrected both
+issues on RFC main at `8ae25c351bdc1a734831e9647bc63e07ca73c68a`. Library
+preserves the tagged bytes and separately pins that revision's fixture as
+`spec/proposals/demand-supplier-rfc-242.json`. The corrected declaration
+passes complete validation. All five accepts and 37 rejections match
+through the installed demand verifier.
+
 
 
 ## Reference deployment progress
