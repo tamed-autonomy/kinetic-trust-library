@@ -125,6 +125,16 @@ class InstalledDemandVerifierTests(unittest.TestCase):
     def test_exact_tagged_value_cases_through_installed_adapter(self):
         self.check_value_cases(TAGGED_VECTORS, stale_cases=STALE_BINDING_CASES)
 
+    def test_corrected_rfc_fixture_through_installed_adapter(self):
+        import rfc8785
+
+        from kinetic_trust_library.v3.deployment_declaration import validate_deployment_declaration
+
+        path = TAGGED_VECTORS.with_name("demand-supplier-rfc-242.json")
+        vectors = json.loads(path.read_text())
+        validate_deployment_declaration(rfc8785.dumps(vectors["deployment_profile"]))
+        self.check_value_cases(path, stale_cases=frozenset())
+
     def test_tagged_declarations_through_installed_adapter(self):
         from copy import deepcopy
 
