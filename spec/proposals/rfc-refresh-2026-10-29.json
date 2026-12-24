@@ -46,8 +46,8 @@
     {
       "path": "spec/proposals/request-binding-v1.json",
       "source_path": "specifications/conformance/request-binding-v1.json",
-      "source_commit": "8e868f0738cf5b15969ff776c838cde2b84ea32b",
-      "sha256": "2b7bada4cd00290d0af61c5e4407659a924a9a27b35dfeca713175cf2e6b3283"
+      "source_commit": "34408d4a77834fa32fec87c9dc5ce484b06401ba",
+      "sha256": "6be3c7624ea3ee5a08226a85025e90cf82b58cd1cb5901f181c4b8d45fd8cd32"
     },
     {
       "path": "src/kinetic_trust_library/v3/schemas/decision-geometry-v1.json",

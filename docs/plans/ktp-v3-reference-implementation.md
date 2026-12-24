@@ -97,6 +97,29 @@ through the installed demand verifier.
 
 
 
+### Installed request-binding replay
+
+The `3.0.0.dev0` wheel built from Library commit `044edca` matched all 70
+association decisions across 63 cases in the exact tagged
+`request-binding-v1.json`, including the nested Trust Proof reasons. Both
+canonical-request and complete-proof known answers matched under SHA-256
+and SHA-384. The replay uses the packaged native proof schema, configured
+keys and External Root verification, and modeled invocation and atomic
+replay adapters. Replay durability and cross-zone transport require
+separate evidence.
+
+Fixture SHA-256
+`6be3c7624ea3ee5a08226a85025e90cf82b58cd1cb5901f181c4b8d45fd8cd32`.
+Wheel SHA-256
+`0eb465e820cf29b758c8387b124d02e1736be36e0752b6eedc9b7d1a1ea97ae1`.
+
+Run from the checkout with the wheel and its `v3-proofs` extra installed:
+
+```sh
+python -E -m unittest tests.unit.core.test_v3_request_association tests.unit.core.test_v3_proof_binding_digest_proposal
+```
+
+
 ## Reference deployment progress
 
 **Flight Recorder recovery is complete for the reference example.** [Service PR
