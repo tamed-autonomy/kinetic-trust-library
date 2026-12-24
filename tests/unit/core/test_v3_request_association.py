@@ -6,7 +6,9 @@ from pathlib import Path
 from importlib.util import find_spec
 from threading import Lock
 from kinetic_trust_library.v3.request_association import InstalledRequestAssociationVerifier, RequestContextFailure
-from kinetic_trust_library.v3.complete_proof_verifier import InstalledProofVerifier, InstalledSchemaBundle
+from kinetic_trust_library.v3.complete_proof_verifier import AuthenticatedProofKeys, InstalledProofVerifier
+from kinetic_trust_library.v3.native_proof_profile import native_schema_bundle
+from tests.unit.core.test_v3_tagged_installed_proof import installed_root
 
 
 @unittest.skipUnless(all(find_spec(m) for m in ("rfc8785","jsonschema","cryptography")), "install v3-proofs")
@@ -30,9 +32,13 @@ class RequestAssociationTests(unittest.TestCase):
             step.update(request_json=json.dumps(request), association_json=json.dumps(association),
                         context={"actual_request":actual_request}, expected={"reason":expected})
             vectors["cases"].append({"id":label,"steps":[step]})
-        schemas = [json.loads((root / "src/kinetic_trust_library/v3/schemas" / name).read_text())
-                   for name in ("trust-proof-v3.json","risk-factors-native-v3.json","soul-constraint-v2.json","root-instrument-v3.json")]
-        bundle = InstalledSchemaBundle(tuple(rfc8785.dumps(s) for s in schemas), schemas[0]["$id"])
+        bundle = native_schema_bundle()
+        instruments = json.loads((root / "spec/proposals/external-root-v1.json").read_text())
+        keys = rfc8785.dumps({key["kid"]: key for key in proofs["keys"]})
+
+        def key_source(*, issuer, zone, evaluated_at):
+            return AuthenticatedProofKeys(issuer, zone, evaluated_at, keys, None)
+
         class Replay:
             def __init__(self): self.requests,self.proofs,self.lock = {},{},Lock()
             def reserve(self, *, replay_domain, request_id, request_digest, proof_digest, issuer, proof_jti):
@@ -51,8 +57,8 @@ class RequestAssociationTests(unittest.TestCase):
                     context = {**vectors["context"], **step.get("context",{})}
                     proof_context = {**proofs["context"], **context.get("proof_context",{})}
                     proof_verifier = InstalledProofVerifier(bundle,
-                        rfc8785.dumps({k["kid"]:k for k in proofs["keys"]}), rfc8785.dumps(proof_context),
-                        ("ES256",), lambda payload,now:True, fixture_software_default=True)
+                        b"{}", rfc8785.dumps(proof_context), ("ES256",),
+                        installed_root(instruments, proof_context), key_source=key_source)
                     class Invocation:
                         def reconstruct(self, evidence, *, evaluated_at):
                             actual=context["actual_request"]
