@@ -563,6 +563,15 @@ class ReadinessTests(unittest.TestCase):
             check_signed_core(replace(native, readiness_verifier=threshold_verifier), "Standard")
         else:
             check_signed_core(native, "Basic")
+        from tests.unit.core._v3_readiness_lifecycle import check_readiness_lifecycle
+
+        check_readiness_lifecycle(
+            self, verifier=verifier, evaluate=evaluate, check_decision=check_decision,
+            request=request, operation=operation, state=state, keys=keys,
+            attestation=attestation, decision=decision, seal=seal, seal_decision=seal_decision,
+            digest=digest, whole=whole, soul_source=soul_source, software=software,
+            boundary_state=boundary_state,
+        )
         combined=whole()
         self.assertEqual(combined.reason,"NATIVE_PREREQUISITES_VALID")
         self.assertEqual(combined.supervision,"stable")
