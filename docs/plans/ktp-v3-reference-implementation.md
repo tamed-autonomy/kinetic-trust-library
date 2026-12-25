@@ -143,6 +143,34 @@ python -E -m unittest tests.unit.core.test_v3_geometry_verifier tests.unit.core.
 ```
 
 
+### Installed readiness lifecycle replay
+
+The exact tagged `readiness-lifecycle-v1.json` contains 30 semantic
+scenarios. The Library wheel built from `70fbe29` passed the modeled
+Library-side assertions for R01, R03, R05–R11, R13, R16, R19, R20, R23,
+R25 and R29 at Basic and Standard. The test uses signed assessments and
+sidecars and modeled current sources. It exercises scope and lineage
+binding, activation, the oldest observation and exclusive expiry
+boundaries, independent assessor policy, and preservation of other denials.
+
+The remaining 14 scenarios are tracked by case in the test harness.
+They require deployment evidence such as authoritative activation and
+recovery, atomic effect fencing, safe transitions, durable records, or
+empirical assessment claims. Existing Library checks for protected
+revalidation and other components are partial evidence for those outcomes.
+
+Fixture SHA-256
+`addfb92a147759a75b3d7d2717e0e3d57657914d81e40210c722701c21cb59f4`.
+Wheel SHA-256
+`0eb465e820cf29b758c8387b124d02e1736be36e0752b6eedc9b7d1a1ea97ae1`.
+
+Run from the checkout with the wheel and its `v3-proofs` extra installed:
+
+```sh
+python -E -m unittest tests.unit.core.test_v3_readiness
+```
+
+
 ## Reference deployment progress
 
 **Flight Recorder recovery is complete for the reference example.** [Service PR
