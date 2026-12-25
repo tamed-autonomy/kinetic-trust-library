@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 from importlib.util import find_spec
 from kinetic_trust_library.v3.geometry_verifier import InstalledGeometryVerifier, AuthenticatedGeometryReproduction
-from kinetic_trust_library.v3.complete_proof_verifier import InstalledProofVerifier, InstalledSchemaBundle
+from kinetic_trust_library.v3.complete_proof_verifier import InstalledProofVerifier
+from kinetic_trust_library.v3.native_proof_profile import native_schema_bundle
+from tests.unit.core.test_v3_tagged_installed_proof import installed_root
 
 
 @unittest.skipUnless(all(find_spec(m) for m in ("rfc8785","jsonschema","cryptography")), "install v3-proofs")
@@ -13,9 +15,9 @@ class GeometryVerifierTests(unittest.TestCase):
         root=Path(__file__).parents[3]
         vectors=json.loads((root/"spec/proposals/decision-geometry-v1.json").read_text())
         proofs=json.loads((root/"spec/proposals/trust-proof-v3.json").read_text())
-        schemas=[json.loads((root/"src/kinetic_trust_library/v3/schemas"/n).read_text()) for n in
-                 ("trust-proof-v3.json","risk-factors-native-v3.json","soul-constraint-v2.json","root-instrument-v3.json")]
-        bundle=InstalledSchemaBundle(tuple(rfc8785.dumps(s) for s in schemas),schemas[0]["$id"])
+        bundle = native_schema_bundle()
+        instruments = json.loads((root / "spec/proposals/external-root-v1.json").read_text())
+        keys = rfc8785.dumps({key["kid"]: key for key in proofs["keys"]})
         for case in vectors["body_cases"]:
             with self.subTest(case=case["id"]):
                 context={**vectors["contexts"][case["context"]],**case.get("context_overrides",{})}
@@ -30,14 +32,13 @@ class GeometryVerifierTests(unittest.TestCase):
                 person=context["identity"]["actor"].startswith("person:")
                 proof_context=dict(proofs["context"])
                 if person:
-                    from kinetic_trust_library.v3.trust_proof_framing import parse_compact_framing
-                    from kinetic_trust_library.v3.trust_proof_json import parse_proof_json_objects
-                    _,claims=parse_proof_json_objects(parse_compact_framing(context["proof"]))
-                    proof_context.update(subject=claims["sub"],subject_kind="person",issuer=claims["iss"],
-                        audience=claims["aud"],zone=claims["ktp"]["zone"],
-                        required_ceilings={item["ceiling"]:item["value"] for item in claims["ktp"]["applicable_ceilings"]})
-                pv=InstalledProofVerifier(bundle,rfc8785.dumps({k["kid"]:k for k in proofs["keys"]}),
-                    rfc8785.dumps(proof_context),("ES256",),lambda p,n:True,fixture_software_default=not person)
+                    proof_context.update(
+                        subject=context["identity"]["actor"], subject_kind="person",
+                        required_ceilings={"ial": 95, "trajectory_length": 70},
+                        root_instrument_fixture="person-attestation",
+                    )
+                pv = InstalledProofVerifier(bundle, keys, rfc8785.dumps(proof_context),
+                    ("ES256",), installed_root(instruments, proof_context))
                 verifier=InstalledGeometryVerifier(Source(),pv,context["digest_algorithm"])
                 body=json.loads(json.dumps(vectors["bodies"][case["base"]]))
                 for mutation in case.get("mutations",[]):

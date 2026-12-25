@@ -64,8 +64,8 @@
     {
       "path": "spec/proposals/decision-geometry-v1.json",
       "source_path": "specifications/conformance/decision-geometry-v1.json",
-      "source_commit": "bbebc59c8d90c5fb4fa4b14b562416b6ecf68c73",
-      "sha256": "903ba46467fefd13d50a0c592f8d676a6a3acd302eedff0692afe8e73992452c"
+      "source_commit": "34408d4a77834fa32fec87c9dc5ce484b06401ba",
+      "sha256": "63f95f2d58a77bbea595cf8a9e39b82d5a88c4439fece39c9f2e1d40766ebd81"
     },
     {
       "path": "spec/proposals/demand-input-v1.json",

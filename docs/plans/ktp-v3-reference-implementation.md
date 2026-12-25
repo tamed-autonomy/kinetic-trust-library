@@ -120,6 +120,29 @@ python -E -m unittest tests.unit.core.test_v3_request_association tests.unit.cor
 ```
 
 
+### Installed decision-geometry replay
+
+The `3.0.0.dev0` wheel built from Library commit `ac16551` matched all 50
+body cases and 21 signed carrier cases from the exact tagged
+`decision-geometry-v1.json`. Both canonical body and digest known-answer
+records passed. The replay uses the packaged native proof schema, configured
+fixture keys, installed External Root checks, and modeled authenticated
+geometry reproduction. This qualifies verification of the tagged records
+and carriers. Product enforcement and observed target effects require
+separate evidence.
+
+Fixture SHA-256
+`63f95f2d58a77bbea595cf8a9e39b82d5a88c4439fece39c9f2e1d40766ebd81`.
+Wheel SHA-256
+`0eb465e820cf29b758c8387b124d02e1736be36e0752b6eedc9b7d1a1ea97ae1`.
+
+Run from the checkout with the wheel and its `v3-proofs` extra installed:
+
+```sh
+python -E -m unittest tests.unit.core.test_v3_geometry_verifier tests.unit.core.test_v3_geometry_carrier tests.unit.core.test_v3_decision_geometry_digest_proposal
+```
+
+
 ## Reference deployment progress
 
 **Flight Recorder recovery is complete for the reference example.** [Service PR
