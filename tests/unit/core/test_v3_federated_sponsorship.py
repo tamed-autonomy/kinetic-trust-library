@@ -249,7 +249,14 @@ class FederatedSponsorshipTests(unittest.TestCase):
         self.assertTrue(result.active)
         self.assertEqual(result.sponsor_measure,case['expect']['sponsorMeasureInB'])
         self.assertEqual(result.root_sponsor_basis,case['expect']['sponsorMeasureInB'])
-        self.assertLess(result.sponsor_measure,given['subject']['earnedInB'])
+        from kinetic_trust_library.v3.base_trust import calculate_native_base_trust
+        from kinetic_trust_library.v3._exact import finite_decimal
+        from tests.unit.core.test_v3_imported_standing import CEILINGS
+        standing = calculate_native_base_trust(por_contribution=given['subject']['earnedInB'],
+            root_score=0, peer_share=0, peer_score=0,
+            ceilings={**CEILINGS, "federated_sponsor": finite_decimal(result.root_sponsor_basis)})
+        self.assertEqual(standing.base_trust, case['expect']['subjectStandingInB'])
+        self.assertEqual("federated_sponsor" in standing.binding_ceilings, case['expect']['capped'])
 
 
 if __name__=="__main__":unittest.main()

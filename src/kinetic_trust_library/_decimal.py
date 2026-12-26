@@ -41,6 +41,10 @@ def as_decimal(
         raise ConfigurationError(f"{name} minimum exceeds maximum")
     if isinstance(value, bool):
         raise ValidationError(f"{name} must be numeric, not bool")
+    # Decimal also accepts structured (sign, digits, exponent) sequences.
+    # Only scalar DecimalLike inputs belong at this boundary.
+    if not isinstance(value, (int, float, str, Decimal)):
+        raise ValidationError(f"{name} must be a decimal scalar")
     if isinstance(value, str) and len(value) > MAX_DECIMAL_TEXT_LENGTH:
         raise ValidationError(f"{name} decimal text is too long")
     if isinstance(value, int) and abs(value) >= _MAX_INTEGER_MAGNITUDE:

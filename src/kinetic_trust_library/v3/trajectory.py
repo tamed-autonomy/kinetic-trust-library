@@ -200,20 +200,26 @@ class InstalledTrajectoryVerifier:
             elif not sponsorship_selected and source.genesis_sponsorship is not None:
                 raise t.InvalidRecord("genesis sponsorship source cannot select an uninstalled policy")
             migration=state["migration"]
-            if record["migration_checkpoint"] is not None or record["sequence"]==0 and migration is not None:
+            # The first continuation still supplies the complete genesis.
+            # Verify its activation under its own historical profile, just
+            # as for a direct genesis check. Older history is resolver-owned.
+            if birth is not None and (birth["migration_checkpoint"] is not None or migration is not None):
+                birth_context=expected if birth is record else state["predecessor_context"]
                 if (type(migration) is not dict or set(migration)!={"token","checkpoint_digest","approved_state","activated_at"}):
                     raise t.InvalidRecord("authenticated migration activation is unavailable")
                 token=migration["token"]
-                checkpoint=_parse_jcs_object(t.unb64(token.split(".")[1]))
                 authority,key=_binding(keys,token)
-                t.verify_migration(checkpoint,token,authority,record,trusted_level=expected["trusted_level"],
+                checkpoint=_parse_jcs_object(t.unb64(token.split(".")[1]))
+                t.verify_migration(checkpoint,token,authority,birth,trusted_level=birth_context["trusted_level"],
                     trusted_checkpoint_digest=migration["checkpoint_digest"],trusted_revalidated_state=migration["approved_state"],
                     trusted_now=migration["activated_at"])
                 activation=_seconds(migration["activated_at"])
                 if not key["not_before"]<=_seconds(checkpoint["issued_at"])<=activation<key["not_after"] or activation>now:
                     raise t.InvalidRecord("migration activation key/time binding failed")
-                if not (_seconds(checkpoint["issued_at"])<=_seconds(record["timestamp"])
-                        <=_seconds(record["oracle_attestation"]["attestation_time"])<=activation):
+                if birth is not record and t.instant(record["timestamp"]) < t.instant(migration["activated_at"]):
+                    raise t.InvalidRecord("trajectory continuation predates migration activation")
+                if not (_seconds(checkpoint["issued_at"])<=_seconds(birth["timestamp"])
+                        <=_seconds(birth["oracle_attestation"]["attestation_time"])<=activation):
                     raise t.InvalidRecord("migration activation predates its complete signed genesis")
         except (ValueError,ValidationError,ProofFormatError,KeyError,TypeError,IndexError,UnicodeError,RecursionError):
             if in_sponsorship_provider:raise

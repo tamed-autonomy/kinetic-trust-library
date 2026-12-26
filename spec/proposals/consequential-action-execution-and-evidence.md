@@ -1,6 +1,6 @@
 # Consequential-action execution and evidence
 
-**Status: unreleased normative companion.** Decision: D-012 ([#129](https://github.com/nmcitra/ktp-rfc/issues/129)). Original compatibility baseline: **KTP `v2.1.0`**; this companion targets the unreleased v3 set and depends on the software-substrate profile. This additive, opt-in contract has no independent release number, tag, or DOI and makes no change to KTP core.
+**Status: normative companion, released in v3.0.0.** Decision: D-012 ([#129](https://github.com/nmcitra/ktp-rfc/issues/129)). Original compatibility baseline: **KTP `v2.1.0`**; this companion targets the unreleased v3 set and depends on the software-substrate profile. This additive, opt-in contract has no independent release number, tag, or DOI and makes no change to KTP core.
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHOULD", "SHOULD NOT", and "MAY" are to be interpreted as described in BCP 14 (RFC 2119 and RFC 8174).
 
@@ -22,7 +22,7 @@ The enforcer MUST release only the action and destination that the consumed deci
 
 Queue exit MUST trigger fresh validation; permission at enqueue time does not carry forward. Continuing operations MUST declare checkpoints and a bounded safe transition when authority is lost. The target contract MUST declare conditional commit/version-check atomicity, its covered effects and race boundaries. A target without that capability MUST NOT be described as providing commit-time authorization guarantees.
 
-Each consequential request MUST have a durable request identity and a canonical fingerprint of the complete release-relevant request. It is the RFC 8785 canonical profile request-binding object, including `request_id` but excluding the proof and consumed decision; its digest is the profile `request_digest`. The identity and fingerprint MUST survive process restart, retry, failover, restoration, and reconciliation. Identity and checkpoint state MUST survive the declared recovery boundary. A repeated request with the same identity and a different canonical body MUST be rejected; an implementation MUST NOT treat it as a retry, rewrite the stored body, or issue a second release.
+Each consequential request MUST have a durable request identity and a canonical fingerprint of the complete release-relevant request. It is the RFC 8785 canonical profile request-binding object, including `request_id` but excluding the proof and consumed decision; its digest is the profile `request_digest`, carried in the evidence record as `operation_fingerprint_digest`. The identity and fingerprint MUST survive process restart, retry, failover, restoration, and reconciliation. Identity and checkpoint state MUST survive the declared recovery boundary. A repeated request with the same identity and a different canonical body MUST be rejected; an implementation MUST NOT treat it as a retry, rewrite the stored body, or issue a second release.
 
 A retry MUST preserve the durable identity, canonical operation fingerprint and target/destination binding. Any renewed consumed decision MUST be freshly validated and correlated with that same operation history. A retry that cannot establish this continuity MUST be withheld pending reconciliation and fresh evaluation. Retrying an uncertain outcome MUST NOT presume either non-dispatch or effect confirmation.
 

@@ -59,6 +59,24 @@ class SoftwareEvidenceTests(unittest.TestCase):
         f=evidence_fixture();old=self.evaluate(f);f["state"]["consumption_epoch"]=0;f["refresh"]()
         with self.assertRaises(ValidationError):self.evaluate(f,old)
 
+    def test_conservative_capacity_requires_declaration_even_with_complete_observations(self):
+        import rfc8785
+        from kinetic_trust_library.v3.demand_supplier import _digest
+        f=evidence_fixture()
+        f["profile"]["allow_conservative_capacity"]=False
+        f["state"]["profile_digest"]=_digest(f["profile"],"sha256")
+        f["v"]=replace(f["v"],profile_bytes=rfc8785.dumps(f["profile"]))
+        self.assertTrue(self.evaluate(f).valid)
+        f["state"]["assessment"]["capacityKnown"]=False
+        self.assertFalse(self.evaluate(f).valid)
+
+    def test_calibrated_assessment_requires_json_numbers(self):
+        for field in ("autonomyDemand","environmentalCapacity"):
+            f=evidence_fixture()
+            f["state"]["assessment"][field]="50"
+            with self.subTest(field=field),self.assertRaisesRegex(ValidationError,"JSON numbers"):
+                self.evaluate(f)
+
     def test_current_unknown_numeric_condition_needs_declared_conservative_pair(self):
         f=evidence_fixture();f["records"][0]["value"]=None;f["state"]["assessment"]["capacityKnown"]=False;f["refresh"]()
         r=self.evaluate(f);self.assertTrue(r.valid);self.assertEqual(r.undefined_classes,("resource_pressure",))

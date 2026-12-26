@@ -8,6 +8,11 @@ from kinetic_trust_library.errors import ConfigurationError, ValidationError
 
 
 class DecimalBoundaryTests(unittest.TestCase):
+    def test_decimal_constructor_sequences_are_not_measurements(self):
+        for value in ([0, [0], 0], (0, (1,), -1)):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                as_decimal(value, name="factor", minimum=0, maximum=1)
+
     def test_accepts_owned_exact_values(self):
         self.assertEqual(as_decimal("0.30", name="weight"), Decimal("0.30"))
         self.assertEqual(as_decimal(3, name="count"), Decimal(3))

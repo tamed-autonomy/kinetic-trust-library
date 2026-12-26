@@ -14,13 +14,20 @@ def fixture():
 
 
 class CharterAmendmentTests(unittest.TestCase):
-    def evaluate(self,record=None,started=46*86400,**overrides):
+    @classmethod
+    def setUpClass(cls):
+        raw = (Path(__file__).parents[3] / "spec/proposals/charter-amendment-v1.json").read_bytes()
+        if hashlib.sha256(raw).hexdigest() != "513592d36cc37659a5ee0112d2d2b53e639a29596aff7303031f88435afa4650":
+            raise AssertionError("charter-amendment-v1 differs from RFC v3.0.0")
+        cls.cases = {c["id"][:4]: (c["given"], c["expect"]) for c in json.loads(raw)["vectors"]}
+
+    def evaluate(self,record=None,started=46*86400,rule_id="rule:tool-write",**overrides):
         from kinetic_trust_library.v3.charter_amendment import assess_forward_amendment
         policy=dict(notice_minimum_seconds=30*86400,ratification_minimum_seconds=14*86400,approval_numerator=4,approval_denominator=5)
         policy.update(overrides)
         return assess_forward_amendment(fixture() if record is None else record,evaluation_started_at=started,
             council_members=tuple("council:"+str(i) for i in range(1,6)),measurement_sources=("zone-records",),
-            expected_rule_id="rule:tool-write",expected_from_version=1,**policy)
+            expected_rule_id=rule_id,expected_from_version=1,**policy)
 
     def test_forward_only_and_ambiguous_timestamp_has_no_fallback(self):
         r=self.evaluate();self.assertTrue(r.valid);self.assertEqual(r.version_for_evaluation,2)
@@ -64,31 +71,47 @@ class CharterAmendmentTests(unittest.TestCase):
             with self.subTest(effect=effect):
                 self.assertTrue(r.void);self.assertFalse(r.valid);self.assertEqual(r.version_for_evaluation,1)
 
-    def test_published_record_and_capacity_boundaries(self):
-        raw=(Path(__file__).parents[3]/"spec/proposals/charter-amendment-v1.json").read_bytes()
-        self.assertEqual(hashlib.sha256(raw).hexdigest(),"513592d36cc37659a5ee0112d2d2b53e639a29596aff7303031f88435afa4650")
-        source=json.loads(raw)
-        cases={c["id"]:c for c in source["vectors"]}
-        for name in ("AM07-amendment-cites-no-record-invalid","AM08-constant-change-cites-no-measurement-invalid","AM09-constant-change-cites-measurement-valid","AM11-amendment-exceeds-governor-E-not-made"):
-            c=cases[name];a=c["given"]["amendment"];record=fixture()
-            record.update(records_cited=tuple(a["recordsCited"]),changes_constant=name.startswith(("AM08","AM09")))
-            record["measurements_cited"]=tuple(dict(m,anchor="audit:"+m["id"]) for m in a.get("measurementsCited",[]))
-            g=c["given"].get("governor")
-            if g:record.update(governor_demand=g["A"],governor_capacity=g["E_trust"])
-            expected=c["expect"].get("valid",c["expect"].get("made",False))
-            if name.startswith("AM11"):expected=False
-            with self.subTest(case=name):self.assertEqual(self.evaluate(record).valid,expected)
+    def test_am07_to_am15_and_am17_am18_forward_amendments(self):
+        # The trusted provider classifies the effect of the actual proposal.
+        effects = {
+            "AM12": "remove-amendment-route", "AM13": "disable-declared-recurrence",
+            "AM14": "override-veto", "AM15": "change-repair-invariants",
+            "AM17": "change-declared-recurrence", "AM18": "change-declared-recurrence",
+        }
+        for case, (given, expected) in self.cases.items():
+            if "amendment" not in given or case == "AM10":
+                continue
+            with self.subTest(case=case):
+                amendment = given["amendment"]
+                record = fixture()
+                record.update(rule_id=amendment["target"], records_cited=tuple(amendment["recordsCited"]),
+                    effects=(effects.get(case, "ordinary-change"),),
+                    changes_constant=amendment["target"].startswith("profile."),
+                    measurements_cited=tuple(dict(m, anchor="audit:"+m["id"])
+                                             for m in amendment.get("measurementsCited", [])),
+                    approvers=tuple(f"council:{i+1}" for i in range(amendment["vote"]["for"])))
+                if "governor" in given:
+                    record.update(governor_demand=given["governor"]["A"], governor_capacity=given["governor"]["E_trust"])
+                result = self.evaluate(record, rule_id=amendment["target"])
+                self.assertEqual(result.void, expected.get("void", False))
+                self.assertEqual(result.valid, expected.get("valid", expected.get("made", False)))
+                self.assertEqual(result.version_for_evaluation, 2 if result.valid else 1)
+                self.assertFalse(result.action_permitted)
 
-    def test_current_source_raise_and_easing_of_recurrence_are_both_void(self):
-        cases=json.loads((Path(__file__).parents[3]/'spec/proposals/charter-amendment-v1.json').read_bytes())['vectors']
-        selected=[c for c in cases if c['id'].startswith(('AM17-','AM18-'))]
-        self.assertEqual(len(selected),2)
-        for case in selected:
-            amendment=case['given']['amendment'];record=fixture()
-            self.assertNotEqual(amendment['from']['records'],amendment['to']['records'])
-            record.update(effects=('change-declared-recurrence',),approvers=tuple('council:'+str(i) for i in range(1,6)),
-                measurements_cited=tuple(dict(m,anchor='audit:'+m['id']) for m in amendment['measurementsCited']))
-            result=self.evaluate(record)
-            with self.subTest(case=case['id']):
-                self.assertEqual(result.void,case['expect']['void']);self.assertFalse(result.valid)
-                self.assertEqual(result.version_for_evaluation,record['from_version'])
+    def test_am10_forward_selection_uses_start_not_completion(self):
+        given, expected = self.cases["AM10"]
+        change = given["amendment"]
+        record = dict(fixture(), rule_id=change["target"], from_version=change["from"], to_version=change["to"])
+        for act in given["acts"]:
+            offset = int(act["evaluationBegan"].removeprefix(change["ratifiedAt"]).removesuffix("s"))
+            result = self.evaluate(record, record["ratification_closed_at"] + offset, rule_id=change["target"])
+            self.assertEqual(result.version_for_evaluation, expected[act["id"]]["ruleVersion"])
+            self.assertFalse(result.reevaluate_inflight)
+            self.assertFalse(result.retroactive_breach)
+
+    def test_veto_waiver_and_delegation_are_void_like_an_override(self):
+        for effect in ("waive-veto", "delegate-veto", "override-veto"):
+            with self.subTest(effect=effect):
+                result = self.evaluate(dict(fixture(), effects=("ordinary-change", effect)))
+                self.assertTrue(result.void)
+                self.assertEqual(result.version_for_evaluation, 1)

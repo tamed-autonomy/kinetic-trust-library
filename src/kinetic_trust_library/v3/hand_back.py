@@ -227,6 +227,10 @@ class InstalledHandBackVerifier:
             raise ValidationError("recourse differs from registered template")
         kind=recourse["kind"]
         expected={"system":"contest","principal":"contest","sovereign":"closed_by_authority","undetermined":"undetermined"}[s["stop_origin"]]
-        if kind!=expected or (s["reason"]=="exceeded_soul")!=(s["stop_origin"]=="sovereign"):
+        # §§2.2, 4.1 and 4.3. Principal and system stops both carry
+        # Contest but can resolve to different registered paths.
+        if (kind!=expected or (s["reason"]=="exceeded_soul")!=(s["stop_origin"]=="sovereign")
+                or s["reason"]=="revoked_by_principal" and s["stop_origin"]!="principal"
+                or s["reason"]=="demotion" and kind!="contest"):
             raise ValidationError("stop origin requires its own recourse arm")
         return _sealed_delivery(s,w,issued,now,recipient,t["redaction_policy_digest"],ciphertext,self.algorithm)

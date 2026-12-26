@@ -2,7 +2,8 @@
 # 9612f7955d88e25d193dab2a17d51d0c9d9075d0.
 # Copyright 2025-2026 Chris Perkins. Licensed under Apache-2.0.
 # Modified: package resources, explicit five-factor schema composition,
-# no-network registry, mandatory URI checking, signing fixture helper removed.
+# no-network registry, mandatory URI checking, signing fixture helper removed,
+# exact target-level migration digest selection.
 #!/usr/bin/env python3
 """Executable v3 trajectory encoding and signature reference (not an authorizer).
 
@@ -352,9 +353,11 @@ def verify_migration(checkpoint, token, authority, record, *, trusted_level,
                   'revalidation_evidence_digest'):
         if not re.fullmatch(r'sha(?:256:[0-9a-f]{64}|384:[0-9a-f]{96})', checkpoint[field]):
             raise InvalidRecord('migration digest invalid')
-    if trusted_level == 3 and any(not checkpoint[field].startswith('sha384:') for field in (
+    # Only the historical record hash retains its original algorithm.
+    prefix = 'sha384:' if trusted_level == 3 else 'sha256:'
+    if any(not checkpoint[field].startswith(prefix) for field in (
             'legacy_archive_digest', 'evaluation_profile_digest', 'revalidation_evidence_digest')):
-        raise InvalidRecord('migration evidence digest downgrade')
+        raise InvalidRecord('migration evidence digest differs from target level')
     if checkpoint['legacy_chain_id'] == checkpoint['new_chain_id']:
         raise InvalidRecord('migration requires a distinct new chain')
     if not (instant(checkpoint['issued_at']) <= instant(trusted_now) < instant(checkpoint['expires_at'])):

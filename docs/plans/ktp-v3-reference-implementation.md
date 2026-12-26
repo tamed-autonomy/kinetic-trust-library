@@ -1,6 +1,6 @@
 # KTP v3.0.0 reference implementation plan
 
-Baseline: [Ostrom v3.0.0](https://github.com/nmcitra/ktp-rfc/tree/v3.0.0), commit `34408d4a77834fa32fec87c9dc5ce484b06401ba`. The prior audit covered Library `e8ae5e0`. Service's inspected checkout still declares a 1.x Library dependency. Inventory both implementation heads and their published packages at kickoff.
+Baseline: [Ostrom v3.0.0](https://github.com/nmcitra/ktp-rfc/tree/v3.0.0), commit `34408d4a77834fa32fec87c9dc5ce484b06401ba`. The prior audit covered Library `e8ae5e0`. The 1.x Service dependency was a kickoff finding. Recheck both implementation heads and the selected packages for release.
 
 ## Architecture
 
@@ -304,6 +304,37 @@ Run from the checkout with that wheel and its `v3-proofs` extra installed.
 python -E tools/run_required_tests.py --start-dir tests/unit --top-level-dir .
 python -E tools/run_required_tests.py --start-dir tests_crypto --top-level-dir .
 python -E tools/run_required_tests.py --start-dir tests_provider --top-level-dir .
+```
+
+### Installed lifecycle and execution replay
+
+Library base `678957a79eca48463b58edf01e3eba7e96e67372` plus the lifecycle
+and execution changes produced a `3.0.0.dev0` wheel with SHA-256
+`34ceb5b3b5ac75e1a78afa0b9ae9b1657611bf6f4596f98c6a2480377613807b`.
+The replay used CPython 3.15 and the `v3-proofs` extra. All 235 installed
+Python and JSON files matched the checkout. The RFC tag remains the
+baseline. See the [suite inventory](../traceability/ktp-v3-suite-inventory.md)
+for per-suite scope and RFC follow-up.
+
+The signed Standard checkpoint checks software consumption and conditional
+release. Separate observations and authenticated ledger snapshots exercise
+[the 29 consequential-action scenarios](../traceability/ktp-v3-consequential-replay.md).
+The tests model a host. Actual target behavior, persistent recovery and
+complete observation require independent evidence. No Service or RFC change
+is part of this replay.
+
+Reproduce in a clean environment from the Library checkout. The isolated
+interpreter ignores any source path inherited through `PYTHONPATH`.
+
+```sh
+uv build --wheel
+uv venv --python 3.15
+uv pip install 'dist/kinetic_trust_library-3.0.0.dev0-py3-none-any.whl[v3-proofs]'
+for suite in tests/unit tests_crypto tests_provider; do
+  .venv/bin/python -E tools/run_required_tests.py --start-dir "$suite" --top-level-dir . || exit 1
+done
+.venv/bin/python -E tools/compile_catalog.py --check
+.venv/bin/python -E tools/check_json_members.py
 ```
 
 ## Reference deployment progress

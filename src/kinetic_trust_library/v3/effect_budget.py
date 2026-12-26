@@ -76,7 +76,11 @@ def _continuity(old,s,p,algorithm,now):
         if (any(n[k]!=e[k] for k in immutable) or n['decision_digests'][:len(e['decision_digests'])]!=e['decision_digests']
                 or n['protected_interval']['start']!=e['protected_interval']['start'] or n['protected_interval']['end']<e['protected_interval']['end']
                 or e['reservation_status']=='released' and n!=e
-                or e['evidence_state'] in ('dispatched','effect_confirmed','no_effect') and n['reservation_status']=='released'):
+                # A later unknown must not erase dispatch and allow a subsequent
+                # update to release the charge as if nothing was sent.
+                or e['evidence_state']=='dispatched' and n['evidence_state'] not in ('dispatched','effect_confirmed','no_effect')
+                or e['evidence_state'] in ('effect_confirmed','no_effect') and n['evidence_state']!=e['evidence_state']
+                or e['reservation_status']=='charged' and n['reservation_status']!='charged'):
             raise ValidationError('effect reconciliation rewrote original history or freed dispatched state')
 
 

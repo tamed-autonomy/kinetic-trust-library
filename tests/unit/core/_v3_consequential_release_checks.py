@@ -1,5 +1,5 @@
 """Exercise release through the real current native/software checkpoint graph."""
-def check_consequential_release(test,checkpoint,current,raw,operation,readiness):
+def check_consequential_release(test,checkpoint,current,raw,operation,readiness,software=None):
     import json,rfc8785
     from kinetic_trust_library.v3.consequential_release import InstalledConsequentialReleaseVerifier
     from kinetic_trust_library.v3.demand_supplier import _digest
@@ -20,6 +20,9 @@ def check_consequential_release(test,checkpoint,current,raw,operation,readiness)
     test.assertEqual(good.checkpoint.consumption.decision_bytes,raw)
     test.assertFalse(good.commit_time_authorization_guarantee)
     test.assertEqual(good.evidence_state,'unknown');test.assertTrue(good.observation_record_required)
+    if software is not None:
+        from tests.unit.core.test_v3_tagged_consequential import check_release_cases
+        check_release_cases(test,v,current,raw,operation,readiness,software)
     readiness['readiness_epoch']+=1
     denied=evaluate(good);test.assertFalse(denied.conditional_release);test.assertIsNone(denied.commit_conditions_bytes)
     test.assertEqual(denied.evidence_state,'unknown');test.assertTrue(denied.observation_record_required)

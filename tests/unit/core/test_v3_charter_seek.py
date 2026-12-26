@@ -28,6 +28,32 @@ class CharterSeekTests(unittest.TestCase):
                 self.assertFalse(r.council_threshold_applied);self.assertFalse(r.action_permitted)
         r,_=fixture(("rec-001","rec-002"));self.assertEqual(r.eligible_count,2)
 
+    def test_am05_am06_refusal_or_absent_attendance(self):
+        from kinetic_trust_library.v3.charter_seek import assess_authority_attendance, assess_charter_seek
+        source = json.loads((Path(__file__).parents[3]/"spec/proposals/charter-amendment-v1.json").read_bytes())
+        for case in source["vectors"][4:6]:
+            given, expected = case["given"], case["expect"]
+            filing, authority = given["seek"], given["authority"]
+            _, policy = fixture(tuple(filing["recordsCited"]))
+            policy["filing"]["lineage"] = filing["lineage"]
+            policy.update(attend_seconds=given["profile"]["attendDeadlineDays"]*86400,
+                          dispute_route="zone-level-dispute-process")
+            seek = assess_charter_seek(**policy)
+            checked = seek.filed_at + (authority["day"] - filing["filedDay"])*86400
+            responses = ()
+            if authority["response"]:
+                answers = tuple(dict(record_id=i, answer_ref="answer:"+i) for i in seek.records_cited)
+                responses = (dict(id="reply", authority=seek.authority, filing_anchor=seek.filing_anchor,
+                    kind=authority["response"], published_at=checked, publication_anchor="audit:response",
+                    record_answers=answers if authority["citesRecordsFiled"] and authority["answersThem"] else ()),)
+            result = assess_authority_attendance(seek, responses=responses, evaluated_at=checked)
+            with self.subTest(case=case["id"]):
+                self.assertEqual(result.attended, expected["attended"])
+                self.assertEqual(result.contest_route, expected.get("contestRoute"))
+                self.assertEqual(result.refusal_contestable, expected.get("refusalContestable", False))
+                self.assertEqual(result.authority_breach_required, expected.get("declinedToAttend", False))
+                self.assertFalse(result.notice_period_opened)
+
     def test_actual_records_rule_window_status_and_duplicates(self):
         from kinetic_trust_library.v3.charter_seek import assess_charter_seek
         r,k=fixture();records=list(k["records"])
@@ -96,16 +122,20 @@ class CharterSeekTests(unittest.TestCase):
         source=json.loads((Path(__file__).parents[3]/"spec/proposals/charter-amendment-v1.json").read_text())
         case=next(c for c in source["vectors"] if c["id"]=="AM16-governed-change-reaches-enforcement-without-bypass")
         steps=case["given"]["steps"];seek,_=fixture(tuple(steps[0]["seek"]["recordsCited"]))
-        response=dict(id="response:notice",authority=seek.authority,filing_anchor=seek.filing_anchor,kind="open-notice",
+        response=dict(id="response:notice",authority=seek.authority,filing_anchor=seek.filing_anchor,kind=steps[1]["authority"]["response"],
             published_at=(100+steps[1]["authority"]["day"])*86400,publication_anchor="audit:notice",record_answers=())
         attended=assess_authority_attendance(seek,responses=(response,),evaluated_at=111*86400)
         r=amendment_fixture();gov=steps[5]["governorAct"]
-        r.update(rule_id="r-tool-write",notice_opened_at=response["published_at"],notice_closed_at=140*86400,
-            voted_at=(100+steps[3]["vote"]["day"])*86400,ratification_closed_at=(100+gov["day"])*86400,
-            governor_demand=gov["A"],governor_capacity=gov["E_trust"],approvers=tuple("council:"+str(i) for i in range(1,6)))
+        r.update(rule_id=case["given"]["rule"]["id"],records_cited=seek.records_cited,
+            notice_opened_at=response["published_at"],notice_closed_at=response["published_at"]+steps[2]["notice"]["days"]*86400,
+            voted_at=(100+steps[3]["vote"]["day"])*86400,ratification_closed_at=(100+steps[3]["vote"]["day"]+steps[4]["ratification"]["days"])*86400,
+            governor_demand=gov["A"],governor_capacity=gov["E_trust"],approvers=tuple("council:"+str(i+1) for i in range(steps[3]["vote"]["for"])))
         amended=assess_forward_amendment(r,evaluation_started_at=(100+int(steps[6]["nextAct"]["evaluationBegan"].split()[-1]))*86400,
-            council_members=r["approvers"],measurement_sources=("zone-records",),expected_rule_id="r-tool-write",expected_from_version=1,
+            council_members=tuple("council:"+str(i+1) for i in range(steps[3]["vote"]["of"])),measurement_sources=("zone-records",),expected_rule_id="r-tool-write",expected_from_version=1,
             notice_minimum_seconds=30*86400,ratification_minimum_seconds=14*86400,approval_numerator=4,approval_denominator=5)
         self.assertEqual(seek.route_open,case["expect"]["routeOpen"]);self.assertEqual(attended.attended,case["expect"]["attended"])
+        self.assertTrue(attended.notice_period_opened)
+        self.assertEqual(amended.valid,case["expect"]["amendment"]["valid"])
+        self.assertEqual(amended.ratification_closed_at,(100+gov["day"])*86400)
         self.assertEqual(amended.version_for_evaluation,case["expect"]["nextAct"]["ruleVersion"])
         self.assertFalse(seek.action_permitted);self.assertFalse(attended.action_permitted);self.assertFalse(amended.action_permitted)

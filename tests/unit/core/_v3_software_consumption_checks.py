@@ -58,6 +58,9 @@ def check_consumption(test,native,combined,operation,deployment,checkpoint_input
     test.assertEqual(good.expires_at,1001);test.assertEqual(good.native_constraints_bytes,combined.tightened_constraints_bytes)
     test.assertIsNotNone(good.commit_conditions_bytes)
     test.assertEqual(str(good.restriction_projection.margin),"0.1")
+    if not gates and not carrier:
+        from tests.unit.core.test_v3_tagged_software import check_signed_cases
+        check_signed_cases(test, body, evaluate, cf["state"]["lease"])
     from tests.unit.core._v3_software_checkpoint_checks import check_software_checkpoint
     check_software_checkpoint(test,v,f,cf,management_state,authority,good,body,sign,operation,checkpoint_inputs)
     # Private installed operation policy, rather than a candidate assertion,

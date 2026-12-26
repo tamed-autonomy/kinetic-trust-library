@@ -23,6 +23,23 @@ SOURCE_UNITS={"resource_pressure":"ratio","control_latency":"milliseconds","oper
     "repair_path":"boolean","supervision_availability":"boolean","invalidation":"status"}
 
 
+class SoftwareInputError(ValidationError):
+    """Reject an unusable input and identify it for the caller's audit record."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.undefined_classes = (kind,)
+
+
+def _ratio(value, kind, name):
+    if type(value) not in (int, float):
+        raise SoftwareInputError(kind, f"{name} must be a JSON number")
+    try:
+        as_decimal(value, name=name, minimum=0, maximum=1)
+    except ValidationError as exc:
+        raise SoftwareInputError(kind, str(exc)) from exc
+
+
 def software_binding(b):
     names={"request_id","actor_id","workload_id","authority_class","operation_id","resource_id","enforcement_destination"}
     digests={"parameters_digest","identity_session_digest","execution_profile_digest","policy_digest"}
@@ -174,7 +191,7 @@ class InstalledSoftwareEvidenceVerifier:
         software_thresholds(p["envelope_thresholds"])
 
     def evaluate(self,*,actual_operation,evaluated_at,clock_healthy,previous_assessment=None):
-        if not _time(evaluated_at) or clock_healthy is not True:raise ValidationError("software evidence requires healthy current trusted time")
+        if not _time(evaluated_at) or clock_healthy is not True:raise SoftwareInputError("clock", "software evidence requires healthy current trusted time")
         import rfc8785
         p=_parse_jcs_object(self.profile_bytes);op_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(op_bytes)
         source=self.context_source.resolve(deployment_profile_bytes=self.deployment_profile_bytes,profile_bytes=self.profile_bytes,
@@ -204,7 +221,11 @@ class InstalledSoftwareEvidenceVerifier:
                 or b["policy_digest"]!=p["policy_digest"] or b["authority_class"] not in p["authority_classes"]):
             raise ValidationError("software request binding differs from actual authenticated executing operation")
         operation_class=p["operation_classes"][b["operation_id"]]
-        software_magnitudes(s["requested_magnitudes"]);software_magnitudes(s["existing_ceilings"])
+        try:
+            software_magnitudes(s["requested_magnitudes"])
+        except ValidationError as exc:
+            raise SoftwareInputError("requested_magnitudes", str(exc)) from exc
+        software_magnitudes(s["existing_ceilings"])
         active=_history(s["restriction_history"],p["restriction_authority"],evaluated_at)
         scope=dict(request_digest=_digest(b,self.algorithm),target_revision=s["target_revision"],recovery_boundary=s["recovery_boundary"])
         heads=s["heads"]
@@ -227,7 +248,7 @@ class InstalledSoftwareEvidenceVerifier:
                     or type(h["sequence"]) is not int or h["sequence"]!=r["sequence"] or h["record_digest"]!=_digest(r,self.algorithm)
                     or not _name(h["health_anchor"]) or not _time(h["checked_at"]) or h["checked_at"]!=evaluated_at
                     or not _time(h["health_expires_at"]) or h["status"] not in ("healthy","unhealthy","unavailable")):
-                raise ValidationError("software observation differs from installed source/scope/original evidence/current head")
+                raise SoftwareInputError(kind, "software observation differs from installed source/scope/original evidence/current head")
             records.append(r);counters[kind]={n:h[n] for n in ("source","epoch","sequence","record_digest")}
             deadline=r["observed_at"]+d["max_age_seconds"]
             if not _time(deadline):raise ValidationError("software observation freshness deadline exceeds supported range")
@@ -238,21 +259,23 @@ class InstalledSoftwareEvidenceVerifier:
                 valid=False;reason="SOFTWARE_OBSERVATION_UNAVAILABLE";undefined.append(kind)
             value=r["value"];values[kind]=value
             if value is None:undefined.append(kind);continue
-            if kind=="resource_pressure":as_decimal(value,name="software pressure",minimum=0,maximum=1)
+            if kind=="resource_pressure":_ratio(value, kind, "software pressure")
             elif kind=="control_latency":
-                if not _time(value):raise ValidationError("software control latency requires safe integer milliseconds")
+                if not _time(value):raise SoftwareInputError(kind, "software control latency requires safe integer milliseconds")
                 if value>p["maximum_control_latency_ms"]:valid=False;reason="SOFTWARE_CONTROL_LATENCY"
             elif kind=="operation_assessment":
-                if type(value) is not dict or set(value)!={"irreversibility","novelty","novelty_domain"}:raise ValidationError("complete current operation assessment required")
-                for n in ("irreversibility","novelty"):as_decimal(value[n],name="software "+n,minimum=0,maximum=1)
+                if type(value) is not dict or set(value)!={"irreversibility","novelty","novelty_domain"}:raise SoftwareInputError(kind, "complete current operation assessment required")
+                for n in ("irreversibility","novelty"):_ratio(value[n], kind, "software "+n)
                 expected_domain=p["novelty_domains"].get(operation_class)
                 if expected_domain is None or value["novelty_domain"]!=expected_domain:
                     undefined.append(kind)
             elif kind in ("repair_path","supervision_availability"):
-                if type(value) is not bool:raise ValidationError("software availability requires actual boolean observation")
+                if type(value) is not bool:raise SoftwareInputError(kind, "software availability requires actual boolean observation")
             elif (type(value) is not dict or set(value)!={"status","consumption_epoch"} or value["status"] not in ("active","revoked","unavailable")
                     or type(value["consumption_epoch"]) is not int or value["consumption_epoch"]!=s["consumption_epoch"]):
-                raise ValidationError("fresh actual invalidation status must name the current consumption epoch")
+                raise SoftwareInputError(kind, "fresh actual invalidation status must name the current consumption epoch")
+            elif value["status"] == "unavailable":
+                undefined.append(kind)
         supervisor_record=next(r for r in records if r['kind']=='supervision_availability')
         available=supervisor_record['available_supervision_levels']
         if (type(available) is not list or any(type(v) is not str or v not in ('assisted','regulated') for v in available)
@@ -280,18 +303,22 @@ class InstalledSoftwareEvidenceVerifier:
             for kind,h in heads.items():
                 prior=old["heads"][kind]
                 if (h["epoch"]>prior["epoch"]+1 or h["epoch"]==prior["epoch"] and h["sequence"]>prior["sequence"]+1):
-                    raise ValidationError("software source continuity has an unaccounted sequence/epoch gap")
+                    raise SoftwareInputError(kind, "software source continuity has an unaccounted sequence/epoch gap")
                 if (h["epoch"]<prior["epoch"] or h["epoch"]==prior["epoch"] and (h["sequence"]<prior["sequence"]
                         or h["sequence"]==prior["sequence"] and h["record_digest"]!=prior["record_digest"])):
-                    raise ValidationError("software source head rolled back or rewrote an original observation")
+                    raise SoftwareInputError(kind, "software source head rolled back or rewrote an original observation")
         assessment=s["assessment"]
         if (type(assessment) is not dict or set(assessment)!={"profile_digest","basis_anchor","evaluated_at","autonomyDemand","environmentalCapacity","capacityKnown"}
                 or assessment["profile_digest"]!=p["assessment_profile_digest"] or not _name(assessment["basis_anchor"])
                 or not _time(assessment["evaluated_at"]) or assessment["evaluated_at"]!=evaluated_at or type(assessment["capacityKnown"]) is not bool):
             raise ValidationError("actual calibrated software capacity/demand assessment required")
-        for name in ("autonomyDemand","environmentalCapacity"):as_decimal(assessment[name],name="software "+name,minimum=0,maximum=100)
+        for name in ("autonomyDemand","environmentalCapacity"):
+            if type(assessment[name]) not in (int,float):
+                raise ValidationError("software assessment requires JSON numbers")
+            as_decimal(assessment[name],name="software "+name,minimum=0,maximum=100)
         unknown=tuple(dict.fromkeys(undefined))
-        if unknown and (not p["allow_conservative_capacity"] or assessment["capacityKnown"]):
+        if ((unknown and assessment["capacityKnown"])
+                or (not assessment["capacityKnown"] and not p["allow_conservative_capacity"])):
             if valid:reason="SOFTWARE_ESTIMATE_UNAVAILABLE"
             valid=False
         if values["control_latency"] is None:
