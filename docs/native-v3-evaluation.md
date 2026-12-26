@@ -237,6 +237,15 @@ The live Soul reading precedes the adjudication gates, so a veto that arrives
 after issuance is reported as `SOVEREIGNTY_CONSTRAINT` and never hidden behind
 `ADJ_GATE_UNSATISFIED`.
 
+### Checks that were not installed
+
+Adjudication, ambient breach, federation, normative demand, readiness threshold
+and repair policies are optional. `NativeEvaluationResult.checks_not_installed`
+names each one the deployment left out, including on a valid result.
+`PersonStandingAssessment.identity_ceiling_applied` and
+`TrajectoryVerificationResult.continuity_checked` report the same kind of gap.
+Record them with the decision; an absent check is not a passed one.
+
 ## Signed trajectory history
 
 `InstalledTrajectoryVerifier(expected_context_bytes, adapter)` verifies native

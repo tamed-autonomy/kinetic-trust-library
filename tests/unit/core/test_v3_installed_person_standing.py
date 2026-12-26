@@ -45,6 +45,13 @@ def fixture(deployment=None):
 
 @unittest.skipUnless(find_spec("rfc8785") and find_spec("jsonschema"),"install v3-proofs")
 class InstalledPersonStandingTests(unittest.TestCase):
+    def test_result_says_whether_an_identity_assurance_ceiling_applied(self):
+        f=fixture()
+        def evaluate():return f["v"].evaluate(roots=f["roots"],actual_operation=f["op"],evaluated_at=f["now"],clock_healthy=True)
+        self.assertIs(evaluate().identity_ceiling_applied,True)
+        del f["state"]["ceilings"]["ial"]
+        self.assertIs(evaluate().identity_ceiling_applied,False)
+
     def test_signed_person_bond_supplies_new_person_root(self):
         import base64,rfc8785
         from tests.unit.core._v3_root_fixture import RootFixtureAdapter

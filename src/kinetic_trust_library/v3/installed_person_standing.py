@@ -37,6 +37,16 @@ class PersonStandingAssessment:
 
     def __init__(self,*args,**kwargs):raise TypeError("installed person standing requires current authenticated evidence")
 
+    @property
+    def identity_ceiling_applied(self) -> bool:
+        """False means the source gave no assurance level, so none capped this score.
+
+        KTP-IDENTITY gives a person the same assurance ceilings as any subject,
+        but published person vectors omit one, so its absence is reported and not
+        refused.
+        """
+        return "ial" in _parse_jcs_object(self.authenticated_state_bytes)["ceilings"]
+
 
 @dataclass(frozen=True,slots=True)
 class InstalledPersonStandingVerifier:
