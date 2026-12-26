@@ -7,6 +7,7 @@ projection, not a new Flight Recorder or RFC wire format.
 """
 from dataclasses import dataclass,fields
 from decimal import Decimal
+from fractions import Fraction
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
 from .repair import ReconciliationFacts,ReentryProjection,project_reentry,project_breach_ceiling
@@ -117,7 +118,7 @@ class InstalledRepairVerifier:
                 or any(type(state[name]) is not str or not state[name] for name in ("lineage","zone_id"))
                 or type(state["breaches"]) is not list or len(state["breaches"])>4096):
             raise ValidationError("repair state differs from current actor/invocation/profile/time")
-        projections=[];anchors=set();ceiling=None;after=None;lifted=[]
+        projections=[];anchors=set();ceiling=None;after=None;lifted=[];reductions=[]
         for entry in state["breaches"]:
             expected={"breach_anchor","entry_class","standing_at_breach","previous_delta",
                     "breached_at","breaching_terminator","required_parties","record_facts"}
@@ -132,6 +133,11 @@ class InstalledRepairVerifier:
                 raise ValidationError("breach must precede this evaluation")
             initial=project_breach_ceiling(entry["standing_at_breach"],declared_delta=declared["delta"],
                 previous_delta=entry["previous_delta"],hard_entry=declared["hard"])
+            previous=Fraction(as_decimal(entry["previous_delta"],name="previous breach delta"))
+            applied=max(Fraction(as_decimal(declared["delta"],name="declared delta")),previous)
+            # Each entry: breach time, claimed earlier reduction, own reduction,
+            # and the larger reduction a later record applied from its anchor.
+            reductions.append([entry["breached_at"],previous,applied,None,applied])
             record=entry["record_facts"]
             if record is None:
                 ceiling=initial if ceiling is None else min(ceiling,initial)
@@ -151,6 +157,7 @@ class InstalledRepairVerifier:
             projection=project_reentry(ReconciliationFacts(**converted))
             if projection.record_valid:
                 if projection.anchored_at>evaluated_at:raise ValidationError("future reconciliation anchor")
+                reductions[-1][3:]=[projection.anchored_at,Fraction(projection.delta)]
                 current=projection.ceiling
                 if "ceiling_lift" in profile:
                     import rfc8785
@@ -169,6 +176,13 @@ class InstalledRepairVerifier:
             else:
                 ceiling=initial if ceiling is None else min(ceiling,initial)
             projections.append((entry["breach_anchor"],projection))
+        # KTP-REPAIR: a repeated breach on one lineage is reduced by no less than
+        # the reduction applied to the one before it.
+        for at,previous,_,_,_ in reductions:
+            earlier=[final if anchored is not None and anchored<=at else own
+                     for began,_,own,anchored,final in reductions if began<at]
+            if earlier and previous<max(earlier):
+                raise ValidationError("repeat breach understates the reduction applied to an earlier breach")
         eligible=all(value is not None and value.record_valid for _,value in projections)
         result=object.__new__(RepairAssessment)
         for name,value in dict(reentry_eligible=eligible,reason="REPAIR_ELIGIBLE" if eligible else "REPAIR_UNRECONCILED",

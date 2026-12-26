@@ -98,7 +98,8 @@ def _invariants_hold(
         if declared.get("generation") != generation_limit:
             return False
     for name, value in required_ceilings.items():
-        if type(name) is not str or declared.get(name) != _number(value):
+        required = _number(value)
+        if type(name) is not str or required is None or declared.get(name) != required:
             return False
     base = ktp.get("e_base")
     trust = ktp.get("e_trust")

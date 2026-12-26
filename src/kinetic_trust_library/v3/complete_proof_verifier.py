@@ -147,7 +147,6 @@ class InstalledProofVerifier:
         return _parse_jcs_object(snapshot.keys_bytes)
 
     def verify(self, compact: str, *, now: int, clock_healthy: bool) -> ProofVerificationResult:
-        import rfc8785
         context = _parse_jcs_object(self.expected_context_bytes)
         try:
             keys = self._resolve_keys(context, now)
@@ -167,7 +166,11 @@ class InstalledProofVerifier:
             compact, keys[header["kid"]], self.hybrid_signature_source, now=now,
         ):
             return _result(compact, "TP_HYBRID_SIGNATURE", 4, None)
-        raw = framing.payload_bytes
+        return self._claims_result(compact, payload, framing.payload_bytes, context, now=now, clock_healthy=clock_healthy)
+
+    def _claims_result(self, compact, payload, raw, context, *, now, clock_healthy):
+        """Run stages 6 to 8. The caller has established who asserts the payload."""
+        import rfc8785
         if not self.schema_bundle.valid(raw):
             return _result(compact, "TP_SCHEMA", 6, raw)
         handlers = dict(self.extension_handlers)

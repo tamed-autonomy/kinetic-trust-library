@@ -68,6 +68,11 @@ class InstalledProofIssuer:
                 key_not_before=key.get("not_before"), key_not_after=key.get("not_after"))
         if reason is not None:
             raise ValidationError("proof issuance precondition failed: " + reason)
+        # A signature on claims this policy rejects would still circulate, so the
+        # claim, root and ingress stages run before the private key is used.
+        unsigned = self.verifier._claims_result("", claims, payload, context, now=now, clock_healthy=clock_healthy)
+        if unsigned.stage != 8:
+            raise ValidationError("proof issuance precondition failed: " + unsigned.reason)
         header = rfc8785.dumps(header_object)
         signing_input = (_segment(header) + "." + _segment(payload)).encode("ascii")
         signature = self.signer.sign(signing_input, algorithm=self.algorithm, kid=self.kid)

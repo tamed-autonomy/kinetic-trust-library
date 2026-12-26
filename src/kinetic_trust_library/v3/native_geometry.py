@@ -29,6 +29,11 @@ _LAYERS = {"feed":0, "signal":1, "term":2, "query":3}
 _MISSING = ("absent", "unanswered", "stale", "undefined")
 
 
+# Decision Geometry names an immutable baseline or says that it has none. This
+# evaluator implements exactly one published baseline.
+RELEASED_BASELINE="v3.0.0"
+
+
 @dataclass(frozen=True, slots=True)
 class AuthenticatedGeometryAuthority:
     """Adapter-authenticated, current, invocation-bound grant/prior state.
@@ -79,7 +84,7 @@ class NativeGeometrySource:
                 or any(type(spec) is not dict or set(spec)!={"unit","direction"}
                        or type(spec["unit"]) is not str or not spec["unit"] or spec["direction"]!="maximum"
                        for spec in profile["magnitudes"].values())
-                or type(profile["release"]) is not str or len(profile["release"])>255 or "unreleased" not in profile["release"].lower()):
+                or type(profile["release"]) is not str or len(profile["release"])>255 or profile["release"]!=RELEASED_BASELINE and "unreleased" not in profile["release"].lower()):
             raise ValidationError("installed native geometry profile is invalid")
         normative=self.demand.normative
         if ("normative_demand_profile_digest" in profile)!=(normative is not None):
