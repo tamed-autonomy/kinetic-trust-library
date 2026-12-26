@@ -402,8 +402,10 @@ class ReadinessTests(unittest.TestCase):
                     lineage="guarantor", hop_bound=source_profile["external_root"]["hop_bound"],
                     deployment_digest=source_digest,
                 )), evaluated_at=evaluated_at, algorithm=algorithm)
+                admission = native.federation_verifier if self.full_deployment is None else None
                 standing = InstalledStandingVerifier(
                     source_bytes, History(), algorithm, require_resilience_history=True,
+                    federation_verifier=admission,
                 ).evaluate(b"authenticated-fixture-history", roots=roots,
                            actual_operation=actual_operation, evaluated_at=evaluated_at)
                 facts = dict(actual_operation=actual_operation, evaluated_at=evaluated_at)
@@ -422,6 +424,7 @@ class ReadinessTests(unittest.TestCase):
                 context = NativeCoreContext(
                     source_bytes, operation_bytes, evaluated_at, algorithm,
                     normative_demand_profile_bytes=None if normative is None else normative.profile_bytes,
+                    federation_profile_bytes=None if admission is None else admission.profile_bytes,
                 )
                 core = project_classified_native_core(
                     InstalledSoulVerifier(source_bytes, soul_source, algorithm).evaluate(**facts),

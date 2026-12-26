@@ -1240,6 +1240,12 @@ proof without the selected policy is rejected. The result retains `.federation`
 and expires no later than its support. Current invalidity, severance or a changed
 admission cannot silently turn an old imported proof into local standing.
 
+The software source must assess the agent through the same admission. A live
+standing with no admission, or with another one, gives
+`SOFTWARE_ADMISSION_REQUIRED`. `require_resilience_history` still applies: act
+records set the foreign agent's adversity ceiling, and an empty record leaves
+that ceiling at its lowest value. They add nothing to the imported amount.
+
 ### Sponsorship capital before cross-zone bond admission
 
 `sponsorship_capital` supplies exact pure Identity accounting for a complete

@@ -398,7 +398,7 @@ class InstalledNativeEvaluationVerifier:
                 return result("ADJ_GATE_UNSATISFIED", projected["supervision"])
             expiry=min((expiry,*(value.expires_at for value in adjudications if value.gate_required)))
         if claims["ktp"].get("subject_kind") == "software_agent":
-            failure = self._software_gate(actual, claims["ktp"], now, projected["supervision"])
+            failure = self._software_gate(actual, claims["ktp"], now, projected["supervision"], federation)
             if failure is not None:
                 return result(failure)
         if association.expires_at is not None:expiry=min(expiry,association.expires_at)
@@ -406,7 +406,7 @@ class InstalledNativeEvaluationVerifier:
 
 
 
-    def _software_gate(self, actual, proof, now, supervision):
+    def _software_gate(self, actual, proof, now, supervision, federation):
         if self.software_source is None:
             return "SOFTWARE_HISTORY_REQUIRED"
         try:
@@ -432,6 +432,8 @@ class InstalledNativeEvaluationVerifier:
             standing = core.standing_assessment
             if type(standing) is not NativeStandingAssessment or not standing.resilience_history_verified:
                 return "SOFTWARE_HISTORY_REQUIRED"
+            if _admission(standing.federation) != _admission(federation):
+                return "SOFTWARE_ADMISSION_REQUIRED"
             demand = core.classified_demand
             if (standing.evaluated_at != now
                     or standing.operation_digest != operation_digest
@@ -459,6 +461,14 @@ class InstalledNativeEvaluationVerifier:
         except (ValidationError, TypeError, ValueError, KeyError):
             return "SOFTWARE_CORE_BINDING"
         return None
+
+
+def _admission(federation):
+    """Identify one admitted crossing; absence matches only absence."""
+    if federation is None or not federation.admitted:
+        return None
+    return (federation.profile_digest, federation.frame_digest, federation.admission_id,
+            federation.standing_ceiling_name, federation.evaluated_at)
 
 
 def _preserves_core_constraints(producer, consumer, profile):

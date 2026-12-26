@@ -31,6 +31,12 @@ class AuthenticatedStandingEvidence:
 
 @dataclass(frozen=True, slots=True, init=False)
 class NativeStandingAssessment:
+    """Bounded standing derived from authenticated current evidence.
+
+    ``resilience_history_verified`` means resilience was scored here from act
+    records, never supplied by the provider. For an admitted foreign agent those
+    records set only the adversity ceiling; ``federation`` supplies the base.
+    """
     resilience_history_verified: bool
     base: BoundedStanding
     roots: AssessedRootSelection
@@ -146,7 +152,7 @@ class InstalledStandingVerifier:
         except (KeyError, TypeError) as exc:
             raise ValidationError("standing evidence is incomplete") from exc
         result = object.__new__(NativeStandingAssessment)
-        for name, value in (("resilience_history_verified", self.require_resilience_history and federation is None), ("base", base), ("roots", roots), ("original_evidence", evidence),
+        for name, value in (("resilience_history_verified", self.require_resilience_history), ("base", base), ("roots", roots), ("original_evidence", evidence),
                             ("authenticated_body_bytes", authenticated.body_bytes),
                             ("deployment_digest", deployment_digest),
                             ("operation_digest", digest_demand_operation(operation, algorithm=self.algorithm)),
