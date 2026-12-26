@@ -251,6 +251,16 @@ described above. Signing validity is checked at the event/Oracle times; history
 does not expire simply because the signing key later reaches its validity end.
 Current revocation and evidence admissibility remain resolver obligations.
 
+Every record's lineage stage must derive from its generation, and a generation
+may not fall or rise by more than one between adjacent records. KTP-IDENTITY also
+requires rate and location limits but leaves their values to the deployment.
+Supply them as `continuity_profile_bytes`, an immutable object with `id`,
+`version`, `formula: "adjacent-record-continuity-v1"`,
+`maximum_transaction_rate` (records per second) and `minimum_traversal_seconds`,
+a list of `{from, to, seconds}`. A location change that is not listed is refused.
+Without the profile, `continuity_checked` is false on an otherwise verified
+result: the limits were not checked. This profile is a Library format.
+
 For an activated migrated genesis, `migration` contains exactly `token`,
 `checkpoint_digest`, `approved_state` and `activated_at`. The token is the full
 signed migration JWS. The other facts must come from authenticated governance,
@@ -267,8 +277,8 @@ expires. It rejects a migration without that external evidence. The Library does
 
 `verify(record_bytes, now=..., clock_healthy=...)` returns sealed integrity/head
 evidence, retaining complete record, hashes and trusted state/evidence. It does
-not establish an authorized transition, physical continuity, truthful sensors,
-standing credit or permission. Inputs are bounded to 262,144 canonical record
+not establish an authorized transition, truthful sensors, standing credit or
+permission. Inputs are bounded to 262,144 canonical record
 bytes for this Library profile. Classical signature checks support the
 reference's P-256/P-384 and Ed25519/Ed448 choices; a stronger trusted deployment
 still needs its required threshold/hybrid/custody mechanisms.

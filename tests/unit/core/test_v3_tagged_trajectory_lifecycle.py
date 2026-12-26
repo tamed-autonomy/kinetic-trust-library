@@ -144,6 +144,66 @@ class Chain:
 
 
 @unittest.skipUnless(all(find_spec(n) for n in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs")
+class AdjacentContinuityTests(unittest.TestCase):
+    """KTP-IDENTITY continuity rules for an adjacent pair of signed records."""
+
+    LIMITS = dict(id="urn:test:continuity", version=1, formula="adjacent-record-continuity-v1",
+                  maximum_transaction_rate=2, minimum_traversal_seconds=[dict({"from": "a", "to": "b"}, seconds=10)])
+
+    def chain(self, *, seconds=20, velocity=1, limits=LIMITS, **state):
+        from dataclasses import replace
+        from datetime import datetime, timedelta
+        chain = Chain()
+        birth = chain.genesis["current_state"]
+        birth.update(location="a", generation=0, lineage="sponsored")
+        chain.seal(chain.genesis)
+        chain.next.update(previous_state=deepcopy(birth), current_state={**birth, **state}, velocity=velocity)
+        at = (datetime.fromisoformat(chain.genesis["timestamp"].replace("Z", "+00:00"))
+              + timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
+        chain.next["timestamp"] = at
+        chain.next["oracle_attestation"]["attestation_time"] = at
+        chain.continue_chain()
+        if limits is not None:
+            chain.verifier = replace(chain.verifier, continuity_profile_bytes=chain.t.canonical(limits))
+        return chain
+
+    def check(self, reason, **options):
+        chain = self.chain(**options)
+        result = chain.verify(chain.next)
+        self.assertEqual(result.reason, reason, options)
+        return result
+
+    def test_generation_and_lineage_must_follow_from_the_predecessor(self):
+        for limits in (None, self.LIMITS):
+            self.check("TRAJECTORY_VERIFIED", limits=limits, generation=1)
+            for state in (dict(generation=7, lineage="guarantor"), dict(generation=2),
+                          dict(generation=1, lineage="independent")):
+                self.check("TRAJECTORY_INVALID", limits=limits, **state)
+
+    def test_configured_rate_and_traversal_limits_are_enforced(self):
+        self.assertTrue(self.check("TRAJECTORY_VERIFIED").continuity_checked)
+        self.check("TRAJECTORY_VERIFIED", location="b", seconds=10)
+        self.check("TRAJECTORY_INVALID", location="b", seconds=9)
+        self.check("TRAJECTORY_INVALID", location="undeclared", seconds=5000)
+        self.check("TRAJECTORY_INVALID", velocity=2.5)
+        self.check("TRAJECTORY_INVALID", seconds=0.25)
+
+    def test_missing_limits_are_reported_and_never_read_as_checked(self):
+        result = self.check("TRAJECTORY_VERIFIED", limits=None, location="undeclared", velocity=1000)
+        self.assertFalse(result.continuity_checked)
+        chain = self.chain()
+        chain.unavailable = True
+        self.assertFalse(chain.verify(chain.next).continuity_checked)
+
+    def test_limits_profile_is_closed(self):
+        for change in (dict(maximum_transaction_rate=0), dict(maximum_transaction_rate=True), dict(formula="other"),
+                       dict(extra=1), dict(minimum_traversal_seconds=self.LIMITS["minimum_traversal_seconds"] * 2),
+                       dict(minimum_traversal_seconds=[dict({"from": "a", "to": "a"}, seconds=1)])):
+            with self.subTest(change=change), self.assertRaises(ValidationError):
+                self.chain(limits={**self.LIMITS, **change})
+
+
+@unittest.skipUnless(all(find_spec(n) for n in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs")
 class TaggedTrajectoryLifecycleTests(unittest.TestCase):
     def assert_invalid(self, result):
         self.assertEqual(result.reason, "TRAJECTORY_INVALID")
