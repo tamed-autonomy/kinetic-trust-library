@@ -194,6 +194,32 @@ python -E -m unittest tests.unit.core.test_v3_trajectory
 ```
 
 
+### Installed adjudication replay
+
+The `3.0.0.dev0` wheel built from Library commit `41fb982` passed the 23
+tagged adjudication scenarios at their Library boundaries. The test
+translates the RFC's semantic vectors into signed test tokens, modeled
+authenticated contexts, rail projections and whole-action demand inputs.
+It checks token acceptance and absence, exclusive expiry, release scope
+and supervision floors, demand monotonicity, and preservation of Soul
+veto. For claims without a numeric lowering amount, the fixture proposes
+zero to exercise the demand floor. The replay models combined inputs
+through the Library components and does not observe enforcement or
+target effects. Separate installed tests exercise signed rail changes
+and native gate composition.
+
+Fixture SHA-256
+`e16c3b26b1de399060df56a7ec9d54d932b60e52bd1e3a863a5cb123ef0ecc97`.
+Wheel SHA-256
+`0eb465e820cf29b758c8387b124d02e1736be36e0752b6eedc9b7d1a1ea97ae1`.
+
+Run from the checkout with the wheel and its `v3-proofs` extra installed:
+
+```sh
+python -E -m unittest tests.unit.core.test_v3_tagged_adjudication
+```
+
+
 ## Reference deployment progress
 
 **Flight Recorder recovery is complete for the reference example.** [Service PR
