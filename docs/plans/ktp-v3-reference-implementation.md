@@ -286,13 +286,17 @@ Positive reconciliation shorthand assumes unspecified acknowledgments
 are present, as allowed by the fixture preamble. BR36 still rejects an
 explicitly missing acknowledgment. The External Root fixture adapter
 checks signatures and models registry and chain facts. Missing-evidence
-tests derive feed readings from the supplied observations. Providers
+tests derive feed readings from the supplied observations. Under
+[Missing Evidence §2](https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/missing-evidence.md),
+positive thresholds bound age. At zero the provider must authenticate a
+fresh observation for the current evaluation, even if the response precedes
+the decision. Cached observations remain unavailable. Providers also
 establish clock, source independence and population equivalence.
 
 Human and privacy fixture SHA-256
 `a6e9128061bdee9ffd5da0f773ee0ff477e1634fc464b0617e8b02f4aba7d2db`.
 Wheel SHA-256
-`8d4c3b322f03c5dcfc590a2aa791b5ae291b93ac6478de2f3c522e63309f4bb4`.
+`74c7719a5bc020caf06a157852b8b617dd2e0cc8e95450a20cb2c58989060aef`.
 
 Run from the checkout with that wheel and its `v3-proofs` extra installed.
 

@@ -196,7 +196,9 @@ class TaggedZoneTests(unittest.TestCase):
         metadata = json.loads(source.assertion_metadata_bytes)
         full = f["original"]["ktp"]["ingress_path"]
         for bad_path in (full, full[:-2], [full[0], dict(full[1], aud=full[2]["aud"])],
-                         [full[0], dict(full[1], topology_epoch=4)]):
+                         [full[0], dict(full[1], topology_epoch=4)],
+                         [full[0], dict(full[1], admission_id="different-admission")],
+                         [full[0], dict(full[1], sig="different-signature")]):
             metadata["ingress_path"] = bad_path
             bad = replace(source, assertion_metadata_bytes=rfc8785.dumps(metadata))
             f["state"]["outward_claims_digest"] = digest_bytes(bad.produce(evaluated_at=1030), 2)

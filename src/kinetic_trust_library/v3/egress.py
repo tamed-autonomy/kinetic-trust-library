@@ -120,21 +120,19 @@ class InstalledEgressProjector:
             raise ValidationError("outward claims differ from approved recipient/measure/fresh assertion")
         if incoming.reason == "TP_VETO" and payload["ktp"]["gate_state"] != "veto":
             raise ValidationError("egress cannot clear a known input veto")
-        # No original telemetry, extensions or receipt is copied. The strict
-        # fresh Core producer currently omits these optional fields entirely.
+        # The strict fresh Core producer omits telemetry and extensions.
         if "extensions" in payload or any(name in payload["ktp"] for name in ("de_dt", "sigma", "oracle_quorum", "resilience_hash")):
             raise ValidationError("outward payload contains telemetry outside this disclosure profile")
         # KTP-ZONES §§6.6, 7.4. The measurement ring receives the
         # remaining path. Its own receipt would name the hidden inner ring
         # as audience, even when the issuer is in the visible ancestry.
+        import rfc8785
         measurement_depth = max(0, len(ancestry)-2)
         path = payload["ktp"].get("ingress_path", [])
+        visible = ingress.receipts[:measurement_depth] if ingress is not None else ()
         if (type(path) is not list or len(path) != measurement_depth
-                or any(receipt["zone_id"] != ancestry[index]
-                       or receipt["aud"] != ancestry[index+1]
-                       or receipt["topology_epoch"] != state["topology_epoch"]
-                       for index, receipt in enumerate(path))):
-            raise ValidationError("outward path differs from the visible enclosure ancestry")
+                or tuple(rfc8785.dumps(receipt) for receipt in path) != tuple(r.receipt_bytes for r in visible)):
+            raise ValidationError("outward path differs from the authenticated ingress prefix")
         enclosure = self.outward_claim_source.core.enclosure_assessment
         if measurement_depth > 0 and enclosure is None:
             raise ValidationError("nested outward enclosure requires its own enclosure assessment")

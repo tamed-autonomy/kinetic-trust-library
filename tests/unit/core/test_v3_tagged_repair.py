@@ -97,8 +97,8 @@ def recovery(p, rows, previous="normal", **kw):
         amendment_rate_limit=.1, nonattendance_rate_limit=.1, **kw)
 
 
-@unittest.skipUnless(find_spec("rfc8785"), "install v3-proofs")
 class TaggedRepairTests(unittest.TestCase):
+    @unittest.skipUnless(all(find_spec(n) for n in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs")
     def test_tagged_cases(self):
         self.assertEqual(sha256(RAW).hexdigest(), "4fe56f6d23d8f305de1582b4992139e6c0d1254222852d8465596ca080e1a6e5")
         self.assertEqual(len(VECTORS), 46)
@@ -291,3 +291,9 @@ class TaggedRepairTests(unittest.TestCase):
             nonattendance_breach_lineages(**args, affected_agent_lineage="lineage:b")
         self.assertEqual(nonattendance_breach_lineages(**dict(args, route_followed=False),
             affected_agent_lineage="lineage:b", affected_terminator_attended=False), ())
+        before_route = dict(args, route_followed=False, affected_agent_lineage="lineage:b")
+        self.assertEqual(nonattendance_breach_lineages(**before_route), ())
+        self.assertEqual(nonattendance_breach_lineages(**dict(before_route, seeker_attended=False)),
+                         ("lineage:a",))
+        with self.assertRaises(ValidationError):
+            nonattendance_breach_lineages(**before_route, affected_terminator_attended=0)

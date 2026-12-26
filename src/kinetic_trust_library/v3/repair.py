@@ -64,7 +64,8 @@ def nonattendance_breach_lineages(*, seeking_lineage, seeker_attended,
             or (affected_agent_lineage is None and affected_terminator_attended is not None)
             or (affected_agent_lineage is not None and (
                 type(affected_agent_lineage) is not str or not affected_agent_lineage.strip()
-                or type(affected_terminator_attended) is not bool))):
+                or (affected_terminator_attended is None and route_followed)
+                or (affected_terminator_attended is not None and type(affected_terminator_attended) is not bool)))):
         raise ValidationError("nonattendance requires explicit signed-seek and lineage facts")
     owing = set()
     if not seeker_attended:

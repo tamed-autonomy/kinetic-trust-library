@@ -124,8 +124,14 @@ class ProposedMissingEvidence(unittest.TestCase):
         feed = FeedObservation("primary", True, True, True, 1000, 0, 0, True, None, False)
         clock = dict(evaluated_at_ms=1000, clock_healthy=True)
         self.assertEqual(assess_feed(feed, **clock)["value"], 0)
-        for stale in (replace(feed, new_response=False), replace(feed, observed_at_ms=900)):
-            self.assertEqual(assess_feed(stale, **clock)["reason"], "stale")
+        # A new authenticated observation for this evaluation may precede the decision.
+        response = replace(feed, observed_at_ms=999)
+        self.assertEqual(assess_feed(response, **clock)["observed_at_ms"], 999)
+        for cached in (feed, response):
+            self.assertEqual(assess_feed(replace(cached, new_response=False), **clock)["reason"], "stale")
+        # A new response cannot refresh the age of a positive-threshold reading.
+        old = replace(feed, observed_at_ms=900, threshold_ms=99)
+        self.assertEqual(assess_feed(old, **clock)["reason"], "stale")
         for invalid in (None, True, -1, 1001):
             self.assertEqual(assess_feed(replace(feed, observed_at_ms=invalid), **clock)["reason"], "undefined")
 

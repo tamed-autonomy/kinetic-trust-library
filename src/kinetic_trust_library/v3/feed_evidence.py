@@ -21,6 +21,8 @@ class FeedObservation:
     observed_at_ms: int | None
     value: DecimalLike | None
     threshold_ms: int
+    # Provider attests a fresh observation for this evaluation. Re-signing or
+    # returning a cached measurement does not qualify.
     new_response: bool
     independence_group: str | None
     independence_confirmed: bool
@@ -41,7 +43,7 @@ def assess_feed(feed: FeedObservation, *, evaluated_at_ms: int, clock_healthy: b
           or not clock_healthy or not _time(evaluated_at_ms) or not _time(feed.observed_at_ms)
           or feed.observed_at_ms > evaluated_at_ms):
         reason = "undefined"
-    elif (evaluated_at_ms - feed.observed_at_ms > feed.threshold_ms
+    elif ((feed.threshold_ms > 0 and evaluated_at_ms - feed.observed_at_ms > feed.threshold_ms)
           or (feed.threshold_ms == 0 and not feed.new_response)):
         reason = "stale"
     else:

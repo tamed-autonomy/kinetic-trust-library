@@ -43,6 +43,7 @@ class InstalledRootTests(unittest.TestCase):
             assessed = verifier.evaluate(b"authenticated fixture", context_bytes=rfc8785.dumps(invalid), evaluated_at=1800000004)
             self.assertEqual(assessed.score, 0)
 
+    @unittest.skipUnless(find_spec("cryptography"), "install v3-proofs")
     def test_published_deterministic_projection_cases(self):
         import rfc8785
 
