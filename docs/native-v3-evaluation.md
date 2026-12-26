@@ -242,10 +242,14 @@ For an activated migrated genesis, `migration` contains exactly `token`,
 signed migration JWS. The other facts must come from authenticated governance,
 independent state revalidation and durable one-time lineage activation. The
 verifier checks the checkpoint's exact new-genesis bindings and validity at
-activation, including that the fully signed genesis precedes activation. It
-does not require renewal when verifying an already activated history after the
-checkpoint expiry. A record declaring migration without that external evidence
-rejects. The Library does not implement the migration registry or approve state.
+activation. The fully signed genesis must exist by activation. When the
+genesis is the immediate predecessor, the verifier checks its activation
+under the original trusted profile and requires the first continuation to be
+at or after activation. Older lineage evidence belongs to the resolver. New
+archive, profile and revalidation digests use SHA-256 at Levels 1 and 2 and
+SHA-384 at Level 3. The historical record keeps its original digest.
+The verifier accepts authenticated historical activation after the checkpoint
+expires. It rejects a migration without that external evidence. The Library does not implement the migration registry or approve state.
 
 `verify(record_bytes, now=..., clock_healthy=...)` returns sealed integrity/head
 evidence, retaining complete record, hashes and trusted state/evidence. It does
@@ -255,12 +259,29 @@ bytes for this Library profile. Classical signature checks support the
 reference's P-256/P-384 and Ed25519/Ed448 choices; a stronger trusted deployment
 still needs its required threshold/hybrid/custody mechanisms.
 
-The original trajectory schema and signed fixtures are byte-preserved. Native
-validation explicitly changes the stale risk-schema reference to PR #164's v3
-five-factor definition. Original six-factor fixtures are crypto diagnostics;
-they are not a native compatibility mode. Fresh unsafe-test-key native records
-exercise the composed profile. Final RFC reconciliation must update this
-reference and regenerate canonical fixtures upstream.
+The tagged signature tests exercise the two Level 2 records under the
+v3 five-factor definition. Lifecycle tests use separate test signing keys
+and model the resolver's authenticated snapshots. See the
+[coverage inventory](traceability/ktp-v3-suite-inventory.md) for pending
+deployment evidence and RFC helper differences.
+
+## Software inputs and consequential effects
+
+The installed software verifier requires JSON numbers for the calibrated
+demand, capacity and ratio inputs. A conservative estimate requires an
+explicit profile declaration. `SoftwareInputError` is a `ValidationError`
+with `undefined_classes` for recording the rejected inputs. An invalid
+assessment may also report undefined classes without raising an exception.
+
+`InstalledConsequentialEvidenceVerifier.reconcile` consumes a tuple of
+verified observations and the same `actual_operation`,
+`consumption_decision_bytes` and `evaluated_at` used for evaluation.
+The provider supplies the complete authenticated inventory. Conflicting,
+missing, stale or mixed evidence yields `unknown`. A target disposition can
+refine an authenticated dispatch. This summary grants no release or retry.
+The budget verifier separately checks the original non-dispatch evidence,
+reservation and protected interval. The host owns atomic reservation,
+dispatch, observation and durable recovery.
 
 ## Human-origin eligibility
 

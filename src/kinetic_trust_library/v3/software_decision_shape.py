@@ -1,4 +1,4 @@
-"""Strict shape prerequisite for the unreleased software consumption artifact.
+"""Strict shape prerequisite for the tagged software consumption artifact.
 
 A parsed dictionary is not verified signature, current evidence or authority.
 The bounded local parser rejects noncanonical encodings and float control tokens.
@@ -12,7 +12,7 @@ from .trust_proof_json import _parse_jcs_object
 from .root_lifecycle import _time
 
 
-SOFTWARE_SCHEMA_SHA256="6f593dde44ae7a70ef93b0ea9e15bc214887e8b6d71d77dc0b086f4e2cb1b78f"
+SOFTWARE_SCHEMA_SHA256="b181df4c4da2feaf2a0dcdd61f90edcf3f2514edc4b01f88e07d4f9351dd5a7c"
 
 
 @lru_cache(maxsize=1)
@@ -20,7 +20,7 @@ def software_decision_validator():
     from jsonschema import Draft202012Validator
     raw=files("kinetic_trust_library.v3").joinpath("schemas/software-substrate-decision.json").read_bytes()
     if hashlib.sha256(raw).hexdigest()!=SOFTWARE_SCHEMA_SHA256:
-        raise ValidationError("software decision schema differs from retained optional proposal")
+        raise ValidationError("software decision schema differs from pinned RFC v3.0.0 schema")
     schema=json.loads(raw);Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 

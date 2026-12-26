@@ -1,18 +1,11 @@
 {
-  "repository": "https://github.com/gatekeeper454/ktp-rfc",
-  "pull_request": "https://github.com/nmcitra/ktp-rfc/pull/131",
-  "commit": "57d4ddb5ac65be4a9cbbff4cd4615517588de37c",
-  "status": "unreleased normative companion; not a final tag",
+  "repository": "https://github.com/nmcitra/ktp-rfc",
+  "commit": "34408d4a77834fa32fec87c9dc5ce484b06401ba",
+  "status": "v3.0.0",
   "sha256": {
-    "software-substrate-decision.json": "6f593dde44ae7a70ef93b0ea9e15bc214887e8b6d71d77dc0b086f4e2cb1b78f",
-    "software-substrate-execution-v1.json": "f9fe44b3bc3cf5cbffb387ce246a2af04707ec8d7f67de0f882efef9aca944a3",
-    "software-substrate-execution-profile.md": "0ddd617f015cc7b3a074449af01566f462b0c375c778125157a89fe36a910d2c"
+    "software-substrate-decision.json": "b181df4c4da2feaf2a0dcdd61f90edcf3f2514edc4b01f88e07d4f9351dd5a7c",
+    "software-substrate-execution-v1.json": "99e33b4a50ffa5c350c13b41c4042211a03fa992107471d4c0925196f2f344b1",
+    "software-substrate-execution-profile.md": "e6a73b0ef1319b7cddc329b26cdd11e6525e20d43f438a1716e69064f8f26820"
   },
-  "previous_source_commit": "8dda717a51818a5e9ef00e36898ddae6af890230",
-  "previous_archive": "archive/2026-11-04-pre-131-refresh",
-  "revision_refresh": {
-    "date": "2026-11-07",
-    "previous_verified_commit": "652c06b68af7f6ee0785ab14399be68bc458843e",
-    "contract_content_unchanged": true
-  }
+  "previous_source_commit": "57d4ddb5ac65be4a9cbbff4cd4615517588de37c"
 }

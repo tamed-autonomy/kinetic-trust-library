@@ -1,16 +1,11 @@
 {
-  "repository": "https://github.com/gatekeeper454/ktp-rfc",
-  "pull_request": "https://github.com/nmcitra/ktp-rfc/pull/139",
-  "commit": "17fbc0f3edfe7d0c19bdbcfce24e9716913dc0ea",
-  "status": "unreleased proposal; no final tag",
+  "repository": "https://github.com/nmcitra/ktp-rfc",
+  "commit": "34408d4a77834fa32fec87c9dc5ce484b06401ba",
+  "status": "v3.0.0",
   "sha256": {
-    "consequential-action-evidence.json": "53dbf2be7270470bc51c2a94fe71e4551e5ce972b1ec6e89a2b3762c50ef2b36",
-    "consequential-action-execution-v1.json": "7013f7533e67ec82410d3639fcdce12a5e3572151e85f08d869e81d04e57d8e2",
-    "consequential-action-execution-and-evidence.md": "f92ec345bcb3cdf2f9cfd918a1336648d783be61dd9dabe138203f94d9bc3656"
+    "consequential-action-evidence.json": "819f085be16168a0c6fb9a0d9ce7e385b14b690682a0bd548b0470e1c835d687",
+    "consequential-action-execution-v1.json": "628c8154210e7005a177a79656e241da2faca79cede3b3ba788282b796b3f2ed",
+    "consequential-action-execution-and-evidence.md": "e177b8e0857ebd12d10167f2c00b9181603c5030e1e93112236ca3ff1ece0191"
   },
-  "revision_refresh": {
-    "date": "2026-11-07",
-    "previous_verified_commit": "0e40c31305cc80779949c8a6fef5eb2cf3ca49f9",
-    "contract_content_unchanged": true
-  }
+  "previous_source_commit": "17fbc0f3edfe7d0c19bdbcfce24e9716913dc0ea"
 }

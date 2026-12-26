@@ -103,6 +103,7 @@ class NonClearanceTests(unittest.TestCase):
         from kinetic_trust_library.v3.demand_supplier import _digest
         v,s,hs,w,op,now,_=fixture()
         w["reason"]=hs["reason"]="revoked_by_principal"
+        hs["stop_origin"]="principal"
         s["adverse_stop"].update(kind="Revoked",reason=w["reason"],hand_back_digest=_digest(w,"sha256"))
         self.assertFalse(self.evaluate(v,dict(kind="Revoked",hand_back=w),op,now).valid)
 
