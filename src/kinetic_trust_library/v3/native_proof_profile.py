@@ -11,7 +11,7 @@ from kinetic_trust_library.errors import ValidationError
 from .complete_proof_verifier import InstalledSchemaBundle
 from .assessed_root_selection import AssessedRootSelection
 from .trust_proof_json import _parse_jcs_object
-from .trust_proof_invariants import _number
+from .trust_proof_invariants import _number, _no_credit_ceiling_valid
 from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
 
 
@@ -99,12 +99,7 @@ class RootProofBinding:
         actual = ktp["root_instrument"]
         if {k:v for k,v in actual.items() if k != "diagnostic_ref"} != expected:
             return False
-        if person:
-            return True
-        ceilings = {item["ceiling"]: _number(item["value"]) for item in ktp["applicable_ceilings"]}
-        cap = ceilings.get("external_root_missing")
-        base = _number(ktp.get("e_base")) if ktp.get("e_base") is not None else None
-        return cap is not None and 0 <= cap <= 70 and (base is None or base <= cap)
+        return _no_credit_ceiling_valid(ktp)
 
 
 __all__ = ["native_schema_bundle", "RootProofBinding"]

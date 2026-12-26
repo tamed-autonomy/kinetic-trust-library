@@ -18,6 +18,7 @@ from .sponsorship_repair import InstalledSponsorshipRepairVerifier,SponsorshipRe
 from .federated_sponsorship import InstalledFederatedSponsorshipVerifier,FederatedSponsorshipAssessment
 from .demand_supplier import _digest
 from .execution_observation import _name
+from .sponsorship_capital import calculate_person_stake
 
 
 class RootVerificationFailure(Exception):
@@ -30,6 +31,8 @@ class AuthenticatedRootInstrument:
     events: tuple[RootLifecycleEvent, ...]
     issuer_zone: str | None = None
     person_standing_bytes: bytes | None = None
+    # Authenticated at posting for the exact person issuer and bond. Never a wire claim.
+    sponsor_ial: int | None = None
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -102,6 +105,9 @@ class InstalledRootVerifier:
             if body.get("subject") != context.get("subject"):
                 raise RootVerificationFailure("invalid_instrument")
             chain = body.get("chain_length")
+            if chain is None or body.get("terminator") is None:
+                # external-root §1: an undeclared chain lapses with wire reason missing.
+                raise RootVerificationFailure("missing")
             if type(chain) is not int or not 1 <= chain <= 12:
                 raise RootVerificationFailure("invalid_instrument")
             if chain > hop:
@@ -128,8 +134,12 @@ class InstalledRootVerifier:
                     if subject_kind == "software" and (context.get("lineage") != "sponsored"
                             or type(generation) is not int or not 0 <= generation <= 2):
                         raise RootVerificationFailure("invalid_instrument")
-                    if subject_kind == "person" and (not body["issuer"].startswith("person:")
-                            or body.get("root_person") != body["issuer"]
+                    if type(body["issuer"]) is not str or body["issuer"] == body["subject"]:
+                        raise RootVerificationFailure("invalid_instrument")
+                    person_sponsor = body["issuer"].startswith("person:")
+                    if person_sponsor and body.get("root_person") != body["issuer"]:
+                        raise RootVerificationFailure("invalid_instrument")
+                    if subject_kind == "person" and (not person_sponsor
                             or set(context)&{"generation","lineage","mass_ceiling","mitosis"}):
                         raise RootVerificationFailure("invalid_instrument")
                     if "proof_sponsor" in context and context["proof_sponsor"] != body["issuer"]:
@@ -166,8 +176,15 @@ class InstalledRootVerifier:
                         raise RootVerificationFailure("invalid_instrument")
                     sponsor = as_decimal(inputs["sponsor_e_base"], name="sponsor standing", minimum=0, maximum=100)
                     stake = as_decimal(inputs["stake_percentage"], name="stake", minimum=1, maximum=50)
-                    basis=Fraction(sponsor) if federated_sponsorship is None else federated_sponsorship.root_sponsor_basis
-                    exact_score = basis * Fraction(stake) / 50
+                    if person_sponsor:
+                        amount = calculate_person_stake(sponsor_base=sponsor, stake_percentage=stake,
+                                                        sponsor_ial=authenticated.sponsor_ial)
+                    else:
+                        amount = Fraction(sponsor) * Fraction(stake) / 100
+                    if federated_sponsorship is not None:
+                        # Check the original stake before applying the receiver's measure.
+                        amount = federated_sponsorship.root_sponsor_basis * Fraction(stake) / 100
+                    exact_score = amount * 2
                     score = Decimal(exact_score.numerator) / Decimal(exact_score.denominator)
                     projection.update(bond_id=body["id"], bond_digest=digest, sponsor_id=body["issuer"], bond_inputs=inputs)
                 elif kind == "external_attestation":
@@ -209,7 +226,7 @@ class InstalledRootVerifier:
                 raise RootVerificationFailure("invalid_instrument")
         except RootVerificationFailure as exc:
             person_standing_bytes=None
-            reason = str(exc)
+            reason = "missing" if str(exc) == "undeclared" else str(exc)
             projection = {"kind": "none", "status": "none", "reason": reason}
             if not validate_root_projection(projection):
                 projection["reason"] = "unverifiable"

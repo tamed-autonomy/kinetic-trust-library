@@ -14,7 +14,7 @@ class RootFixtureSignatures(unittest.TestCase):
         vectors=json.loads((Path(__file__).parents[3]/"spec/proposals/external-root-v1.json").read_text())
         instrument=vectors["instruments"]["person-bond"]
         raw=base64.urlsafe_b64decode(instrument["complete_bytes_base64url"]+"==")
-        verifier=InstalledRootVerifier(RootFixtureAdapter(vectors),"sha256")
+        verifier=InstalledRootVerifier(RootFixtureAdapter(vectors, sponsor_ial=3),"sha256")
         context=rfc8785.dumps(dict(subject=instrument["body"]["subject"],subject_profile="person",
             receiving_zone="zone:fixture",hop_bound=4))
         result=verifier.evaluate(raw,context_bytes=context,evaluated_at=1800000000)

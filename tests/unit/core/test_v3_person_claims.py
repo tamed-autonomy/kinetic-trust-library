@@ -102,6 +102,7 @@ class PersonClaimsTests(unittest.TestCase):
         standing=f["v"].evaluate(roots=roots,actual_operation=f["op"],evaluated_at=f["now"],clock_healthy=True)
         k=json.loads(replace(source,standing=standing).produce(evaluated_at=f["now"]))["ktp"]
         self.assertEqual((k["e_base"],k["e_trust"]),(42,31.5))
+        self.assertIn(dict(ceiling="external_root_missing", value=70), k["applicable_ceilings"])
         self.assertEqual(k["root_instrument"],dict(kind="none",status="none",reason="missing"))
         self.assertFalse(set(k)&{"generation","lineage","sponsor","advancement_floor"})
 

@@ -12,6 +12,23 @@ from .ambient_repair import ratio
 from .root_lifecycle import _time
 
 
+def calculate_person_stake(*, sponsor_base, stake_percentage, sponsor_ial):
+    """Return the exact stake posted by a person under KTP-IDENTITY §§6–7.
+
+    Proofing bounds the stake. It supplies neither standing nor a grant.
+    The source authenticates the opening inputs and the full inventory for
+    project_sponsor_capital, which accounts for other bonds and residuals.
+    """
+    if type(sponsor_ial) is not int or sponsor_ial not in (2, 3):
+        raise ValidationError("person sponsorship requires authenticated IAL2 or IAL3")
+    base = ratio(sponsor_base, name="person sponsor standing", maximum=100)
+    percentage = ratio(stake_percentage, name="stake percentage", minimum=1, maximum=50)
+    amount = base * percentage / 100
+    if not 0 < amount <= (20 if sponsor_ial == 2 else 50):
+        raise ValidationError("person stake must be positive and within the sponsor IAL limit")
+    return amount
+
+
 @dataclass(frozen=True,slots=True)
 class BondCapital:
     bond_id: str
@@ -94,4 +111,4 @@ def project_sponsor_capital(*,sponsor_base,bonds,now):
     return SponsorCapitalProjection(base,reserved,max(Fraction(0),base-reserved),reserved>base,tuple(projected))
 
 
-__all__=("BondCapital","BondCapitalProjection","SponsorCapitalProjection","project_bond_capital","project_sponsor_capital")
+__all__=("calculate_person_stake","BondCapital","BondCapitalProjection","SponsorCapitalProjection","project_bond_capital","project_sponsor_capital")

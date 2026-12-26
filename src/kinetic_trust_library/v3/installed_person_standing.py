@@ -92,7 +92,12 @@ class InstalledPersonStandingVerifier:
                 facts=_parse_jcs_object(candidate.person_standing_bytes)
                 expiry=min(expiry,facts["expires_at"],_parse_jcs_object(candidate.projection_bytes)["end_time"])
 
+        ceilings = s["ceilings"].copy()
         if roots.selected is None:
+            # Carry Core's no-credit ceiling even when the ledger omits it.
+            cap = as_decimal(ceilings.get("external_root_missing", 70),
+                             name="missing root ceiling", minimum=0, maximum=100)
+            ceilings["external_root_missing"] = min(cap, 70)
             if s["root_digest"] is not None or s["terminator"] is not None:
                 raise ValidationError("missing current person Root cannot retain institutional credit")
         else:
@@ -118,7 +123,7 @@ class InstalledPersonStandingVerifier:
                 institutional_standing=institution["standing"]
                 expiry=min(expiry,institution["expires_at"],root["end_time"])
         standing=calculate_person_standing(subject=op["actor"],zone=p["zone"],signed_acts=tuple(s["signed_acts"]),
-            por_contribution=s["por_contribution"],terminator_standing=institutional_standing,ceilings=s["ceilings"],
+            por_contribution=s["por_contribution"],terminator_standing=institutional_standing,ceilings=ceilings,
             zone_risk=s["zone_risk"],evaluated_at=evaluated_at,trajectory_length=s["trajectory_length"])
         result=object.__new__(PersonStandingAssessment)
         for k,v in dict(standing=standing,roots=roots,operation_bytes=op_bytes,profile_bytes=self.profile_bytes,
