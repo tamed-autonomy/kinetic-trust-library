@@ -6,7 +6,7 @@ from importlib.util import find_spec
 from kinetic_trust_library.errors import ValidationError
 
 
-def fixture(deployment=None):
+def fixture(deployment=None,ceilings=()):
     import rfc8785
     from kinetic_trust_library.v3.installed_person_standing import InstalledPersonStandingVerifier,AuthenticatedPersonStandingContext
     from kinetic_trust_library.v3.installed_root import InstalledRootVerifier,AuthenticatedRootInstrument
@@ -33,7 +33,7 @@ def fixture(deployment=None):
     roots=select_assessed_roots((root,),context_bytes=context,evaluated_at=now,algorithm="sha256")
     state=dict(deployment_digest=_digest(dp,"sha256"),profile_digest=_digest(p,"sha256"),operation_digest=digest_demand_operation(op,algorithm="sha256"),
         subject=subject,zone="zone:blue",checked_at=now,expires_at=now+5,
-        signed_acts=list(acts()),trajectory_length=1600,por_contribution=42,zone_risk=0.25,ceilings={"ial":95,"trajectory_length":70},
+        signed_acts=list(acts()),trajectory_length=1600,por_contribution=42,zone_risk=0.25,ceilings={"ial":95,"trajectory_length":70,**dict(ceilings)},
         contribution_policy=p["contribution_policy"],trajectory_ceiling_policy=p["trajectory_ceiling_policy"],
         ledger_head="audit:person-ledger",root_digest=json.loads(root.projection_bytes).get("attestation_digest"),
         terminator=dict(identity=body["terminator"],standing=80,anchor="audit:institution",as_of=now,expires_at=now+3))

@@ -48,6 +48,24 @@ class DeclaredEnclosureTests(unittest.TestCase):
                     boundary_verifier=replace(installed.policy.boundary_verifier,
                                               deployment_profile_bytes=rfc8785.dumps(deployment)))
 
+    def test_evaluator_refuses_a_nested_policy_without_a_declared_enclosure(self):
+        """KTP-ZONES 3.7: a ring at depth 1 or more MUST declare an Enclosure Domain."""
+        from dataclasses import replace
+        import json
+        import rfc8785
+        from tests.unit.core._v3_native_fixture import NativeDeployment
+        installed = NativeDeployment()
+        installed.evaluate()
+        policy = installed.policy
+        proof = policy.association_verifier.proof_verifier
+        nested = replace(proof, expected_context_bytes=rfc8785.dumps(
+            dict(json.loads(proof.expected_context_bytes), ring_depth=1)))
+        with self.assertRaisesRegex(ValidationError, "enclosure"):
+            replace(policy, association_verifier=replace(policy.association_verifier, proof_verifier=nested),
+                    readiness_verifier=replace(policy.readiness_verifier, proof_verifier=nested),
+                    local_geometry_verifier=replace(policy.local_geometry_verifier, proof_verifier=nested),
+                    boundary_verifier=replace(policy.boundary_verifier, enclosing_deployment_profile_bytes=installed.raw))
+
     def test_person_claims_refuse_an_enclosure_they_cannot_apply(self):
         from tests.unit.core.test_v3_person_claims import fixture
         fixture()["source"]()

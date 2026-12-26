@@ -99,7 +99,7 @@ class NativePersonClaimsSource:
             e_base=None if base is None else wire_number(wire_floor(base)),
             e_trust=None if wire is None else wire_number(wire.effective_trust),r=None if wire is None else wire_number(wire.risk),
             context=context,soul=soul_claim,peer_share=0,root_instrument=root,
-            applicable_ceilings=[dict(ceiling=name,value=wire_number(wire_bound(value,up=False))) for name,value in standing.ceilings])
+            applicable_ceilings=[dict(ceiling=name,value=wire_number(wire_bound(finite_or_floor(value),up=False))) for name,value in standing.ceilings])
         payload=rfc8785.dumps(dict(iss=m["iss"],sub=standing.subject,aud=m["aud"],iat=evaluated_at,exp=m["exp"],jti=m["jti"],ktp=ktp))
         if not native_schema_bundle().valid(payload) or not RootProofBinding(roots,m["zone"],self.no_credit_reason)(payload,evaluated_at):
             raise ValidationError("derived person claims violate the pinned native person proof contract")

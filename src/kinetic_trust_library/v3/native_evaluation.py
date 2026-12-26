@@ -133,9 +133,6 @@ class InstalledNativeEvaluationVerifier:
         from .deployment_declaration import validate_deployment_declaration
         validate_native_capabilities(_parse_jcs_object(deployment),execution_profile=self.execution_profile)
         validate_deployment_declaration(deployment)
-        depth=_parse_jcs_object(self.association_verifier.proof_verifier.expected_context_bytes)["ring_depth"]
-        if "enclosure" in _parse_jcs_object(deployment) and depth==0:
-            raise ValidationError("a declared enclosure requires a nested proof policy")
         normative=self.normative_demand_verifier
         if (normative is not None)!=(self.normative_classifier_profile_bytes is not None):
             raise ValidationError("native normative demand requires its selected classifier profile")
@@ -156,6 +153,11 @@ class InstalledNativeEvaluationVerifier:
             if proof_context["ring_depth"]>0 and self.boundary_verifier.enclosing_deployment_profile_bytes is None:
                 raise ValidationError("nested receiving boundary requires enclosing resources")
         elif self.boundary_verifier is not None:raise ValidationError("boundary policy requires a declared boundary")
+        # KTP-ZONES 3.7: a ring at depth 1 or more declares its enclosure, and the
+        # domain takes part in every evaluation. A top-level ring has none.
+        depth=_parse_jcs_object(self.association_verifier.proof_verifier.expected_context_bytes)["ring_depth"]
+        if ("enclosure" in _parse_jcs_object(deployment))!=(depth>0):
+            raise ValidationError("a nested proof policy and a declared enclosure require each other")
         if self.repair_verifier is not None and (type(self.repair_verifier) is not InstalledRepairVerifier
                 or self.repair_verifier.deployment_profile_bytes!=deployment):
             raise ValidationError("repair policy differs from native deployment")

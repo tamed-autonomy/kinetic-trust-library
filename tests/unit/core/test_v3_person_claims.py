@@ -7,7 +7,7 @@ from importlib.util import find_spec
 from kinetic_trust_library.errors import ValidationError
 
 
-def fixture(declared_boundary=False,enclosure=None):
+def fixture(declared_boundary=False,enclosure=None,ceilings=()):
     import rfc8785
     from tests.unit.core.test_v3_installed_person_standing import fixture as standing_fixture
     from kinetic_trust_library.v3.installed_soul import InstalledSoulVerifier,AuthenticatedSoulResponse
@@ -18,7 +18,7 @@ def fixture(declared_boundary=False,enclosure=None):
     dp["peer_share"]=0;dp["external_root"]["hop_bound"]=4
     if enclosure is not None:dp["enclosure"]=enclosure
     dp["boundary"]=dict(resources=["resource:a"],entitled_subjects=["person"],affected_outside=[],jurisdictions=["test"],authority_limits=["approved scope"])
-    f=standing_fixture(dp);raw=f["v"].deployment_profile_bytes
+    f=standing_fixture(dp,ceilings);raw=f["v"].deployment_profile_bytes
     if not declared_boundary:
         from tests.unit.core._v3_declaration_fixture import fixture_boundary
         f['boundary']=fixture_boundary(dp,f['op'],f['now'],zone='zone:blue',subject_class='person')
@@ -86,6 +86,13 @@ class PersonClaimsTests(unittest.TestCase):
                 issued=InstalledProofIssuer(f["source"](),Signer(),verifier,"EdDSA",key["kid"]).issue(now=now,clock_healthy=True)
                 self.assertEqual(issued.verification.reason,expected)
                 self.assertEqual(json.loads(issued.payload_bytes)["ktp"]["subject_kind"],"person")
+
+    def test_authenticated_ceiling_keeps_its_exact_value_when_it_can_be_written(self):
+        """Required ceilings are compared exactly, so rounding one would refuse a valid person."""
+        import rfc8785
+        f=fixture(ceilings={"adversity":60.12345678901234})
+        claims=json.loads(f["source"]().produce(evaluated_at=f["now"]))
+        self.assertIn(dict(ceiling="adversity",value=60.12345678901234),claims["ktp"]["applicable_ceilings"])
 
     def test_derived_person_claims_have_no_software_fields(self):
         f=fixture();body=json.loads(f["source"]().produce(evaluated_at=f["now"]));k=body["ktp"]
