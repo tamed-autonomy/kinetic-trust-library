@@ -51,7 +51,7 @@ def _sealed_delivery(s,w,issued,now,recipient,redaction_policy_digest,ciphertext
     if (type(d) is not dict or set(d)!={"channel_reachable","capacity","accepted_at","receipt_ref","attempts"}
             or type(d["channel_reachable"]) is not bool or d["capacity"] not in ("available","exhausted","unknown")
             or not _time(d["attempts"]) or not (d["accepted_at"] is None and d["receipt_ref"] is None
-                or _time(d["accepted_at"]) and issued<=d["accepted_at"]<=now and _name(d["receipt_ref"]))):
+                or d["attempts"] > 0 and _time(d["accepted_at"]) and issued<=d["accepted_at"]<=now and _name(d["receipt_ref"]))):
         raise ValidationError("actual capacity-aware delivery evidence required")
     delivery="delivered" if d["channel_reachable"] and d["capacity"]=="available" and d["accepted_at"] is not None else "parked"
     if "delivery" in w and (w["delivery"]["state"]!=delivery or w["delivery"].get("attempts",d["attempts"])!=d["attempts"]):

@@ -12,7 +12,7 @@ from kinetic_trust_library.v3.privacy_evidence import (
 HAS_EXTRAS = all(find_spec(name) for name in ("rfc8785", "cryptography", "jsonschema"))
 
 
-def fixture(level=2, algorithm="Ed25519", *, original=None):
+def fixture(level=2, algorithm="Ed25519", *, original=None, purpose="review"):
     from cryptography.hazmat.primitives.asymmetric import ed25519, ed448, ec, utils
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -21,7 +21,7 @@ def fixture(level=2, algorithm="Ed25519", *, original=None):
     if original is None:
         original = b'{ "evidence" : "caf\xc3\xa9", "signed_bytes":true }\n'
     context = dict(envelope_id="entry-1", zone_id="zone-1", chain_id="archive-1",
-                   purpose_id="review", privacy_policy_digest=t.digest({"approved": "bounded-policy"}, level),
+                   purpose_id=purpose, privacy_policy_digest=t.digest({"approved": "bounded-policy"}, level),
                    issuer_id="archive-issuer", conformance_level=level)
     envelope = dict(format=p.FORMAT, **context, sequence=1, previous_hash=None,
                     created_at=100, delete_after=200,

@@ -13,11 +13,10 @@ HAS_EXTRAS=all(find_spec(name) for name in ("rfc8785","jsonschema","cryptography
 NOW=1800000000
 
 
-def fixture(depth=2, *, evaluated_at=NOW):
+def fixture(depth=2, *, evaluated_at=NOW, path_template=None, subject="agent:guarantor:7gen:optimized:a1b2c3d4"):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from kinetic_trust_library.v3 import _trajectory_reference as t
     profile=dict(id="urn:unsafe-test:ingress-jcs-ed25519",version=1,signature="embedded-JWS-over-JCS-body",link="sha256-of-complete-JCS-receipt",link_digest_algorithm="sha256")
-    subject="agent:guarantor:7gen:optimized:a1b2c3d4"
     context=dict(subject=subject,issuing_zone="zone-"+str(depth),receiving_zone="zone-"+str(depth),receipt_profile_id=profile["id"],receipt_profile_digest=t.digest(profile,2),conformance_level=2)
     rings=[dict(zone_id="zone-"+str(i),enforcement_class=("green","cyan","blue","deep_blue")[min(i,3)],
                 enclosure_reach="0" if i==0 else "0.5",registry_enclosure_reach="0" if i==0 else "0.5",oracle_kids=["key-"+str(i)]) for i in range(depth+1)]
@@ -26,6 +25,19 @@ def fixture(depth=2, *, evaluated_at=NOW):
     private={"key-"+str(i):Ed25519PrivateKey.from_private_bytes(bytes([i+1])*32) for i in range(depth)}
     receipts=[dict(zone_id=rings[i]["zone_id"],oracle_kid="key-"+str(i),sub=subject,cnf_jkt=session["cnf_jkt"],aud=rings[i+1]["zone_id"],
                    prev=None,topology_epoch=5,iat=evaluated_at-1,exp=evaluated_at+9,admission_id=session["admission_id"],sig="pending") for i in range(depth)]
+    if path_template:
+        # Translate the RFC's symbolic receipt path to modeled current
+        # topology/session state and test keys. Only the prefix is visible
+        # to a fixture created for the outer proof.
+        session.update(cnf_jkt=path_template[0]["cnf_jkt"],admission_id=path_template[0]["admission_id"])
+        for i,receipt in enumerate(receipts):
+            template=path_template[i]
+            key=template["oracle_kid"]
+            private[key]=private.pop(receipt["oracle_kid"])
+            rings[i].update(zone_id=template["zone_id"],oracle_kids=[key])
+            receipt.update({k:template[k] for k in ("zone_id","oracle_kid","cnf_jkt","aud","topology_epoch","admission_id")})
+        rings[-1]["zone_id"]=receipts[-1]["aud"]
+        context.update(issuing_zone=rings[-1]["zone_id"],receiving_zone=rings[-1]["zone_id"])
     def sign_path(link=True):
         previous=None
         for receipt in receipts:

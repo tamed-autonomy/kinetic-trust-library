@@ -262,6 +262,46 @@ python -E -m unittest tests.unit.core.test_v3_tagged_person_standing \
 ```
 
 
+### Installed human eligibility and related conformance checks
+
+The `3.0.0.dev0` wheel built on Library `4c7e858` exercised H01–H13 from
+[human-privacy-lifecycle-v1](https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/conformance/human-privacy-lifecycle-v1.json)
+at Basic, Standard and Full. These are 39 checks of modeled scenarios.
+The installed verifier now requires the full deployment declaration and
+checks the standing-policy digest strength against the trusted level.
+The test declaration uses the corrected RFC #242 label set. An eligible
+person can still receive a capacity veto for the same operation. A separate
+signed readiness test keeps a revoked agent blocked despite a valid delegation.
+
+The tests model registry snapshots and changes to the active evidence.
+H05 and H13 check the review route and decision boundaries. Product evidence
+is still needed for actual review and correction, authority legitimacy,
+durability and dispatch. Privacy checks cover P01–13 and P15 at Library
+boundaries. P14 requires revocation and re-enrollment in the product.
+
+The same wheel exercises the [related tagged suites](../traceability/ktp-v3-suite-inventory.md).
+The new coverage includes nested disclosure, exposure-only federation
+messages, repair and hand-back evidence, and ordinary outage checks.
+Positive reconciliation shorthand assumes unspecified acknowledgments
+are present, as allowed by the fixture preamble. BR36 still rejects an
+explicitly missing acknowledgment. The External Root fixture adapter
+checks signatures and models registry and chain facts. Missing-evidence
+tests derive feed readings from the supplied observations. Providers
+establish clock, source independence and population equivalence.
+
+Human and privacy fixture SHA-256
+`a6e9128061bdee9ffd5da0f773ee0ff477e1634fc464b0617e8b02f4aba7d2db`.
+Wheel SHA-256
+`8d4c3b322f03c5dcfc590a2aa791b5ae291b93ac6478de2f3c522e63309f4bb4`.
+
+Run from the checkout with that wheel and its `v3-proofs` extra installed.
+
+```sh
+python -E tools/run_required_tests.py --start-dir tests/unit --top-level-dir .
+python -E tools/run_required_tests.py --start-dir tests_crypto --top-level-dir .
+python -E tools/run_required_tests.py --start-dir tests_provider --top-level-dir .
+```
+
 ## Reference deployment progress
 
 **Flight Recorder recovery is complete for the reference example.** [Service PR

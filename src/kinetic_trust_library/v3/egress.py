@@ -124,12 +124,18 @@ class InstalledEgressProjector:
         # fresh Core producer currently omits these optional fields entirely.
         if "extensions" in payload or any(name in payload["ktp"] for name in ("de_dt", "sigma", "oracle_quorum", "resilience_hash")):
             raise ValidationError("outward payload contains telemetry outside this disclosure profile")
-        visible = ancestry[:-1]
-        path = payload["ktp"].get("ingress_path", [])
-        if type(path) is not list or len(path) > len(visible) or any(receipt["zone_id"] != visible[index] for index, receipt in enumerate(path)):
-            raise ValidationError("outward path discloses the departing ring or an inner ring")
-        enclosure = self.outward_claim_source.core.enclosure_assessment
+        # KTP-ZONES §§6.6, 7.4. The measurement ring receives the
+        # remaining path. Its own receipt would name the hidden inner ring
+        # as audience, even when the issuer is in the visible ancestry.
         measurement_depth = max(0, len(ancestry)-2)
+        path = payload["ktp"].get("ingress_path", [])
+        if (type(path) is not list or len(path) != measurement_depth
+                or any(receipt["zone_id"] != ancestry[index]
+                       or receipt["aud"] != ancestry[index+1]
+                       or receipt["topology_epoch"] != state["topology_epoch"]
+                       for index, receipt in enumerate(path))):
+            raise ValidationError("outward path differs from the visible enclosure ancestry")
+        enclosure = self.outward_claim_source.core.enclosure_assessment
         if measurement_depth > 0 and enclosure is None:
             raise ValidationError("nested outward enclosure requires its own enclosure assessment")
         if enclosure is not None:

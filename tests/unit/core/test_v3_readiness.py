@@ -1233,6 +1233,12 @@ class ReadinessTests(unittest.TestCase):
         restricted=whole()
         self.assertEqual(restricted.supervision,"silent_veto")
         self.assertEqual(restricted.reason,"READINESS_INVALID")
+        # H01/H08: a current human delegation cannot restore revoked software readiness.
+        eligible = human_result()
+        self.assertEqual(eligible.reason, "HUMAN_ELIGIBLE")
+        denied = combine_human_origin(restricted, eligible, now=1000, clock_healthy=True)
+        self.assertEqual((denied.reason, denied.supervision, denied.expires_at),
+                         ("READINESS_INVALID", "silent_veto", None))
         self.assertEqual(restricted.tightened_constraints_bytes,combined.tightened_constraints_bytes)
         state["status"]="active"
         calls=adapter.calls

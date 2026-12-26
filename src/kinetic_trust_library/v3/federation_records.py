@@ -9,6 +9,12 @@ from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
 
 
+FEDERATION_RECORD_KINDS = frozenset({
+    "breach", "withdrawal-for-cause", "reconciliation-anchored",
+    "silent-veto", "soul-veto", "delta", "reconciliation-record",
+})
+
+
 @dataclass(frozen=True, slots=True)
 class FederationDeliveryPlan:
     disposition: str
@@ -34,9 +40,8 @@ def plan_federation_delivery(*, kind, subject_profile, breach_anchor,
     def identifier(value):return type(value) is str and bool(value)
     fields={"zone","agreement_applicable","standing_admitted","bond_ever_opened",
             "attestation_admitted","breach_previously_delivered","sovereignty_enforced"}
-    if (kind not in ("breach","withdrawal-for-cause","reconciliation-anchored",
-                     "silent-veto","soul-veto","delta","reconciliation-record")
-            or type(kind) is not str or subject_profile not in ("software","person")
+    if (type(kind) is not str or kind not in FEDERATION_RECORD_KINDS
+            or subject_profile not in ("software","person")
             or type(subject_profile) is not str or not identifier(breach_anchor)
             or type(destinations) is not tuple or len(destinations)>4096
             or kind=="reconciliation-anchored" and

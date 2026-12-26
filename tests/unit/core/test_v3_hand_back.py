@@ -103,7 +103,8 @@ class HandBackTests(unittest.TestCase):
     def test_saturated_or_unreachable_recipient_cannot_be_claimed_delivered(self):
         v,s,w,op,_,now,_=fixture();w["delivery"]["state"]="delivered"
         self.assertFalse(self.evaluate(v,w,op,now).valid)
-        s["delivery"].update(channel_reachable=True,capacity="exhausted",accepted_at=now,receipt_ref="receipt:1")
+        w["delivery"]["attempts"]=1
+        s["delivery"].update(channel_reachable=True,capacity="exhausted",accepted_at=now,receipt_ref="receipt:1",attempts=1)
         self.assertFalse(self.evaluate(v,w,op,now).valid)
         w["delivery"]["state"]="parked"
         self.assertTrue(self.evaluate(v,w,op,now).valid)

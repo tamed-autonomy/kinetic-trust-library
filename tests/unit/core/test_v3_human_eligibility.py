@@ -11,9 +11,9 @@ class HumanEligibilityTests(unittest.TestCase):
         import rfc8785
         from kinetic_trust_library.v3 import _human_reference as h
         from tests.unit.core._v3_human_fixture import human_fixture
-        operation=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-v1.json").read_text())["operation"]
+        operation=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-rfc-242.json").read_text())["operation"]
         f=human_fixture(operation)
-        deployment=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-v1.json").read_text())["deployment_profile"]
+        deployment=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-rfc-242.json").read_text())["deployment_profile"]
         deployment["human_policy"]=dict(mode="operation-eligibility-v1",profile_id=f["profile"]["profile_id"],version=2,digest=h.digest(f["profile"],2))
         class Adapter:
             def resolve(self,**kwargs):return AuthenticatedHumanContext(rfc8785.dumps(f["request"]),rfc8785.dumps(f["context"]),b"fixture-authenticated-registry-and-evidence")

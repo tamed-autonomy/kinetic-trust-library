@@ -59,7 +59,7 @@ def project_reconciliation_record(facts):
                 or facts.anchored_at<facts.cause_at else
             "REPAIR_PARTIES" if not required or facts.accountable_terminator not in required or not required<=parties else
             "REPAIR_ACKNOWLEDGMENT" if facts.acknowledged_by!=facts.accountable_terminator else
-            "REPAIR_RESIDUAL_HARM" if type(facts.residual_harm) is not str or not facts.residual_harm else
+            "REPAIR_RESIDUAL_HARM" if type(facts.residual_harm) is not str or not facts.residual_harm.strip() else
             "REPAIR_INDEPENDENCE" if facts.verifier==facts.oracle or facts.verifier in parties
                 or not parties<=set(facts.independent_of) else
             "REPAIR_ROUTE" if facts.declined_parties and (not facts.route_published or not facts.route_followed
