@@ -11,14 +11,15 @@ from fractions import Fraction
 from hashlib import new as hash_new
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
-from .core_claims import NativeCoreClaimsSource, _wire_number
+from .core_claims import NativeCoreClaimsSource
+from .wire_precision import wire_bound, wire_number
 from .demand_classification import NativeClassifiedDemand
 from .trust_proof_json import _parse_jcs_object
 from .request_binding import canonical_request_bytes, digest_canonical_request, digest_complete_proof
 from .complete_proof_verifier import InstalledProofVerifier
 from .geometry_verifier import AuthenticatedGeometryReproduction
 from .decision_geometry import _geometry_validator
-from .native_envelope import NativeEnvelopeThresholds, project_native_envelope
+from .native_envelope import NativeEnvelopeThresholds, project_comparable_envelope
 from .supervision_rails import SupervisionRailAssessment
 from .demand_supplier import _digest
 
@@ -127,7 +128,7 @@ class NativeGeometrySource:
         context=self.claim_source.context
         operation=_parse_jcs_object(context.operation_bytes)
         return canonical_request_bytes({**operation,"version":"request-binding-v1",
-            "demand":{"value":_wire_number(self.demand.demand),"unit":"urn:ktp:unit:action-risk-points"},
+            "demand":{"value":wire_number(wire_bound(self.demand.demand,up=True)),"unit":"urn:ktp:unit:action-risk-points"},
             "classification_profile":{"id":self.demand.classification_profile_id,"digest":self.demand.classification_profile_digest}})
 
     def reproduce(self, *, evaluated_at: int) -> AuthenticatedGeometryReproduction:
@@ -245,11 +246,11 @@ class NativeGeometrySource:
         grant_caps=ceilings(grant) if grant["state"]=="observed" else {}
         for prefix,values in (("prior",prior_caps),("grant",grant_caps)):
             for name,value in sorted(values.items()):
-                add(prefix+"."+name,"term","observed",profile["sources"]["authority"],evidence,_wire_number(value))
+                add(prefix+"."+name,"term","observed",profile["sources"]["authority"],evidence,wire_number(value))
         if grant["state"]!="observed":
             add("grant","term",grant["state"],profile["sources"]["authority"],evidence)
         add("demand","term","modeled",profile["sources"]["demand"],
-            (context.deployment_profile_bytes,self.demand.classifier_profile_bytes,context.operation_bytes,self.demand.evidence.original_evidence),_wire_number(self.demand.demand))
+            (context.deployment_profile_bytes,self.demand.classifier_profile_bytes,context.operation_bytes,self.demand.evidence.original_evidence),request["demand"]["value"])
         demand_evidence=self.demand.evidence
         normative=self.demand.normative
         if normative is not None:
@@ -258,11 +259,12 @@ class NativeGeometrySource:
                  normative.source_evidence_bytes,normative.frame_bytes),normative.geometry_value())
         add("demand.moment_criticality","term","observed" if demand_evidence.state=="observed" else "undefined",
             profile["sources"]["demand"],tuple(e for e in (demand_evidence.original_evidence,demand_evidence.payload_bytes,demand_evidence.provenance_bytes) if e),
-            _wire_number(demand_evidence.observed_value))
+            wire_number(demand_evidence.observed_value))
         environment=core.environment_assessment
+        wire=self.claim_source.wire_trust()
         for factor in core.risk.factors:
             add(factor.factor,"term","modeled" if factor.value is not None else "undefined",profile["sources"]["environment"],
-                (environment.original_evidence,environment.authenticated_body_bytes),_wire_number(factor.value))
+                (environment.original_evidence,environment.authenticated_body_bytes),wire_number(wire.stress[factor.factor]))
         for missing in core.risk.undefined_inputs:
             if (missing.input,missing.layer) not in inputs:
                 add(missing.input,missing.layer,missing.state,profile["sources"]["environment"],(environment.authenticated_body_bytes,))
@@ -275,19 +277,23 @@ class NativeGeometrySource:
             raise ValidationError("geometry Core uses another classified demand")
         add("capacity","term","modeled",profile["sources"]["core"],
             (self.claim_source.standing.authenticated_body_bytes,environment.authenticated_body_bytes,self.compact_proof.encode("ascii")),
-            _wire_number(capacity.measured_effective_trust))
-        relation="zero" if capacity.decision_effective_trust==0 else "over" if capacity.relation=="above" else "within"
-        body["capacity"]={"A":_wire_number(capacity.demand),"E":_wire_number(capacity.decision_effective_trust),
+            wire_number(wire.effective_trust))
+        # Compare the numbers the request and proof carry: a verifier has only
+        # those, and both were rounded toward restriction.
+        demand,trust=wire_bound(capacity.demand,up=True),wire.effective_trust
+        relation="zero" if trust==0 else "over" if demand>trust else "within"
+        body["capacity"]={"A":wire_number(demand),"E":wire_number(trust),
             "unit":"urn:ktp:unit:action-risk-points","capacityKnown":True,"relation":relation}
         if relation!="within":
             gates["capacity"]="failed"
             return finish("TRUST_INSUFFICIENT")
         gates["capacity"]="passed"
         bands=profile["thresholds"]
-        envelope=project_native_envelope(capacity,thresholds=None if bands is None else NativeEnvelopeThresholds(**bands))
+        envelope=project_comparable_envelope(demand=demand,decision_capacity=trust,capacity_known=True,
+            thresholds=None if bands is None else NativeEnvelopeThresholds(**bands))
         # Display follows this installed profile's explicit binary64 convention;
         # supervision has already used exact rational threshold comparisons.
-        body["margin"]=float(1-Fraction(capacity.demand)/Fraction(capacity.decision_effective_trust))
+        body["margin"]=float(1-Fraction(demand)/Fraction(trust))
         if envelope.supervision=="silent_veto":
             gates["envelope"]="failed"
             return finish("TRUST_INSUFFICIENT")
@@ -303,7 +309,7 @@ class NativeGeometrySource:
         combined={name:min(value,prior_caps.get(name,value)) for name,value in grant_caps.items()}
         combined.update({name:value for name,value in prior_caps.items() if name not in combined})
         body["result"]={"supervision":level,"tightenedConstraints":{"profile":profile["id"],
-            "ceilings":[{"magnitude":name,"max":_wire_number(value)} for name,value in sorted(combined.items())]}}
+            "ceilings":[{"magnitude":name,"max":wire_number(value)} for name,value in sorted(combined.items())]}}
         return finish("EVALUATION_COMPLETE" if level=="stable" else "SUPERVISION_REQUIRED")
 
 

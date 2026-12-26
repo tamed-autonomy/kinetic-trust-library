@@ -74,9 +74,9 @@ class NormativeDemandAssessment:
     def __init__(self,*args,**kwargs):raise TypeError("normative demand requires installed verification")
 
     def geometry_value(self):
-        from .core_claims import _wire_number
+        from .wire_precision import wire_bound,wire_number
         return dict(profile_digest=self.profile_digest,frame_digest=self.frame_digest,
-                    required_demand=_wire_number(self.required_demand))
+                    required_demand=wire_number(wire_bound(self.required_demand,up=True)))
 
 
 @dataclass(frozen=True,slots=True)

@@ -31,6 +31,7 @@ from .installed_soul import NativeSoulAssessment
 from .soul import SoulGateState
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .trust_tier import classify_trust_tier, tier_allows_action
+from .wire_precision import wire_bound
 
 
 class SoftwareEvaluationSource(Protocol):
@@ -433,7 +434,7 @@ class InstalledNativeEvaluationVerifier:
                     or demand.evaluated_at != now
                     or demand.classification_profile_id != actual["classification_profile"]["id"]
                     or demand.classification_profile_digest != actual["classification_profile"]["digest"]
-                    or demand.demand != Decimal(str(actual["demand"]["value"]))):
+                    or wire_bound(demand.demand, up=True) != Decimal(str(actual["demand"]["value"]))):
                 return "SOFTWARE_CORE_BINDING"
             capacity = core.capacity
             if (capacity is None or capacity.relation != "below"

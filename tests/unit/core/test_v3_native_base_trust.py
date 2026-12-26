@@ -24,13 +24,14 @@ class NativeV3BaseTrust(unittest.TestCase):
         self.assertEqual(result.raw_base,Fraction(80))
         self.assertEqual(result.base_trust,Decimal(80))
 
-    def test_repeating_raw_base_can_be_clamped_exactly_but_not_rounded(self):
+    def test_repeating_raw_base_is_clamped_exactly_or_rounded_down(self):
         result=calculate_native_base_trust(por_contribution=70,root_score=Fraction(100,7),peer_share=0,peer_score=0,
             ceilings={**CEILINGS,"deployment":70})
         self.assertEqual(result.raw_base,Fraction(520,7))
         self.assertEqual(result.base_trust,Decimal(70))
-        with self.assertRaisesRegex(ValidationError,"precision"):
-            calculate_native_base_trust(por_contribution=70,root_score=Fraction(100,7),peer_share=0,peer_score=0,ceilings=CEILINGS)
+        unclamped=calculate_native_base_trust(por_contribution=70,root_score=Fraction(100,7),peer_share=0,peer_score=0,ceilings=CEILINGS)
+        self.assertEqual(unclamped.raw_base,Fraction(520,7))
+        self.assertEqual(unclamped.base_trust,Decimal("74.285714285714"))
 
     def test_full_shares_and_ceiling(self):
         result = calculate_native_base_trust(

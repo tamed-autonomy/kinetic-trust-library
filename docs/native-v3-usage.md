@@ -100,7 +100,7 @@ The prerelease package root and RFC pin already target v3.0.0. Final release
 qualification still requires applicable tagged cases, installed-package checks,
 and verification of Service composition with product-owned sources and fences.
 
-Wire-number precision, final person trajectory and imported/local composition,
+Final person trajectory and imported/local composition,
 person-proof prose reconciliation and stronger named crypto/receipt profiles
 remain exact source decisions. Optional emergency/Oracle-mesh/downstream-effect
 profiles are explicitly unsupported by the ordinary native path. Local fixtures

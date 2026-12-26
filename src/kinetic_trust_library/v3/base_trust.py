@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 from ._exact import finite_decimal
+from .wire_precision import finite_or_floor
 
 from kinetic_trust_library._decimal import DecimalLike, as_decimal
 from kinetic_trust_library.errors import ValidationError
@@ -94,10 +95,7 @@ def calculate_native_base_trust(
         + Fraction(peer) * Fraction(peer_weight) / 100
     )
     exact_base = min(raw, *(Fraction(value) for value in bounded.values()))
-    try:
-        base = finite_decimal(exact_base)
-    except ValueError as error:
-        raise ValidationError("nonterminating standing requires a declared wire precision profile") from error
+    base = finite_or_floor(exact_base)
     binding = tuple(sorted(name for name, value in bounded.items() if value == base))
     result = object.__new__(NativeBaseTrust)
     for name, value in (

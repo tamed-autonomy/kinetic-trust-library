@@ -12,8 +12,7 @@ from .installed_soul import NativeSoulAssessment
 from .installed_environment import NativeEnvironmentAssessment
 from .boundary import BoundaryAssessment
 from .core_risk import assess_five_factor_risk
-from .core_claims import _wire_number
-from ._exact import finite_decimal
+from .wire_precision import finite_or_floor,project_wire_trust,wire_bound,wire_ceiling,wire_floor,wire_number
 from .native_proof_profile import RootProofBinding,native_schema_bundle
 from .trust_proof_json import _parse_jcs_object
 from .demand_supplier import _digest
@@ -69,7 +68,7 @@ class NativePersonClaimsSource:
             raise ValidationError("person claim snapshot belongs to another evaluation time")
         dp=_parse_jcs_object(self.deployment_profile_bytes);m=_parse_jcs_object(self.assertion_metadata_bytes)
         s=_parse_jcs_object(self.standing.authenticated_state_bytes);standing=self.standing.standing
-        state=self.soul.gate.state.value;risk=None;base=trust=None;context=None
+        state=self.soul.gate.state.value;risk=wire=None;base=context=None
         soul_claim=None
         if state=="veto":
             responses={r.framework:r for r in self.soul.responses}
@@ -79,21 +78,27 @@ class NativePersonClaimsSource:
         elif state=="clear":
             soul_claim={"soul":0}
             if self.environment is None:raise ValidationError("clear person assertion requires installed environment evidence")
-            risk=assess_five_factor_risk(self.environment.factors,weights={n:c["weight"] for n,c in dp["risk_factors"].items()})
+            weights={n:c["weight"] for n,c in dp["risk_factors"].items()}
+            risk=assess_five_factor_risk(self.environment.factors,weights=weights)
             base=standing.base_trust
             if not risk.has_complete_measurement:state="undetermined"
             else:
-                if Fraction(str(s["zone_risk"]))!=Fraction(risk.measured_risk):
+                zone_risk=Fraction(str(s["zone_risk"]))
+                # The ledger writes risk as a JSON number, so it may carry the
+                # rounded-up value when the exact one has no such spelling.
+                if zone_risk not in (Fraction(risk.measured_risk),Fraction(wire_ceiling(risk.measured_risk))):
                     raise ValidationError("person standing risk differs from the actual installed five-factor assessment")
-                trust=finite_decimal(Fraction(base)*(1-Fraction(risk.measured_risk)))
-                if Fraction(trust)!=Fraction(standing.effective_trust):raise ValidationError("person standing effective trust contradicts exact current risk")
-                context={f.factor:_wire_number(f.value) for f in risk.factors}
+                if finite_or_floor(Fraction(base)*(1-zone_risk))!=standing.effective_trust:
+                    raise ValidationError("person standing effective trust contradicts exact current risk")
+                wire=project_wire_trust(base,risk,weights=weights)
+                context={name:wire_number(value) for name,value in wire.stress.items()}
         roots=self.standing.roots
         root=_parse_jcs_object(roots.selected.projection_bytes) if roots.selected is not None else dict(kind="none",status="none",reason=self.no_credit_reason)
         ktp=dict(version="ktp-trust-proof-v3",subject_kind="person",gate_state=state,zone=m["zone"],
-            e_base=_wire_number(base),e_trust=_wire_number(trust),r=_wire_number(None if risk is None else risk.measured_risk),
+            e_base=None if base is None else wire_number(wire_floor(base)),
+            e_trust=None if wire is None else wire_number(wire.effective_trust),r=None if wire is None else wire_number(wire.risk),
             context=context,soul=soul_claim,peer_share=0,root_instrument=root,
-            applicable_ceilings=[dict(ceiling=name,value=_wire_number(finite_decimal(value))) for name,value in standing.ceilings])
+            applicable_ceilings=[dict(ceiling=name,value=wire_number(wire_bound(value,up=False))) for name,value in standing.ceilings])
         payload=rfc8785.dumps(dict(iss=m["iss"],sub=standing.subject,aud=m["aud"],iat=evaluated_at,exp=m["exp"],jti=m["jti"],ktp=ktp))
         if not native_schema_bundle().valid(payload) or not RootProofBinding(roots,m["zone"],self.no_credit_reason)(payload,evaluated_at):
             raise ValidationError("derived person claims violate the pinned native person proof contract")

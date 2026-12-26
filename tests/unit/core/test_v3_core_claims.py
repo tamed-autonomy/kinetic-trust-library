@@ -5,7 +5,8 @@ from decimal import Decimal
 from importlib.util import find_spec
 from pathlib import Path
 from kinetic_trust_library.errors import ValidationError
-from kinetic_trust_library.v3.core_claims import NativeCoreClaimsSource, _wire_number
+from kinetic_trust_library.v3.core_claims import NativeCoreClaimsSource
+from kinetic_trust_library.v3.wire_precision import wire_number
 
 
 @unittest.skipUnless(all(find_spec(n) for n in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs")
@@ -22,11 +23,11 @@ class CoreClaimsTests(unittest.TestCase):
         self.assertEqual(schemas[0],original)
 
     def test_wire_conversion_preserves_value_or_requires_precision_profile(self):
-        self.assertEqual(_wire_number(Decimal("0.1")),.1)
-        self.assertEqual(_wire_number(Decimal("52.5")),52.5)
+        self.assertEqual(wire_number(Decimal("0.1")),.1)
+        self.assertEqual(wire_number(Decimal("52.5")),52.5)
         for value in ("0.1234567890123456789012345678901234", "1e-6143", "9007199254740992"):
             with self.subTest(value=value), self.assertRaises(ValidationError):
-                _wire_number(Decimal(value))
+                wire_number(Decimal(value))
 
     def test_classified_core_to_signed_proof_and_unknown_measurements(self):
         import base64

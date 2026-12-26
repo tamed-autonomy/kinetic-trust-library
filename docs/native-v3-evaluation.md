@@ -338,14 +338,35 @@ The source adapters in the integration tests are explicitly fixtures. Real
 instrument/event source adapters and fencing, production source profiles,
 reviewed direct-human execution/capacity, privacy storage/disposition, nested ingress and consuming-service
 authorization still require their documented contracts and evidence.
-Repeating root-score arithmetic and exact Decimal values that cannot survive
-the JCS number wire remain precision dependencies. The final RFC tag, public
-API cutover, migration and release verification remain outstanding. See the
+The number rule below is a library choice that a future Core release may
+replace. The final RFC tag, public API cutover, migration and release
+verification remain outstanding. See the
 [release-readiness audit](plans/2026-10-28-v3-release-readiness.md).
 
 ## Exact standing arithmetic
 
-Installed standing passes the selected root's exact ratio into native base composition. `NativeBaseTrust.raw_base` is a `Fraction`; weighting and ceilings precede conversion of `base_trust` to a finite Decimal. The root's display score is diagnostic. A nonterminating effective standing is rejected until a wire precision profile is declared; a repeating raw value that becomes finite after a ceiling is supported.
+Installed standing passes the selected root's exact ratio into native base composition. `NativeBaseTrust.raw_base` is a `Fraction`; weighting and ceilings precede conversion of `base_trust` to a finite Decimal. The root's display score is diagnostic. A repeating raw value that becomes finite after a ceiling stays exact; a nonterminating effective standing is rounded down at twelve decimal places, and `raw_base` keeps the exact ratio.
+
+## Numbers carried by a proof
+
+Core v3.0.0 limitation L23 states that a digested or compared number has no
+single written form yet. `wire_precision` fills that gap with a **library rule,
+not an RFC requirement**:
+
+- Core keeps exact arithmetic. Rounding happens when a proof, request demand or
+  Decision Geometry record is written.
+- Derived numbers carry twelve decimal places, rounded toward restriction:
+  `e_base` and `e_trust` down, factor stress, `r` and demand up.
+- `r` covers the exact risk and the weighted written stress. `e_trust` is
+  derived from the written `e_base` and `r`, so recomputing from the proof never
+  yields less trust than the proof claims.
+- A declared ceiling or demand keeps its authenticated value whenever that value
+  has an exact JSON spelling.
+- Decision Geometry compares the written demand and trust. An action within
+  about 1e-12 of its boundary is therefore refused.
+
+An implementation that rounds differently can produce different proof bytes for
+the same evidence. That is the interoperability question L23 leaves to Core.
 
 ## Erasure receipt accounting
 

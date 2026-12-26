@@ -12,7 +12,7 @@ from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
 from .ambient_repair import ratio
 from .base_trust import NativeBaseTrust,_REQUIRED_CEILINGS,_BUILT_IN_VALUES
-from ._exact import finite_decimal
+from .wire_precision import finite_or_floor
 
 
 @dataclass(frozen=True,slots=True,init=False)
@@ -85,8 +85,7 @@ def calculate_imported_standing(*,exportable_base,factor,source_zone,receiving_z
         raise ValidationError("receiver built-in ceiling is not an RFC value")
     if not root_available:bounded["external_root_missing"]=min(bounded.get("external_root_missing",Decimal(70)),Decimal(70))
     raw=base*factor.applied_factor
-    try:effective=finite_decimal(min(raw,*(Fraction(value) for value in bounded.values())))
-    except ValueError as exc:raise ValidationError("nonterminating imported standing requires a declared wire precision profile") from exc
+    effective=finite_or_floor(min(raw,*(Fraction(value) for value in bounded.values())))
     result=object.__new__(NativeImportedStanding)
     for name,value in dict(source_zone=source_zone,receiving_zone=receiving_zone,exportable_base=base,factor=factor,
             raw_base=raw,base_trust=effective,ceilings=tuple(sorted(bounded.items())),

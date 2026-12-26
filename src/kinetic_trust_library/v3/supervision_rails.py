@@ -177,7 +177,8 @@ class InstalledSupervisionRailVerifier:
 
     def evaluate(self, claim_source, evaluation_profile_bytes, increment_tokens, release_tokens, *, evaluated_at, clock_healthy):
         from .core_claims import NativeCoreClaimsSource
-        from .native_envelope import project_native_envelope,NativeEnvelopeThresholds
+        from .native_envelope import project_comparable_envelope,NativeEnvelopeThresholds
+        from .wire_precision import wire_bound
         from .demand_supplier import _digest
         from .demand_operation import digest_demand_operation
         from . import _readiness_crypto as c
@@ -190,7 +191,10 @@ class InstalledSupervisionRailVerifier:
         context=claim_source.context;profile=_parse_jcs_object(self.profile_bytes)
         geometry=_parse_jcs_object(evaluation_profile_bytes)
         bands=geometry["thresholds"]
-        baseline=project_native_envelope(claim_source.core.capacity,thresholds=None if bands is None else NativeEnvelopeThresholds(**bands)).supervision
+        wire=claim_source.wire_trust()
+        baseline=project_comparable_envelope(demand=wire_bound(claim_source.core.capacity.demand,up=True),
+            decision_capacity=wire.effective_trust,capacity_known=wire.measured,
+            thresholds=None if bands is None else NativeEnvelopeThresholds(**bands)).supervision
         level=3 if profile["digest_algorithm"]=="sha384" else 2
         source=self.context_source.resolve(profile_bytes=self.profile_bytes,external_schema_bytes=self.external_schema_bytes,
             deployment_profile_bytes=context.deployment_profile_bytes,operation_bytes=context.operation_bytes,
