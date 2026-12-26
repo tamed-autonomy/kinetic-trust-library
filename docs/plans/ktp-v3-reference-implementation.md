@@ -220,6 +220,48 @@ python -E -m unittest tests.unit.core.test_v3_tagged_adjudication
 ```
 
 
+### Installed person-standing replay
+
+The `3.0.0.dev0` wheel built with the person-standing changes on top of
+`1348fbe` passed the 16 Library cases in the tagged
+[`person-standing-v1.json`](https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/conformance/person-standing-v1.json).
+PS01–03, PS05–10 and PS12–18 exercise signed-act composition, rejected inputs,
+root selection and lapse, transfer, tier and operational capacity, sponsorship,
+bond closure and the 999/1,000 signed-act boundary. PS03's Analyst result
+uses the 70-point upper bound at zero risk. The actual generation-three
+agent also has a tighter ceiling of 55.
+
+The replay models the ledger, stress contribution, institutions, agreements,
+and adapter facts. PS15 models IAL2 for a 16.5-point stake. PS16 supplies
+IAL3 for a 40-point stake and uses expiry for closure. Separate tests verify
+the tagged signed person bond, witness and Trust Proofs. Under KTP-IDENTITY
+§§6–7, a person issuer's adapter must now supply authenticated `sponsor_ial`
+for that bond at posting. This fact stays outside the proof schema.
+[External Root §§1–2](https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/external-root.md)
+requires an undeclared chain to project as `none` with reason `missing`.
+Person proofs with no root carry and enforce the 70-point ceiling alongside
+all tighter limits.
+
+Two outcomes in [KTP-CORE §5.1.1](https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/rfc-src/ktp-core.md)
+need product evidence. PS04 requires preventing use of standing for external
+ranking. PS11 requires providing explanation and contest access regardless
+of standing. Neither counts as a Library pass.
+
+Fixture SHA-256
+`46cbcb51ef38a03b8cf0ef72690cb133ca9a2705955064560577f7ce46a1831d`.
+Wheel SHA-256
+`1a1a7748bc9a8e29877597b17ca933c781b3d7c22ae3c61953544395dc964f31`.
+
+Run from the checkout with the wheel and its `v3-proofs` extra installed.
+
+```sh
+python -E -m unittest tests.unit.core.test_v3_tagged_person_standing \
+  tests.unit.core.test_v3_installed_person_standing tests.unit.core.test_v3_root_fixture_signatures \
+  tests.unit.core.test_v3_person_claims tests.unit.core.test_v3_native_proof_profile \
+  tests.unit.core.test_v3_tagged_installed_proof
+```
+
+
 ## Reference deployment progress
 
 **Flight Recorder recovery is complete for the reference example.** [Service PR

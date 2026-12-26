@@ -62,7 +62,7 @@ class InstalledPersonStandingTests(unittest.TestCase):
         context=rfc8785.dumps(dict(subject=subject,subject_profile="person",hop_bound=4,
             receiving_zone="zone:blue",deployment_digest=_digest(f["dp"],"sha256")))
         raw=base64.urlsafe_b64decode(instrument["complete_bytes_base64url"]+"==")
-        assessed=InstalledRootVerifier(LocalPersonBondAdapter(vectors),"sha256").evaluate(raw,
+        assessed=InstalledRootVerifier(LocalPersonBondAdapter(vectors, sponsor_ial=3),"sha256").evaluate(raw,
             context_bytes=context,evaluated_at=f["now"])
         roots=select_assessed_roots((assessed,),context_bytes=context,evaluated_at=f["now"],algorithm="sha256")
         f["state"].update(subject=subject,operation_digest=digest_demand_operation(f["op"],algorithm="sha256"),

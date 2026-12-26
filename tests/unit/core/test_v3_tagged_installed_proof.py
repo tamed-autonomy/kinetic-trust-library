@@ -23,7 +23,8 @@ class TaggedInstrumentAdapter(RootFixtureAdapter):
     """Verify tagged instrument signatures and model the institutional standing feed."""
 
     def __init__(self, vectors, proof_context):
-        super().__init__(vectors)
+        # Model the PS16 sponsor's proofing independently of the signed wire claims.
+        super().__init__(vectors, sponsor_ial=3 if proof_context.get("root_instrument_fixture") == "person-bond" else None)
         self.context = proof_context
         self.event_jws = tuple(vectors["events"][name]["jws"] for name in proof_context.get("root_events", ()))
 

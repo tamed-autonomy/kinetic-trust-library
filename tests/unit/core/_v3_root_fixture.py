@@ -13,7 +13,8 @@ from kinetic_trust_library.v3.root_lifecycle import RootLifecycleEvent
 
 
 class RootFixtureAdapter:
-    def __init__(self,vectors):
+    def __init__(self,vectors, *, sponsor_ial=None):
+        self.sponsor_ial = sponsor_ial
         self.keys=vectors["keys"]
         self.event_jws=()
 
@@ -54,4 +55,5 @@ class RootFixtureAdapter:
                 raise RootVerificationFailure("unverifiable")
             events.append(RootLifecycleEvent("sha256:"+hashlib.sha256(compact.encode("ascii")).hexdigest(),
                 complete_digest,event["subject"],event["event_time"],event["action"],event.get("claim_digest"),event.get("finding")))
-        return AuthenticatedRootInstrument(rfc8785.dumps(body),tuple(events),issuer_zone="zone:fixture" if role=="sponsor" else None)
+        return AuthenticatedRootInstrument(rfc8785.dumps(body),tuple(events),issuer_zone="zone:fixture" if role=="sponsor" else None,
+                                           sponsor_ial=self.sponsor_ial if role=="sponsor" else None)

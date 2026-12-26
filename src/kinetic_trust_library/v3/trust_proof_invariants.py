@@ -25,6 +25,18 @@ def _number(value: object) -> Decimal | None:
         return None
 
 
+def _no_credit_ceiling_valid(ktp: Mapping[str, object]) -> bool:
+    """Enforce the no-credit bound even with a separately installed root verifier."""
+    caps = [_number(item["value"]) for item in ktp.get("applicable_ceilings", [])
+            if item["ceiling"] == "external_root_missing"]
+    if len(caps) != 1 or caps[0] is None or not 0 <= caps[0] <= 70:
+        return False
+    if ktp.get("e_base") is None:
+        return True
+    base = _number(ktp["e_base"])
+    return base is not None and 0 <= base <= caps[0]
+
+
 def _invariants_hold(
     claims: Mapping[str, object], *, expected_subject: str,
     expected_zone: str, required_ceilings: Mapping[str, object],
@@ -79,7 +91,7 @@ def _invariants_hold(
             return False
         declared[name] = value
     if person:
-        if set(declared) & {"generation", "mass", "lineage"}:
+        if set(declared) & {"generation", "mass", "mass_ceiling", "lineage", "mitosis"}:
             return False
     else:
         generation_limit = Decimal(25 + 10 * generation) if generation <= 6 else Decimal(100)
@@ -100,6 +112,8 @@ def _invariants_hold(
                 return False
     root = ktp["root_instrument"]
     if not isinstance(root, Mapping):
+        return False
+    if root.get("kind") == "none" and not _no_credit_ceiling_valid(ktp):
         return False
     if person:
         if root.get("kind") == "external_attestation" and root.get("root_person") != subject:

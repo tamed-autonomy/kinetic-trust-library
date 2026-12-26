@@ -126,6 +126,10 @@ class NativeProofProfileTests(unittest.TestCase):
         payload["ktp"].update(subject_kind="person", root_instrument=json.loads(assessed.projection_bytes),
             applicable_ceilings=[{"ceiling":"receiving_zone","value":85}])
         self.assertEqual(person_verifier.verify(signed(), now=context["now"], clock_healthy=True).reason, "TP_CLEAR")
+        for field in ("mass_ceiling", "mitosis"):
+            payload["ktp"]["applicable_ceilings"].append({"ceiling":field,"value":90})
+            self.assertEqual(person_verifier.verify(signed(), now=context["now"], clock_healthy=True).reason, "TP_INVARIANT")
+            payload["ktp"]["applicable_ceilings"].pop()
         payload["ktp"]["generation"] = 7
         self.assertEqual(person_verifier.verify(signed(), now=context["now"], clock_healthy=True).reason, "TP_SCHEMA")
         payload["ktp"].pop("generation")
@@ -136,7 +140,17 @@ class NativeProofProfileTests(unittest.TestCase):
         empty = select_assessed_roots((), context_bytes=root_context, evaluated_at=context["now"], algorithm="sha256")
         no_credit_person = replace(person_verifier, root_verifier=RootProofBinding(empty, context["zone"]))
         payload["ktp"]["root_instrument"] = {"kind":"none","status":"none","reason":"missing"}
-        self.assertEqual(no_credit_person.verify(signed(), now=context["now"], clock_healthy=True).reason, "TP_CLEAR")
+        def verify_person():
+            return no_credit_person.verify(signed(), now=context["now"], clock_healthy=True).reason
+        self.assertEqual(verify_person(), "TP_INVARIANT")
+        cap = {"ceiling": "external_root_missing", "value": 70}
+        payload["ktp"]["applicable_ceilings"].append(cap)
+        self.assertEqual(verify_person(), "TP_CLEAR")
+        cap["value"] = 80
+        self.assertEqual(verify_person(), "TP_INVARIANT")
+        cap["value"] = 70
+        payload["ktp"].update(e_base=71, e_trust=71)
+        self.assertEqual(verify_person(), "TP_INVARIANT")
 
 
 if __name__ == "__main__": unittest.main()
