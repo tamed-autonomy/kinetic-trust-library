@@ -164,7 +164,7 @@ class FederatedSponsorshipTests(unittest.TestCase):
         from kinetic_trust_library.v3.native_proof_profile import RootProofBinding
         v,state,body,instrument,context=fixture()
         class Adapter:
-            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone="zone-a",sponsor_ial=3)
+            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone="zone-a",sponsor_ial=3,sponsor_commitments=())
         policy=InstalledRootVerifier(Adapter(),"sha256",federated_sponsorship_verifier=v)
         result=policy.evaluate(instrument,context_bytes=context,evaluated_at=1000)
         self.assertEqual(result.score,Fraction(144,5))
@@ -209,7 +209,7 @@ class FederatedSponsorshipTests(unittest.TestCase):
             state[part]["sponsor_admission"]["agreement"]["directions"][0]["factor"]="0.2"
         v=replace(v,deployment_profile_bytes=rfc8785.dumps(deployment),profile_bytes=rfc8785.dumps(profile))
         class Root:
-            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone="zone-a",sponsor_ial=3)
+            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone="zone-a",sponsor_ial=3,sponsor_commitments=())
         assessed=InstalledRootVerifier(Root(),"sha256",federated_sponsorship_verifier=v).evaluate(instrument,context_bytes=context_bytes,evaluated_at=1000)
         roots=select_assessed_roots((assessed,),context_bytes=context_bytes,evaluated_at=1000,algorithm="sha256")
         _,_,operation,_,_=federation_fixture();operation["actor"]=body["subject"]

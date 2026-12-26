@@ -17,7 +17,7 @@ class AssessedRootSelectionTests(unittest.TestCase):
         context = rfc8785.dumps(dict(hop_bound=4, subject_profile="software", lineage="sponsored", generation=2, subject=body["subject"]))
         class Adapter:
             def verify(self, *args, **kwargs):
-                return AuthenticatedRootInstrument(rfc8785.dumps(body), (), issuer_zone="zone:fixture", sponsor_ial=3)
+                return AuthenticatedRootInstrument(rfc8785.dumps(body), (), issuer_zone="zone:fixture", sponsor_ial=3,sponsor_commitments=())
         root = InstalledRootVerifier(Adapter(), "sha256").evaluate(b"zero bond", context_bytes=context, evaluated_at=1800000004)
         self.assertEqual(json.loads(root.projection_bytes)["kind"], "sponsorship_bond")
         result = select_assessed_roots((root,), context_bytes=context, evaluated_at=1800000004, algorithm="sha256")

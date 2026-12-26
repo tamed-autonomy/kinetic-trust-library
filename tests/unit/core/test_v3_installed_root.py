@@ -57,7 +57,7 @@ class InstalledRootTests(unittest.TestCase):
             class Adapter:
                 def verify(self, *args, **kwargs):
                     return AuthenticatedRootInstrument(rfc8785.dumps(body), (), issuer_zone="zone:fixture",
-                                                       sponsor_ial=ial)
+                                                       sponsor_ial=ial, sponsor_commitments=())
             return InstalledRootVerifier(Adapter(), "sha256").evaluate(
                 b"bond", context_bytes=context, evaluated_at=1800000004)
 
@@ -68,6 +68,36 @@ class InstalledRootTests(unittest.TestCase):
             self.assertEqual(refused.score, 0)
             self.assertEqual(json.loads(refused.projection_bytes),
                              dict(kind="none", status="none", reason="invalid_instrument"))
+
+    def test_sponsor_cannot_stake_standing_it_already_committed(self):
+        import rfc8785
+        from kinetic_trust_library.v3.sponsorship_capital import BondCapital
+        vectors = json.loads((Path(__file__).parents[3] / "spec/proposals/external-root-v1.json").read_text())
+        body = vectors["instruments"]["bond"]["body"]
+        body["inputs"].update(sponsor_e_base=80, stake_percentage=25)  # Stakes 20.
+        context = rfc8785.dumps(dict(hop_bound=4, subject_profile="software", lineage="sponsored", generation=2,
+                                     subject=body["subject"]))
+        opened = body["start_time"]
+
+        def held(name, amount, **changes):
+            return BondCapital(name, amount, 0, 1, opened - 100, opened + 100, **changes)
+
+        def assess(commitments):
+            class Adapter:
+                def verify(self, *args, **kwargs):
+                    return AuthenticatedRootInstrument(rfc8785.dumps(body), (), issuer_zone="zone:fixture",
+                                                       sponsor_ial=3, sponsor_commitments=commitments)
+            return InstalledRootVerifier(Adapter(), "sha256").evaluate(
+                b"bond", context_bytes=context, evaluated_at=1800000004)
+
+        for commitments in ((), (held("a", 40), held("b", 20)), (held("closed", 50, previously_closed=True),)):
+            self.assertEqual(assess(commitments).score, 40)
+        # KTP-IDENTITY 6.3: available = E_base - sum of every bond and residual.
+        for refused, reason in (((held("a", 40), held("b", "20.1")), "invalid_instrument"),
+                                ((held("a", 40), held("a", 1)), "invalid_instrument"),
+                                (None, "unverifiable"), ([], "unverifiable")):
+            result = assess(refused)
+            self.assertEqual((result.score, json.loads(result.projection_bytes)["reason"]), (0, reason))
 
     @unittest.skipUnless(find_spec("cryptography"), "install v3-proofs")
     def test_published_deterministic_projection_cases(self):

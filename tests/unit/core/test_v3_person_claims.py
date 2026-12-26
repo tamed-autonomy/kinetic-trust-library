@@ -138,7 +138,7 @@ class PersonClaimsTests(unittest.TestCase):
         facts=dict(instrument_digest='sha256:'+hashlib.sha256(raw).hexdigest(),context_digest=_digest(json.loads(f['roots'].context_bytes),'sha256'),subject=f['op']['actor'],terminator=body['terminator'],
             standing=90,as_of=now,expires_at=now+2,anchor='audit:stronger-institution')
         class RootSource:
-            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone='zone:blue',person_standing_bytes=rfc8785.dumps(facts))
+            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone='zone:blue',person_standing_bytes=rfc8785.dumps(facts),sponsor_commitments=())
         stronger=InstalledRootVerifier(RootSource(),'sha256').evaluate(raw,context_bytes=f['roots'].context_bytes,evaluated_at=now)
         roots=select_assessed_roots((old,stronger),context_bytes=f['roots'].context_bytes,evaluated_at=now,algorithm='sha256')
         f['state'].update(root_digest=facts['instrument_digest'],terminator=dict(identity=facts['terminator'],standing=90,

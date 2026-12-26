@@ -333,6 +333,15 @@ and deployment. The Source must authenticate the actual institution standing
 under that scope at the evaluation time, with its original evidence and anchor.
 These fields are not additions to the signed Root/Trust Proof wire schemas.
 
+For a sponsorship bond the authenticator also returns `sponsor_ial` and
+`sponsor_commitments`, both as they stood when the bond was posted. KTP-IDENTITY
+applies the stake limits and the available-standing rule to every sponsor, agent
+or person. `sponsor_commitments` is the complete tuple of `BondCapital` values
+for the sponsor's other bonds and residuals in every zone. An empty tuple
+asserts that there were none. Without a tuple the bond is `unverifiable` and
+gives no credit; if the stake exceeds what remains it is `invalid_instrument`.
+A cross-zone bond uses the inventory of its selected sponsorship policy instead.
+
 Person scores use that standing directly; exposure and capacity still establish
 applicable instrument validity but do not rank person instruments. Invalid,
 expired, unavailable and zero-exposure instruments give no credit. A valid
