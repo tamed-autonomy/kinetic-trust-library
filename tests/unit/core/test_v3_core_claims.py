@@ -63,18 +63,26 @@ class CoreClaimsTests(unittest.TestCase):
             absent=False
             def verify(self,*args,**kwargs):
                 return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":{
-                    name:{"signals":{} if self.absent else dict.fromkeys(config["signals"],0),"measured_stress":.25}
+                    name:{"signals":{} if self.absent else dict.fromkeys(config["signals"],0),"measured_stress":0}
                     for name,config in profile["risk_factors"].items()}}),("body.hardware.bmc_reachable",))
         environment_adapter=Environment()
         roots=select_assessed_roots((),context_bytes=rfc8785.dumps(dict(subject=operation["actor"],subject_profile="software",
             generation=7,lineage="guarantor",hop_bound=profile["external_root"]["hop_bound"],deployment_digest=_digest(profile,"sha256"))),
             evaluated_at=1030,algorithm="sha256")
         class Standing:
-            def verify(self,*args,**kwargs):
-                return AuthenticatedStandingEvidence(rfc8785.dumps(dict(subject=operation["actor"],generation=7,
-                    identity_assurance_level=3,trajectory_length=20000,por_contribution=70,peer_score=0,
-                    maximum_adversity_friction=.9,crisis_exposure=True,additional_ceilings={})))
-        standing=InstalledStandingVerifier(raw,Standing(),"sha256").evaluate(b"standing",roots=roots,actual_operation=operation,evaluated_at=1030)
+            def verify(self, *args, **kwargs):
+                history = [
+                    dict(attestation_id=f"act-{index}", friction=0.9, friction_category="CRISIS",
+                         action_risk=0.999, outcome="success")
+                    for index in range(100)
+                ]
+                return AuthenticatedStandingEvidence(rfc8785.dumps(dict(
+                    subject=operation["actor"], generation=7, identity_assurance_level=3,
+                    trajectory_length=20000, resilience_history=history, peer_score=0,
+                    additional_ceilings={})))
+        standing = InstalledStandingVerifier(raw, Standing(), "sha256", require_resilience_history=True).evaluate(
+            b"standing", roots=roots, actual_operation=operation, evaluated_at=1030)
+        self.assertTrue(standing.resilience_history_verified)
         demand_verifier=InstalledDemandVerifier(raw,rfc8785.dumps(vectors["supplier_profile_payload"]),
             rfc8785.dumps(vectors["verification_profile_payload"]),FixtureAdapter(vectors,vectors["context"]),"sha256")
         case=next(c for c in vectors["cases"] if c["id"]=="valid-value")
@@ -106,7 +114,7 @@ class CoreClaimsTests(unittest.TestCase):
                 self.assertEqual(issued.verification.reason,expected)
                 claims=json.loads(issued.payload_bytes)["ktp"]
                 self.assertEqual(claims["root_instrument"],dict(kind="none",status="none",reason="missing"))
-                self.assertEqual(claims["e_trust"],52.5 if expected=="TP_CLEAR" else None)
+                self.assertEqual(claims["e_trust"],30 if expected=="TP_CLEAR" else None)
                 if absent: self.assertIsNone(claims["r"])
                 from kinetic_trust_library.v3.native_geometry import NativeGeometrySource, AuthenticatedGeometryAuthority
                 from kinetic_trust_library.v3.geometry_verifier import InstalledGeometryVerifier
@@ -134,7 +142,10 @@ class CoreClaimsTests(unittest.TestCase):
                 self.assertEqual(body["result"]["supervision"],"stable" if expected=="TP_CLEAR" else "silent_veto")
                 self.assertEqual(body["gates"]["binding"],"passed")
                 if expected=="TP_CLEAR":
-                    self.assertEqual(body["capacity"]["E"],52.5)
+                    # Raw action history through signed issuance and the actual operation.
+                    self.assertEqual(body["capacity"]["E"], claims["e_trust"])
+                    self.assertTrue(core.capacity.passes_tier_check("Write (logs)"))
+                    self.assertFalse(core.capacity.passes_tier_check("Admin (security)"))
                     self.assertEqual(body["result"]["tightenedConstraints"]["ceilings"],[{"magnitude":"max_calls","max":8}])
                     authority.prior="regulated"
                     regulated=json.loads(geometry.produce(evaluated_at=1030))
@@ -152,7 +163,7 @@ class CoreClaimsTests(unittest.TestCase):
                         self.assertNotIn("capacity",unavailable)
                         self.assertIn(dict(input="prior_supervision" if missing=="prior" else "grant",layer="term",state="absent"),unavailable["undefined_inputs"])
                         setattr(authority,missing+"_state","observed")
-                    for value,capacity_gate,has_margin in ((52.5,"passed",True),(60,"failed",False)):
+                    for value,capacity_gate,has_margin in ((30,"passed",True),(60,"failed",False)):
                         class FixedClassifier:
                             def classify(self,*args,**kwargs): return value
                         fixed_profile=rfc8785.dumps(dict(id="urn:ktp:classifier:fixed-test",version="test-v1",unit="urn:ktp:unit:action-risk-points",formula=str(value)))
