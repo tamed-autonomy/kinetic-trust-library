@@ -171,6 +171,29 @@ python -E -m unittest tests.unit.core.test_v3_readiness
 ```
 
 
+### Installed trajectory signature replay
+
+The `3.0.0.dev0` wheel built from Library commit `28160fb` verified both
+tagged Ed25519 Level 2 records: genesis and successor. The test preserves
+the published agent and Oracle signatures, loads the published public keys,
+and supplies the published head anchors through a modeled authenticated
+source. The installed verifier validates the successor against the
+accepted genesis. Both known-answer payloads, record hashes and commit
+intents match. Separate fixtures cover negative and stronger-policy cases.
+The replay models the durable head and predecessor evidence.
+
+Fixture SHA-256
+`c2ab0193b941b398aa6bc58337aaa13b0c8820f113522693427bdc1582db3495`.
+Wheel SHA-256
+`0eb465e820cf29b758c8387b124d02e1736be36e0752b6eedc9b7d1a1ea97ae1`.
+
+Run from the checkout with the wheel and its `v3-proofs` extra installed:
+
+```sh
+python -E -m unittest tests.unit.core.test_v3_trajectory
+```
+
+
 ## Reference deployment progress
 
 **Flight Recorder recovery is complete for the reference example.** [Service PR

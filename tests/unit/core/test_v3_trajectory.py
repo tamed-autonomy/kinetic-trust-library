@@ -51,27 +51,58 @@ class TrajectoryTests(unittest.TestCase):
                 result=InstalledTrajectoryVerifier(rfc8785.dumps(expected),Adapter()).verify(rfc8785.dumps(record),now=1800000000,clock_healthy=True)
                 self.assertEqual(result.reason,"TRAJECTORY_INVALID" if kind=="Ed25519" else "TRAJECTORY_VERIFIED")
 
+    def test_tagged_genesis_and_successor_with_published_signatures(self):
+        import rfc8785
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_der_public_key
+        from kinetic_trust_library.v3 import _trajectory_reference as t
+
+        path = Path(__file__).parents[3] / "spec/proposals/trajectory-signatures-v3.json"
+        cases = json.loads(path.read_bytes())["cases"]
+        now = 1800000000
+        previous = previous_context = None
+        for case in cases:
+            with self.subTest(case=case["id"]):
+                record, expected = case["record"], case["expected"]
+                context = dict(case["trusted_context"], minimum_record_format=t.VERSION)
+                keys = {}
+                for role in ("agent", "oracle"):
+                    binding = case[f"{role}_binding"]
+                    public = load_der_public_key(t.unb64(binding["public_key_spki_der_base64url"]))
+                    kid = binding["key_id"]
+                    keys[kid] = dict(
+                        kid=kid, subject=binding["subject"], zone_id=binding["zone_id"],
+                        purpose=binding["purpose"], alg=binding["algorithm"],
+                        kty="OKP", crv="Ed25519",
+                        x=t.b64(public.public_bytes(Encoding.Raw, PublicFormat.Raw)),
+                        revoked=False, not_before=0, not_after=2000000000,
+                    )
+                state = dict(checked_at=now, context=context, head=expected["final_head_binding"],
+                             predecessor=previous, predecessor_context=previous_context, migration=None)
+
+                class Adapter:
+                    def resolve(self, **kwargs):
+                        return AuthenticatedTrajectoryContext(
+                            rfc8785.dumps(state), rfc8785.dumps(keys), b"modeled authenticated fixture head",
+                        )
+
+                verifier = InstalledTrajectoryVerifier(rfc8785.dumps(context), Adapter())
+                raw = rfc8785.dumps(record)
+                result = verifier.verify(raw, now=now, clock_healthy=True)
+                self.assertEqual(result.reason, "TRAJECTORY_VERIFIED")
+                self.assertEqual(result.canonical_record_bytes, raw)
+                self.assertEqual(result.record_hash, expected["record_hash"])
+                self.assertEqual(result.commit_intent, expected["commit_intent"])
+                self.assertEqual(t.canonical(t.body(record)).decode(), expected["agent_payload_utf8"])
+                self.assertEqual(t.canonical(t.oracle_payload(record)).decode(), expected["oracle_payload_utf8"])
+                previous, previous_context = record, context
+
     def test_signed_native_records_head_continuity_and_no_legacy_fallback(self):
         import rfc8785
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
         from kinetic_trust_library.v3 import _trajectory_reference as t
-        from cryptography.hazmat.primitives.serialization import load_der_public_key
         vectors=json.loads((Path(__file__).parents[3]/"spec/proposals/trajectory-signatures-v3.json").read_text())
         cases=vectors["cases"]
-        # Original six-factor draft bytes remain independently checked crypto
-        # diagnostics, never an alternate accepted native record profile.
-        for case in cases:
-            for role,payload in (("agent",t.body(case["record"])),("oracle",t.oracle_payload(case["record"]))):
-                binding=case[role+"_binding"]
-                trusted=t.KeyBinding(binding["key_id"],binding["subject"],binding["algorithm"],binding["purpose"],
-                    load_der_public_key(t.unb64(binding["public_key_spki_der_base64url"])),binding["zone_id"])
-                compact=case["record"]["agent_signature"] if role=="agent" else case["record"]["oracle_attestation"]["oracle_signature"]
-                t.verify_jws(compact,payload,trusted,level=case["trusted_context"]["trusted_level"])
-                self.assertEqual(t.canonical(payload).decode(),case["expected"][role+"_payload_utf8"])
-            self.assertEqual(t.record_digest(case["record"]),case["expected"]["record_hash"])
-            self.assertEqual(t.commit_intent(case["record"]),case["expected"]["commit_intent"])
-            self.assertEqual(t.head_binding(case["record"]),case["expected"]["final_head_binding"])
         records=[json.loads(json.dumps(c["record"])) for c in cases]
         private={role:Ed25519PrivateKey.from_private_bytes(bytes([byte])*32) for role,byte in (("agent",17),("oracle",34))}
         keys={}
