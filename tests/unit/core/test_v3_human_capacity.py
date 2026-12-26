@@ -4,20 +4,20 @@ import unittest
 from kinetic_trust_library.errors import ValidationError
 
 
-def fixture(soul_state="clear",deployment=None):
+def fixture(soul_state="clear",deployment=None, *, operation=None, zone="zone:clinical", algorithm="sha256"):
     import rfc8785
     from kinetic_trust_library.v3.human_capacity import InstalledHumanCapacityVerifier,AuthenticatedHumanCapacityContext
     from kinetic_trust_library.v3.installed_soul import InstalledSoulVerifier,AuthenticatedSoulResponse
     from kinetic_trust_library.v3.demand_supplier import _digest
     from kinetic_trust_library.v3.demand_operation import digest_demand_operation
     dp=dict(soul_veto={"frameworks":["framework:care"]}) if deployment is None else deployment
-    p=dict(id="capacity:human",version=1,zone="zone:clinical",formula="reviewed-operation-human-capacity-v1",deployment_digest=_digest(dp,"sha256"),
-        measurement_profile_digest="sha256:"+"a"*64,unit="urn:ktp:unit:action-risk-points",max_age_seconds=10,
+    p=dict(id="capacity:human",version=1,zone=zone,formula="reviewed-operation-human-capacity-v1",deployment_digest=_digest(dp,algorithm),
+        measurement_profile_digest=_digest({"fixture":"reviewed measurement"}, algorithm),unit="urn:ktp:unit:action-risk-points",max_age_seconds=10,
         review_authorities=["review:independent"],envelope_thresholds=None)
-    op=dict(subject="person:clinician",actor="person:clinician",audience="service:clinical",operation="action:care",
+    op=operation if operation is not None else dict(subject="person:clinician",actor="person:clinician",audience="service:clinical",operation="action:care",
         resource="resource:case",parameters={},request_id="request:a",replay_domain="domain:clinical")
-    invocation=digest_demand_operation(op,algorithm="sha256")
-    state=dict(deployment_digest=_digest(dp,"sha256"),profile_digest=_digest(p,"sha256"),operation_digest=invocation,
+    invocation=digest_demand_operation(op,algorithm=algorithm)
+    state=dict(deployment_digest=_digest(dp,algorithm),profile_digest=_digest(p,algorithm),operation_digest=invocation,
         subject=op["actor"],zone=p["zone"],checked_at=1000,expires_at=1007,
         approval=dict(profile_digest=p["measurement_profile_digest"],authority="review:independent",anchor="audit:approval",approved_at=900,expires_at=1100),
         measurement=dict(profile_digest=p["measurement_profile_digest"],operation_digest=invocation,actor=op["actor"],zone=p["zone"],
@@ -29,8 +29,8 @@ def fixture(soul_state="clear",deployment=None):
             return AuthenticatedHumanCapacityContext(rfc8785.dumps(state),b"modeled approved comparable current human measurements")
     class SoulSource:
         def query(self,**kwargs):return tuple(AuthenticatedSoulResponse(f,soul_state,b"actual Soul response") for f in dp["soul_veto"]["frameworks"])
-    soul=InstalledSoulVerifier(rfc8785.dumps(dp),SoulSource(),"sha256").evaluate(actual_operation=op,evaluated_at=1000)
-    v=InstalledHumanCapacityVerifier(rfc8785.dumps(dp),rfc8785.dumps(p),Source(),"sha256")
+    soul=InstalledSoulVerifier(rfc8785.dumps(dp),SoulSource(),algorithm).evaluate(actual_operation=op,evaluated_at=1000)
+    v=InstalledHumanCapacityVerifier(rfc8785.dumps(dp),rfc8785.dumps(p),Source(),algorithm)
     return v,state,op,soul,calls
 
 

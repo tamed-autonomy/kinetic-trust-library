@@ -14,10 +14,14 @@ from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .root_lifecycle import _time
 from .ambient_repair import ratio
+from .federation_records import FEDERATION_RECORD_KINDS
 from .federation_terms import name,identifiers,agreement_terms,profile_terms
 from .imported_standing import derive_federation_factor,calculate_imported_standing
 
 FEDERATION_CEILING_PREFIX="federation_ingress."
+# §6.5. A bilateral allowlist cannot turn exposure, notifications, vetoes
+# or retired propagation deltas into positive standing attestations.
+_NON_STANDING_KINDS = FEDERATION_RECORD_KINDS | {"reconciliation", "standing-delta", "propagation"}
 
 
 @dataclass(frozen=True,slots=True)
@@ -155,7 +159,7 @@ class InstalledFederationVerifier:
                 or not _time(attestation["attested_at"]) or not _time(attestation["expires_at"])
                 or not attestation["attested_at"]<=state["ingress_at"]<attestation["expires_at"] or attestation["expires_at"]<=now
                 or attestation["kind"] not in agreement["data_handling"]["attestation_types"]
-                or attestation["kind"] in ("silent-veto","soul-veto","reconciliation","standing-delta")
+                or attestation["kind"] in _NON_STANDING_KINDS
                 or attestation["current_valid"] is not True
                 or type(attestation["signed_act"]) is not bool or type(attestation["payload_digest"]) is not str
                 or re.fullmatch(algorithm+r":[0-9a-f]{"+str(64 if algorithm=="sha256" else 96)+"}",attestation["payload_digest"]) is None

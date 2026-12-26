@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 from importlib.util import find_spec
 from kinetic_trust_library.v3.installed_root import AuthenticatedRootInstrument, InstalledRootVerifier
-from kinetic_trust_library.v3.root_lifecycle import RootLifecycleEvent
+from kinetic_trust_library.v3.installed_root import RootVerificationFailure
+from tests.unit.core._v3_root_fixture import RootFixtureAdapter
 
 
 @unittest.skipUnless(find_spec("rfc8785") and find_spec("jsonschema"), "install v3-proofs")
@@ -42,30 +43,56 @@ class InstalledRootTests(unittest.TestCase):
             assessed = verifier.evaluate(b"authenticated fixture", context_bytes=rfc8785.dumps(invalid), evaluated_at=1800000004)
             self.assertEqual(assessed.score, 0)
 
+    @unittest.skipUnless(find_spec("cryptography"), "install v3-proofs")
     def test_published_deterministic_projection_cases(self):
         import rfc8785
-        vectors = json.loads((Path(__file__).parents[3] / "spec/proposals/external-root-v1.json").read_text())
-        cases = [c for c in vectors["projection_cases"] if set(c["given"]) <= {
-            "instrument", "now", "hop_bound", "subject_profile", "lineage", "generation", "subject", "events", "proof_exp", "proof_sponsor", "candidate_projection"}]
-        for case in cases:
+
+        raw = (Path(__file__).parents[3] / "spec/proposals/external-root-v1.json").read_bytes()
+        self.assertEqual(hashlib.sha256(raw).hexdigest(),
+                         "8fe96541b3b5986d91d2731cbfd839d0887051f1046e83535b55b92da22b364c")
+        vectors = json.loads(raw)
+
+        class FixtureSource(RootFixtureAdapter):
+            """Verify signed bytes, then apply the modeled authoritative source facts."""
+
+            def __init__(self, given):
+                super().__init__(vectors)
+                self.given = given
+                self.event_jws = tuple(vectors["events"][name]["jws"] for name in given["events"])
+                if "trusted_issuer" in given:
+                    issuer = vectors["instruments"][given["instrument"]]["body"]["issuer"]
+                    self.keys = {kid: dict(key, issuer=given["trusted_issuer"]) if key["issuer"] == issuer
+                                 else key for kid, key in self.keys.items()}
+
+            def verify(self, evidence, **kwargs):
+                authenticated = super().verify(evidence, **kwargs)
+                if not self.given.get("authoritative_status_available", True):
+                    raise RootVerificationFailure("unverifiable")
+                if (self.given.get("authenticated_chain_cycle", False)
+                        or not self.given.get("terminator_outside_graph", True)):
+                    raise RootVerificationFailure("invalid_instrument")
+                return authenticated
+
+        self.assertEqual(len(vectors["projection_cases"]), 46)
+        for case in vectors["projection_cases"]:
             with self.subTest(case=case["id"]):
                 given = case["given"]
                 instrument = vectors["instruments"][given["instrument"]]
-                events = []
-                for name in given["events"]:
-                    event = vectors["events"][name]
-                    body = event["body"]
-                    events.append(RootLifecycleEvent(
-                        "sha256:" + hashlib.sha256(event["jws"].encode()).hexdigest(),
-                        body["instrument_digest"], body["subject"], body["event_time"],
-                        body["action"], body.get("claim_digest"), body.get("finding")))
-                class Adapter:
-                    def verify(self, evidence, *, context_bytes, evaluated_at):
-                        return AuthenticatedRootInstrument(rfc8785.dumps(instrument["body"]), tuple(events), issuer_zone="zone:fixture")
-                verifier = InstalledRootVerifier(Adapter(), "sha256")
                 raw = instrument["complete_bytes_base64url"]
                 evidence = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
-                context = {k: v for k, v in given.items() if k not in ("instrument", "events", "now")}
+                if not given.get("instrument_present", True):
+                    evidence = b""
+                if "signature_mutation" in given:
+                    envelope = json.loads(evidence)
+                    prefix, signature = envelope["instrument_jws"].rsplit(".", 1)
+                    data = bytearray(base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4)))
+                    data[0] ^= 1
+                    envelope["instrument_jws"] = prefix + "." + base64.urlsafe_b64encode(data).decode().rstrip("=")
+                    evidence = rfc8785.dumps(envelope)
+                context = {k: v for k, v in given.items() if k in {
+                    "hop_bound", "subject_profile", "lineage", "generation", "subject",
+                    "proof_exp", "proof_sponsor", "candidate_projection"}}
+                verifier = InstalledRootVerifier(FixtureSource(given), "sha256")
                 result = verifier.evaluate(evidence, context_bytes=rfc8785.dumps(context), evaluated_at=given["now"])
                 self.assertEqual(json.loads(result.projection_bytes), case["expected"]["projection"])
                 self.assertEqual(result.score > 0, case["expected"]["rootCreditEligible"])

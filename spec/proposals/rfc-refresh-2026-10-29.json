@@ -106,23 +106,23 @@
     {
       "path": "spec/proposals/external-root-v1.json",
       "source_path": "specifications/conformance/external-root-v1.json",
-      "source_commit": "2283b2e71032799e9e5e7e493d7b4b8dc41db3a3",
-      "sha256": "58120d45641339fbd31f4dcda808747b210b28d2e31d45d7649e2f8c1bec4b41"
+      "source_commit": "34408d4a77834fa32fec87c9dc5ce484b06401ba",
+      "sha256": "8fe96541b3b5986d91d2731cbfd839d0887051f1046e83535b55b92da22b364c"
     },
     {
       "path": "spec/proposals/missing-evidence-v1.json",
       "source_path": "specifications/conformance/missing-evidence-v1.json",
-      "source_commit": "399837ca12d51f2ce0bd2ebbc444e41716313ce9",
-      "sha256": "2aa9b199ef3478e2b6ff279d85faaaf537c86a0c3c6a3ce0212fea3336f755ec"
+      "source_commit": "34408d4a77834fa32fec87c9dc5ce484b06401ba",
+      "sha256": "6b18ed9c41ffb052ad29e64f5a27e14758a748c8630eb651d9304866d5db6484"
     },
     {
       "path": "src/kinetic_trust_library/v3/schemas/sensor-config-v3.json",
       "source_path": "schemas/sensor-config.json",
-      "source_commit": "f81824ae41af8089db9763f257a6479fb6bcaab6",
-      "sha256": "a0556ecb686884fbb5e28bd97d49a950a499203d19443a9f285693463660de27"
+      "source_commit": "34408d4a77834fa32fec87c9dc5ce484b06401ba",
+      "sha256": "e8638d8838c4c4a9b1395c5944a5f242b76f0eb031bca7cf231d71bc41b66c0c"
     }
   ],
-  "composition_note": "Provisional proof and Root schemas and vectors track RFC PR #201 at 81eed0a; other entries retain their individually pinned proposal heads. Historical snapshots remain archived; no final release claim.",
+  "composition_note": "Mixed snapshot. External Root vectors, missing-evidence vectors and the sensor configuration schema now track RFC v3.0.0 at 34408d4. The other entries retain their individually pinned sources. The manifest as a whole remains provisional.",
   "refresh_phase": "late-proposal-update",
   "last_verified_refresh": "2026-11-17"
 }

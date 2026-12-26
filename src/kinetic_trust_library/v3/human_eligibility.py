@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
 from .trust_proof_json import _parse_jcs_object
 from .demand_operation import canonical_demand_operation_bytes
+from .deployment_declaration import validate_deployment_declaration
 from .root_lifecycle import _time
 
 if TYPE_CHECKING:
@@ -60,11 +61,13 @@ class InstalledHumanEligibilityVerifier:
                 or type(self.conformance_level) is not int or self.conformance_level not in (1,2,3)
                 or not callable(getattr(self.adapter,"resolve",None))):
             raise ValidationError("installed human eligibility policy is invalid")
-        deployment=_parse_jcs_object(self.deployment_profile_bytes)
+        deployment=validate_deployment_declaration(self.deployment_profile_bytes)
         profile=_parse_jcs_object(self.human_profile_bytes)
         try:
             h.literal(self.receiving_zone);h.literal(self.purpose_id)
             h.validate("profile",profile,self.conformance_level)
+            # Both installed bindings use the deployment's trusted digest strength.
+            h.check_digest(deployment["standing_policy"]["digest"], self.conformance_level)
             expected=dict(mode="operation-eligibility-v1",profile_id=profile["profile_id"],version=profile["version"],digest=h.digest(profile,self.conformance_level))
             if h.canonical(deployment.get("human_policy"))!=h.canonical(expected):
                 raise h.InvalidRecord("human policy is not the exact installed profile")
