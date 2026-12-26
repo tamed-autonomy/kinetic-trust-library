@@ -43,6 +43,32 @@ class InstalledRootTests(unittest.TestCase):
             assessed = verifier.evaluate(b"authenticated fixture", context_bytes=rfc8785.dumps(invalid), evaluated_at=1800000004)
             self.assertEqual(assessed.score, 0)
 
+    def test_agent_sponsor_stake_follows_its_identity_assurance_level(self):
+        import rfc8785
+        vectors = json.loads((Path(__file__).parents[3] / "spec/proposals/external-root-v1.json").read_text())
+        body = vectors["instruments"]["bond"]["body"]
+        self.assertFalse(body["issuer"].startswith("person:"))
+        context = rfc8785.dumps(dict(hop_bound=4, subject_profile="software", lineage="sponsored", generation=2,
+                                     subject=body["subject"]))
+
+        def score(ial, *, base=80, percentage=25):
+            body["inputs"].update(sponsor_e_base=base, stake_percentage=percentage)
+
+            class Adapter:
+                def verify(self, *args, **kwargs):
+                    return AuthenticatedRootInstrument(rfc8785.dumps(body), (), issuer_zone="zone:fixture",
+                                                       sponsor_ial=ial)
+            return InstalledRootVerifier(Adapter(), "sha256").evaluate(
+                b"bond", context_bytes=context, evaluated_at=1800000004)
+
+        # KTP-IDENTITY: IAL2 stakes at most 20 E_base and IAL3 at most 50, whoever posts the bond.
+        self.assertEqual(score(2).score, 40)
+        self.assertEqual(score(3, percentage=50).score, 80)
+        for refused in (score(2, percentage=26), score(1), score(None), score(True), score(4)):
+            self.assertEqual(refused.score, 0)
+            self.assertEqual(json.loads(refused.projection_bytes),
+                             dict(kind="none", status="none", reason="invalid_instrument"))
+
     @unittest.skipUnless(find_spec("cryptography"), "install v3-proofs")
     def test_published_deterministic_projection_cases(self):
         import rfc8785
@@ -53,10 +79,13 @@ class InstalledRootTests(unittest.TestCase):
         vectors = json.loads(raw)
 
         class FixtureSource(RootFixtureAdapter):
-            """Verify signed bytes, then apply the modeled authoritative source facts."""
+            """Verify signed bytes, then apply the modeled authoritative source facts.
+
+            The published cases do not state the sponsor's assurance level.
+            """
 
             def __init__(self, given):
-                super().__init__(vectors)
+                super().__init__(vectors, sponsor_ial=3)
                 self.given = given
                 self.event_jws = tuple(vectors["events"][name]["jws"] for name in given["events"])
                 if "trusted_issuer" in given:

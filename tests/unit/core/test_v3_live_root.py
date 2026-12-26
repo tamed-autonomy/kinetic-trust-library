@@ -19,7 +19,7 @@ class LiveRootTests(unittest.TestCase):
         local=deepcopy(foreign);local.update(id="local:bond",issuer="urn:local:sponsor");local["inputs"]["sponsor_e_base"]=50
         class Adapter:
             def verify(self,evidence,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(local if evidence==b"local" else foreign),(),
-                issuer_zone="zone-b" if evidence==b"local" else "zone-a")
+                issuer_zone="zone-b" if evidence==b"local" else "zone-a",sponsor_ial=3)
         root=InstalledRootVerifier(Adapter(),"sha256")
         selected=root.evaluate(b"local",context_bytes=rfc8785.dumps({**context,"receiving_zone":"zone-b"}),evaluated_at=1000)
         payload=rfc8785.dumps(dict(sub=local["subject"],exp=1007,ktp=dict(zone="zone-b",subject_kind="software_agent",generation=0,

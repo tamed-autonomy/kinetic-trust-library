@@ -18,7 +18,7 @@ from .sponsorship_repair import InstalledSponsorshipRepairVerifier,SponsorshipRe
 from .federated_sponsorship import InstalledFederatedSponsorshipVerifier,FederatedSponsorshipAssessment
 from .demand_supplier import _digest
 from .execution_observation import _name
-from .sponsorship_capital import calculate_person_stake
+from .sponsorship_capital import calculate_person_stake,calculate_sponsor_stake
 
 
 class RootVerificationFailure(Exception):
@@ -31,7 +31,7 @@ class AuthenticatedRootInstrument:
     events: tuple[RootLifecycleEvent, ...]
     issuer_zone: str | None = None
     person_standing_bytes: bytes | None = None
-    # Authenticated at posting for the exact person issuer and bond. Never a wire claim.
+    # Authenticated at posting for the exact issuer and bond. Never a wire claim.
     sponsor_ial: int | None = None
 
 
@@ -176,11 +176,8 @@ class InstalledRootVerifier:
                         raise RootVerificationFailure("invalid_instrument")
                     sponsor = as_decimal(inputs["sponsor_e_base"], name="sponsor standing", minimum=0, maximum=100)
                     stake = as_decimal(inputs["stake_percentage"], name="stake", minimum=1, maximum=50)
-                    if person_sponsor:
-                        amount = calculate_person_stake(sponsor_base=sponsor, stake_percentage=stake,
-                                                        sponsor_ial=authenticated.sponsor_ial)
-                    else:
-                        amount = Fraction(sponsor) * Fraction(stake) / 100
+                    posted = calculate_person_stake if person_sponsor else calculate_sponsor_stake
+                    amount = posted(sponsor_base=sponsor, stake_percentage=stake, sponsor_ial=authenticated.sponsor_ial)
                     if federated_sponsorship is not None:
                         # Check the original stake before applying the receiver's measure.
                         amount = federated_sponsorship.root_sponsor_basis * Fraction(stake) / 100

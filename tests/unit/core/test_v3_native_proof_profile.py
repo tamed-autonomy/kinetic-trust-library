@@ -23,7 +23,7 @@ class NativeProofProfileTests(unittest.TestCase):
         now=ctx["now"]
         cross,state,body,instrument,root_context=fixture(subject="agent:sponsored:acme:aria:1234",receiving_zone=ctx["zone"],now=now)
         class Adapter:
-            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone=state["home_zone"])
+            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone=state["home_zone"],sponsor_ial=3)
         policy=InstalledRootVerifier(Adapter(),"sha256",federated_sponsorship_verifier=cross)
         assessed=policy.evaluate(instrument,context_bytes=root_context,evaluated_at=now)
         payload=json.loads(base64.urlsafe_b64decode(next(c["jws"] for c in vectors["cases"] if c["id"]=="clear").split(".")[1]+"=="))
@@ -84,7 +84,7 @@ class NativeProofProfileTests(unittest.TestCase):
                     from kinetic_trust_library.v3.demand_supplier import _digest
                     facts=rfc8785.dumps(dict(instrument_digest="sha256:"+hashlib.sha256(args[0]).hexdigest(),context_digest=_digest(json.loads(kwargs["context_bytes"]),"sha256"),subject=instrument["body"]["subject"],
                         terminator=instrument["body"]["terminator"],standing=80,anchor="audit:institution",as_of=kwargs["evaluated_at"],expires_at=instrument["body"]["end_time"]))
-                return AuthenticatedRootInstrument(rfc8785.dumps(instrument["body"]), (), issuer_zone=context["zone"],person_standing_bytes=facts)
+                return AuthenticatedRootInstrument(rfc8785.dumps(instrument["body"]), (), issuer_zone=context["zone"],person_standing_bytes=facts,sponsor_ial=3)
         root_context = rfc8785.dumps(dict(subject=context["subject"], subject_profile="software", lineage="guarantor", generation=7, hop_bound=4))
         raw = instrument["complete_bytes_base64url"]
         assessed = InstalledRootVerifier(Adapter(), "sha256").evaluate(
