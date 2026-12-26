@@ -12,6 +12,7 @@ from .demand_operation import canonical_demand_operation_bytes
 from .trust_proof_json import _parse_jcs_object
 from .root_lifecycle import _time
 from ._jws_keys import load_key_binding as _binding
+from ._source_outage import consult
 
 
 class ReadinessVerificationFailure(Exception):
@@ -95,11 +96,12 @@ class InstalledReadinessVerifier:
         if clock_healthy is not True:
             return result()
         try:
-            context=self.adapter.resolve(deployment_profile_bytes=self.deployment_profile_bytes,
+            context=consult("readiness",self.adapter.resolve,_declared=(ReadinessVerificationFailure,),deployment_profile_bytes=self.deployment_profile_bytes,
                 readiness_profile_bytes=self.readiness_profile_bytes,operation_bytes=operation_bytes,
                 evaluated_at=evaluated_at,conformance_level=self.conformance_level,receiving_zone=self.receiving_zone)
         except ReadinessVerificationFailure:
             return result()
+        if context is None:return result()
         if (type(context) is not AuthenticatedReadinessContext
                 or any(type(raw) is not bytes for raw in
                        (context.actual_request_bytes,context.current_state_bytes,context.trusted_keys_bytes))):

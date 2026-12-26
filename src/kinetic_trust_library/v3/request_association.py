@@ -14,6 +14,7 @@ from kinetic_trust_library.errors import ValidationError
 from .trust_proof_json import _reject_duplicate, _reject_constant, _check_tree, _parse_jcs_object
 from .request_binding import _request_validator, canonical_request_bytes, digest_canonical_request, digest_complete_proof
 from .complete_proof_verifier import InstalledProofVerifier, ProofVerificationResult
+from ._source_outage import consult
 
 
 class RequestContextFailure(Exception):
@@ -123,9 +124,11 @@ class InstalledRequestAssociationVerifier:
             if type(invocation_evidence) is not bytes:
                 raise ValidationError("actual invocation evidence must be immutable bytes")
             try:
-                actual_bytes=self.invocation_adapter.reconstruct(invocation_evidence,evaluated_at=now)
+                actual_bytes=consult("invocation",self.invocation_adapter.reconstruct,invocation_evidence,
+                    _declared=(RequestContextFailure,),evaluated_at=now)
             except RequestContextFailure as exc:
                 raise _Failure(str(exc) if str(exc) in ("RB_CONTEXT","RB_PROFILE") else "RB_CONTEXT") from exc
+            if actual_bytes is None:raise _Failure("RB_CONTEXT")
             try:
                 actual=_parse_jcs_object(actual_bytes)
             except Exception:
@@ -161,7 +164,7 @@ class InstalledRequestAssociationVerifier:
             if self.crosses_trust_boundary:
                 if self.carrier_verifier is None:
                     raise _Failure("RB_CARRIER")
-                carrier_binding=self.carrier_verifier.verify(canonical_request_bytes=canonical,
+                carrier_binding=consult("carrier",self.carrier_verifier.verify,canonical_request_bytes=canonical,
                         canonical_association_bytes=association_canonical,proof=verified,now=now,clock_healthy=clock_healthy)
                 if (type(carrier_binding) is not VerifiedAssociationCarrier
                         or carrier_binding.canonical_request_bytes!=canonical
@@ -172,7 +175,8 @@ class InstalledRequestAssociationVerifier:
             scope=dict(replay_domain=actual["replay_domain"],request_id=actual["request_id"],
                 request_digest=request_digest,proof_digest=proof_digest,issuer=claims["iss"],proof_jti=claims["jti"])
             if reservation_verifier is None:
-                reason=self.replay_adapter.reserve(**scope)
+                # After an outage the reservation state is unknown, never free.
+                reason=consult("replay",self.replay_adapter.reserve,**scope)
                 if reason not in ("RB_BOUND","RB_REPLAY_STATE","RB_COLLISION","RB_REPLAY","RB_JTI_COLLISION"):
                     reason="RB_REPLAY_STATE"
                 if reason!="RB_BOUND": raise _Failure(reason)

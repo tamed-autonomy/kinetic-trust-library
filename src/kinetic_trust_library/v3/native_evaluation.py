@@ -33,6 +33,7 @@ from .demand_operation import canonical_demand_operation_bytes, digest_demand_op
 from .trust_tier import classify_trust_tier, tier_allows_action
 from .wire_precision import wire_bound
 from .native_envelope import declared_supervision_floor
+from ._source_outage import consult
 
 _LEVELS=("stable","metacognitive","assisted","regulated","silent_veto")
 
@@ -229,7 +230,8 @@ class InstalledNativeEvaluationVerifier:
         actual=_parse_jcs_object(association.canonical_request_bytes)
         if self.boundary_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            boundary=self.boundary_verifier.evaluate(actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            boundary=consult("boundary",self.boundary_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            if boundary is None:return result("BOUNDARY_UNAVAILABLE")
             if boundary.zone_id!=self.readiness_verifier.readiness_verifier.receiving_zone:return result("BOUNDARY_ZONE")
             ingress=association.proof_verification.ingress_verification
             if ingress is not None:
@@ -243,7 +245,8 @@ class InstalledNativeEvaluationVerifier:
             if not boundary.allowed:return result(boundary.reason)
         if self.repair_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            repair=self.repair_verifier.evaluate(actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            repair=consult("repair",self.repair_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            if repair is None:return result("REPAIR_UNAVAILABLE")
             if repair.zone_id!=self.readiness_verifier.readiness_verifier.receiving_zone:return result("REPAIR_ZONE")
             if not repair.reentry_eligible:return result(repair.reason)
             current_claims=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)
@@ -260,7 +263,8 @@ class InstalledNativeEvaluationVerifier:
         else:
             if len(admission_markers)!=1:return result("FEDERATION_BINDING")
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            federation=self.federation_verifier.evaluate(actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            federation=consult("federation",self.federation_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            if federation is None:return result("FEDERATION_UNAVAILABLE")
             if not federation.admitted:return result(federation.reason)
             if admission_markers[0]["ceiling"]!=federation.standing_ceiling_name:return result("FEDERATION_BINDING")
             if current_claims["iat"]<federation.ingress_at:return result("FEDERATION_ADMISSION")
@@ -271,7 +275,8 @@ class InstalledNativeEvaluationVerifier:
             except (ValueError,TypeError,ZeroDivisionError):return result("FEDERATION_STANDING")
         if self.ambient_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            ambient=self.ambient_verifier.evaluate(actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            ambient=consult("ambient",self.ambient_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            if ambient is None:return result("AMBIENT_UNAVAILABLE")
             if boundary is not None and (ambient.zone_id!=boundary.zone_id or ambient.parent_zone!=boundary.enclosure_zone
                     or ambient.topology_epoch!=boundary.topology_epoch):return result("AMBIENT_TOPOLOGY")
             ingress=association.proof_verification.ingress_verification
@@ -318,8 +323,9 @@ class InstalledNativeEvaluationVerifier:
             expected_classifier=dict(id=classifier.get("id"),digest=_digest(classifier,self.association_verifier.algorithm))
             if actual["classification_profile"]!=expected_classifier:return result("NORMATIVE_DEMAND_CLASSIFIER")
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            normative_demand=self.normative_demand_verifier.evaluate(actual_operation=operation,
+            normative_demand=consult("normative demand",self.normative_demand_verifier.evaluate,actual_operation=operation,
                 baseline_demand=actual["demand"]["value"],evaluated_at=now,clock_healthy=clock_healthy)
+            if normative_demand is None:return result("NORMATIVE_DEMAND_UNAVAILABLE")
             if normative_demand.demand>Decimal(str(actual["demand"]["value"])):return result("NORMATIVE_DEMAND_INCREASED")
             if boundary is not None and (normative_demand.zone!=boundary.zone_id or normative_demand.topology_epoch!=boundary.topology_epoch):
                 return result("NORMATIVE_DEMAND_TOPOLOGY")
@@ -387,20 +393,24 @@ class InstalledNativeEvaluationVerifier:
         if ambient is not None:expiry=min(expiry,ambient.expires_at)
         if federation is not None:expiry=min(expiry,federation.expires_at)
         if now>=expiry:return result("NATIVE_EVALUATION_EXPIRED")
-        policies=self.adjudication_verifiers if self.adjudication_verifier is None else (self.adjudication_verifier,)
-        if policies:
-            operation = {name:value for name,value in actual.items() if name not in ("version", "demand", "classification_profile")}
-            adjudications=tuple(policy.evaluate(adjudication_token if self.adjudication_verifier is not None
-                else candidates.get(_parse_jcs_object(policy.profile_bytes)["gate_id"]),actual_operation=operation,
-                evaluated_at=now,clock_healthy=clock_healthy) for policy in policies)
-            if self.adjudication_verifier is not None:adjudication=adjudications[0]
-            if any(value.gate_required and not value.gate_satisfied for value in adjudications):
-                return result("ADJ_GATE_UNSATISFIED", projected["supervision"])
-            expiry=min((expiry,*(value.expires_at for value in adjudications if value.gate_required)))
+        # The current Soul reading precedes every other gate, so a missing
+        # approval cannot hide a veto that arrived after the proof was issued.
         if claims["ktp"].get("subject_kind") == "software_agent":
             failure = self._software_gate(actual, claims["ktp"], now, projected["supervision"], federation)
             if failure is not None:
                 return result(failure)
+        policies=self.adjudication_verifiers if self.adjudication_verifier is None else (self.adjudication_verifier,)
+        if policies:
+            operation = {name:value for name,value in actual.items() if name not in ("version", "demand", "classification_profile")}
+            current=tuple(consult("adjudication",policy.evaluate,adjudication_token if self.adjudication_verifier is not None
+                else candidates.get(_parse_jcs_object(policy.profile_bytes)["gate_id"]),actual_operation=operation,
+                evaluated_at=now,clock_healthy=clock_healthy) for policy in policies)
+            if None in current:return result("ADJ_UNAVAILABLE")
+            adjudications=current
+            if self.adjudication_verifier is not None:adjudication=adjudications[0]
+            if any(value.gate_required and not value.gate_satisfied for value in adjudications):
+                return result("ADJ_GATE_UNSATISFIED", projected["supervision"])
+            expiry=min((expiry,*(value.expires_at for value in adjudications if value.gate_required)))
         if association.expires_at is not None:expiry=min(expiry,association.expires_at)
         return result("NATIVE_PREREQUISITES_VALID",projected["supervision"],expiry)
 
@@ -413,7 +423,10 @@ class InstalledNativeEvaluationVerifier:
             operation = {key: value for key, value in actual.items()
                          if key not in ("version", "demand", "classification_profile")}
             operation_bytes = canonical_demand_operation_bytes(operation)
-            core, action_class = self.software_source.assess(operation_bytes, evaluated_at=now)
+            assessed = consult("software", self.software_source.assess, operation_bytes, evaluated_at=now)
+            if assessed is None:
+                return "SOFTWARE_SOURCE_UNAVAILABLE"
+            core, action_class = assessed
             if type(core) is not NativeCoreProjection:
                 return "SOFTWARE_HISTORY_REQUIRED"
             algorithm = self.association_verifier.algorithm

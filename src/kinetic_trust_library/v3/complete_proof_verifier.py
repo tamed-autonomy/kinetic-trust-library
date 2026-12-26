@@ -8,6 +8,7 @@ TP_CLEAR permits attempting remaining authorization; it never grants execution.
 from dataclasses import dataclass
 from typing import Callable
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
+from ._source_outage import consult
 from ._trust_proof_preconditions import first_precondition_failure
 from .hybrid_proof import hybrid_proof_valid
 from .trust_proof_framing import parse_compact_framing
@@ -133,7 +134,7 @@ class InstalledProofVerifier:
             return _parse_jcs_object(self.trusted_keys_bytes)
         if type(now) is not int or not 0 <= now <= 2**53 - 1:
             raise ValidationError("invalid proof key lookup time")
-        snapshot = self.key_source(issuer=context["issuer"], zone=context["zone"], evaluated_at=now)
+        snapshot = consult("proof key", self.key_source, issuer=context["issuer"], zone=context["zone"], evaluated_at=now)
         if (
             type(snapshot) is not AuthenticatedProofKeys
             or snapshot.issuer != context["issuer"]

@@ -21,7 +21,8 @@ from .reissue import InstalledHandBackReissueVerifier,HandBackReissueAssessment
 from .relational_commit import InstalledRelationalCommitVerifier,RelationalCommitAssessment
 from .installed_authority_separation import InstalledAuthoritySeparationVerifier
 from .installed_management import InstalledManagementVerifier
-from .proof_expiry import InstalledProofExpiryVerifier
+from .proof_expiry import InstalledProofExpiryVerifier, assess_expired_proof
+from ._source_outage import consult
 
 
 def _profile(p):
@@ -175,8 +176,9 @@ class InstalledClearanceVerifier:
         invocation=digest_demand_operation(op,algorithm=hb.algorithm)
         deployment=_digest(_parse_jcs_object(hb.deployment_profile_bytes),hb.algorithm)
         geometry_digest=None if native_result.canonical_geometry_bytes is None else _digest(_parse_jcs_object(native_result.canonical_geometry_bytes),hb.algorithm)
-        source=self.context_source.resolve(deployment_profile_bytes=hb.deployment_profile_bytes,profile_bytes=self.profile_bytes,
+        source=consult("clearance",self.context_source.resolve,deployment_profile_bytes=hb.deployment_profile_bytes,profile_bytes=self.profile_bytes,
             operation_bytes=op_bytes,native_geometry_digest=geometry_digest,evaluated_at=evaluated_at)
+        if source is None:return result("CLEARANCE_SOURCE_UNAVAILABLE",hand_back_required=True)
         if (type(source) is not AuthenticatedClearanceContext or type(source.state_bytes) is not bytes or len(source.state_bytes)>262144
                 or source.hand_back_bytes is not None and (type(source.hand_back_bytes) is not bytes or len(source.hand_back_bytes)>262144)
                 or type(source.evidence_bytes) is not bytes or not source.evidence_bytes):
@@ -206,17 +208,25 @@ class InstalledClearanceVerifier:
         def expired_proof_result():
             nonlocal proof_expiry
             pv=native_result.association.proof_verification
-            if (self.proof_expiry_verifier is None or native_result.association.reason!="RB_PROOF"
+            if (native_result.association.reason!="RB_PROOF"
                     or pv is None or pv.stage!=5 or pv.reason!="TP_TIME"):
                 return None
             request=_parse_jcs_object(native_result.association.canonical_request_bytes)
             actual={k:v for k,v in request.items() if k not in ("version","demand","classification_profile")}
             if canonical_demand_operation_bytes(actual)!=op_bytes:
                 return result("CLEARANCE_NATIVE_BINDING",hand_back_required=True)
-            proof_expiry=self.proof_expiry_verifier.evaluate(native_result.association.compact_proof,
-                actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
-            if not proof_expiry.expired:return None
-            expiry=min(s["expires_at"],management.expires_at)
+            if self.proof_expiry_verifier is None:
+                # No separate refresh path is installed, so the zone's one
+                # registered reissue path follows. Expiry is never adverse.
+                expired=assess_expired_proof(self.native_verifier.association_verifier.proof_verifier,
+                    native_result.association.compact_proof,actual_operation=op,evaluated_at=evaluated_at,
+                    clock_healthy=clock_healthy)[1] is not None
+            else:
+                proof_expiry=self.proof_expiry_verifier.evaluate(native_result.association.compact_proof,
+                    actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
+                expired=proof_expiry.expired
+            if not expired:return None
+            expiry=s["expires_at"] if management is None else min(s["expires_at"],management.expires_at)
             if lease is not None and lease.expires_at is not None:expiry=min(expiry,lease.expires_at)
             return result("CLEARANCE_PROOF_EXPIRED","Expired",expiry)
         if s["lease"] is None and self.proof_expiry_verifier is not None:

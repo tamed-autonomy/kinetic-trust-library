@@ -222,6 +222,21 @@ execution budgets and target semantics, and atomically fences source state with
 protected effects. No positive cached result permits continuing after lost
 conditions or expiry.
 
+### Source outages
+
+An installed source that fails with a connection, storage or other unexpected
+error is an unavailable input, not a crash. The evaluator returns
+`silent_veto` with a reason that names the missing input, for example
+`RB_REPLAY_STATE`, `READINESS_UNAVAILABLE`, `BOUNDARY_UNAVAILABLE` or
+`SOFTWARE_SOURCE_UNAVAILABLE`, and the Library logs the exception type on the
+`kinetic_trust_library.v3` logger. It omits the message, which may quote private
+evidence. The host must still record the decision. A `ValidationError` still
+reaches the caller: it means contradictory evidence or a wrong installation.
+
+The live Soul reading precedes the adjudication gates, so a veto that arrives
+after issuance is reported as `SOVEREIGNTY_CONSTRAINT` and never hidden behind
+`ADJ_GATE_UNSATISFIED`.
+
 ## Signed trajectory history
 
 `InstalledTrajectoryVerifier(expected_context_bytes, adapter)` verifies native
@@ -1530,7 +1545,9 @@ calling pure arithmetic on requester dictionaries establishes no authority.
 `Exceeded`. Its Source authenticates the actual managed relation, current signed
 grant/intent/epoch and active stop record. Routine `Expired` requires an actually
 expired duration lease and no active adverse stop; its projection contains only
-the registered reissue path. It carries no hand-back, contest, human interrupt
+the registered reissue path. Clearance also reports an authentic proof that has only
+passed its signed expiry as `Expired`. It follows the installed proof-refresh
+path when one is selected, otherwise this same reissue path. It carries no hand-back, contest, human interrupt
 or hysteresis contribution. Revocation/epoch/consumption cannot masquerade as
 routine expiry. Adverse projections bind the actual stop's variant, reason,
 issue time and full hand-back digest, plus the same original lease/template.

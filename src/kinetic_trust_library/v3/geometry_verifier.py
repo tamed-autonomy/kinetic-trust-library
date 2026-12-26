@@ -13,6 +13,7 @@ from .trust_proof_json import _reject_duplicate, _reject_constant, _check_tree, 
 from .request_binding import canonical_request_bytes, digest_canonical_request, digest_complete_proof
 from .complete_proof_verifier import InstalledProofVerifier
 from .root_lifecycle import _time
+from ._source_outage import consult
 
 
 @dataclass(frozen=True,slots=True)
@@ -72,7 +73,8 @@ class InstalledGeometryVerifier:
             return result("DG_ENCODING")
         if (not _geometry_validator().is_valid(body) or type(body.get("evaluated_at")) is not int):
             return result("DG_SCHEMA")
-        source=self.reproduction_adapter.reproduce(evaluated_at=evaluated_at)
+        source=consult("geometry reproduction",self.reproduction_adapter.reproduce,evaluated_at=evaluated_at)
+        if source is None:return result("DG_REPRODUCTION_UNAVAILABLE")
         if (type(source) is not AuthenticatedGeometryReproduction or type(source.body_bytes) is not bytes
                 or type(source.actual_request_bytes) is not bytes or type(source.compact_proof) is not str
                 or type(source.clock_healthy) is not bool):

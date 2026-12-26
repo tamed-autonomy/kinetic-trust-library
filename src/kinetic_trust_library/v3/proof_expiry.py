@@ -44,47 +44,58 @@ class InstalledProofExpiryVerifier:
             raise ValidationError("installed proof expiry profile is invalid")
 
     def evaluate(self, compact, *, actual_operation, evaluated_at, clock_healthy):
-        verification = None
-        expiry = None
-        expired = False
-        if clock_healthy is True and _safe_time(evaluated_at):
-            try:
-                framing = parse_compact_framing(compact)
-                header, payload = parse_proof_json_objects(framing)
-                # Do not enter the ordinary verifier's live Root path for a
-                # currently valid proof, nor verify anything at a past time.
-                if _safe_time(payload.get("exp")) and evaluated_at >= payload["exp"]:
-                    verification = self.proof_verifier.verify(compact, now=evaluated_at, clock_healthy=True)
-                    if verification.stage == 5 and verification.reason == "TP_TIME":
-                        c = _parse_jcs_object(self.proof_verifier.expected_context_bytes)
-                        key = _parse_jcs_object(self.proof_verifier.trusted_keys_bytes)[header["kid"]]
-                        expired = (actual_operation.get("actor") == c["subject"]
-                            and actual_operation.get("audience") == c["audience"]
-                            and trust_proof_time_valid(payload, now=payload.get("iat"), clock_healthy=True,
-                                key_not_before=key.get("not_before"), key_not_after=key.get("not_after"))
-                            and self.proof_verifier.schema_bundle.valid(framing.payload_bytes)
-                            and _invariants_hold(payload, expected_subject=c["subject"], expected_zone=c["zone"],
-                                required_ceilings=c["required_ceilings"], expected_subject_kind=c["subject_kind"]))
-                        # Critical extension semantics must be installed even
-                        # for this restricted refresh classification.
-                        handlers = dict(self.proof_verifier.extension_handlers)
-                        import rfc8785
-                        for namespace, extension in payload.get("extensions", {}).items():
-                            handler = handlers.get(namespace)
-                            if handler is None:
-                                expired = expired and not extension["critical"]
-                            elif handler(rfc8785.dumps(extension["value"])) is not True:
-                                expired = False
-                        if expired:
-                            expiry = payload["exp"]
-            except (ProofFormatError, ValidationError, KeyError, TypeError, ValueError, AttributeError):
-                expired = False
+        verification, payload = assess_expired_proof(self.proof_verifier, compact, actual_operation=actual_operation,
+                                                     evaluated_at=evaluated_at, clock_healthy=clock_healthy)
+        expired = payload is not None
         result = object.__new__(ProofExpiryAssessment)
         p = _parse_jcs_object(self.profile_bytes)
-        for name, value in (("expired", bool(expired)), ("action_permitted", False),
+        for name, value in (("expired", expired), ("action_permitted", False),
                 ("refresh_path", p["refresh_path"] if expired else None),
-                ("proof_expires_at", expiry if expired else None), ("evaluated_at", evaluated_at),
+                ("proof_expires_at", _parse_jcs_object(payload)["exp"] if expired else None), ("evaluated_at", evaluated_at),
                 ("ordinary_verification", verification), ("profile_bytes", self.profile_bytes),
-                ("compact_proof", compact), ("signed_payload_bytes", framing.payload_bytes if expired else None)):
+                ("compact_proof", compact), ("signed_payload_bytes", payload)):
             object.__setattr__(result, name, value)
         return result
+
+
+def assess_expired_proof(proof_verifier, compact, *, actual_operation, evaluated_at, clock_healthy):
+    """Return the ordinary verification and the signed payload of an expired proof.
+
+    The payload is None unless the proof was authentic, well formed and valid for
+    this subject before its signed expiry. Expiry carries no authority.
+    """
+    verification = None
+    if clock_healthy is not True or not _safe_time(evaluated_at):
+        return verification, None
+    try:
+        framing = parse_compact_framing(compact)
+        header, payload = parse_proof_json_objects(framing)
+        # Do not enter the ordinary verifier's live Root path for a
+        # currently valid proof, nor verify anything at a past time.
+        if not _safe_time(payload.get("exp")) or evaluated_at < payload["exp"]:
+            return verification, None
+        verification = proof_verifier.verify(compact, now=evaluated_at, clock_healthy=True)
+        if verification.stage != 5 or verification.reason != "TP_TIME":
+            return verification, None
+        c = _parse_jcs_object(proof_verifier.expected_context_bytes)
+        key = proof_verifier._resolve_keys(c, evaluated_at)[header["kid"]]
+        expired = (actual_operation.get("actor") == c["subject"]
+            and actual_operation.get("audience") == c["audience"]
+            and trust_proof_time_valid(payload, now=payload.get("iat"), clock_healthy=True,
+                key_not_before=key.get("not_before"), key_not_after=key.get("not_after"))
+            and proof_verifier.schema_bundle.valid(framing.payload_bytes)
+            and _invariants_hold(payload, expected_subject=c["subject"], expected_zone=c["zone"],
+                required_ceilings=c["required_ceilings"], expected_subject_kind=c["subject_kind"]))
+        # Critical extension semantics must be installed even
+        # for this restricted refresh classification.
+        handlers = dict(proof_verifier.extension_handlers)
+        import rfc8785
+        for namespace, extension in payload.get("extensions", {}).items():
+            handler = handlers.get(namespace)
+            if handler is None:
+                expired = expired and not extension["critical"]
+            elif handler(rfc8785.dumps(extension["value"])) is not True:
+                expired = False
+        return verification, framing.payload_bytes if expired else None
+    except (ProofFormatError, ValidationError, KeyError, TypeError, ValueError, AttributeError):
+        return verification, None

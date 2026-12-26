@@ -76,6 +76,78 @@ class EvidenceRefusalTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValidationError, "geometry profile"):
                         installed.evaluate()
 
+    def test_live_soul_veto_is_reported_before_a_missing_adjudication(self):
+        from tests.unit.core.test_v3_adjudication import fixture
+        installed = self.installed()
+        gate = lambda policy: replace(policy, adjudication_verifier=fixture(installed.operation, installed.deployment)["verifier"])
+        self.assertEqual(installed.evaluate(change_policy=gate).reason, "ADJ_GATE_UNSATISFIED")
+        installed.live_soul = "veto"
+        result = installed.evaluate(change_policy=gate)
+        self.assertEqual((result.reason, result.supervision), ("SOVEREIGNTY_CONSTRAINT", "silent_veto"))
+
+    def test_source_outages_give_a_recorded_restrictive_result(self):
+        installed = self.installed()
+
+        class Outage:
+            def __getattr__(self, name):
+                if name.startswith("__"):
+                    raise AttributeError(name)
+
+                def fail(*args, **kwargs):
+                    raise ConnectionError("fixture outage")
+                return fail
+
+        def association(policy, **changes):
+            changed = replace(policy.association_verifier, **changes)
+            return replace(policy, association_verifier=changed)
+
+        def readiness(policy):
+            inner = replace(policy.readiness_verifier.readiness_verifier, adapter=Outage())
+            return replace(policy, readiness_verifier=replace(policy.readiness_verifier, readiness_verifier=inner))
+        cases = {
+            "RB_CONTEXT": lambda p: association(p, invocation_adapter=Outage()),
+            "RB_REPLAY_STATE": lambda p: association(p, replay_adapter=Outage()),
+            "READINESS_UNAVAILABLE": readiness,
+            "DG_REPRODUCTION_UNAVAILABLE": lambda p: replace(p, local_geometry_verifier=replace(
+                p.local_geometry_verifier, reproduction_adapter=Outage())),
+            "BOUNDARY_UNAVAILABLE": lambda p: replace(p, boundary_verifier=replace(
+                p.boundary_verifier, context_source=Outage())),
+            "SOFTWARE_SOURCE_UNAVAILABLE": lambda p: replace(p, software_source=Outage()),
+        }
+        for reason, change in cases.items():
+            with self.subTest(reason=reason), self.assertLogs("kinetic_trust_library.v3", "WARNING") as logged:
+                result = installed.evaluate(change_policy=change)
+                self.assertEqual(len(logged.records), 1)
+                self.assertNotIn("fixture outage", logged.output[0])
+                self.assertEqual((result.reason, result.supervision, result.expires_at), (reason, "silent_veto", None))
+
+    def test_key_source_outage_leaves_the_key_untrusted(self):
+        import rfc8785
+        installed = self.installed()
+        issued = installed.issue()
+
+        def unreachable(**kwargs):
+            raise ConnectionError("fixture outage")
+        verifier = replace(installed.proof_verifier(installed.core()[1].roots),
+                           trusted_keys_bytes=rfc8785.dumps({}), key_source=unreachable)
+        with self.assertLogs("kinetic_trust_library.v3", "WARNING"):
+            result = verifier.verify(issued.compact, now=1000, clock_healthy=True)
+        self.assertEqual((result.reason, result.authenticated_payload_bytes), ("TP_KEY_UNTRUSTED", None))
+
+    def test_expired_proof_is_recognised_with_a_live_key_source(self):
+        import rfc8785
+        from kinetic_trust_library.v3.complete_proof_verifier import AuthenticatedProofKeys
+        from tests.unit.core.test_v3_proof_expiry import fixture
+        verifier, proof, operation, now, _ = fixture()
+        static = verifier.proof_verifier
+
+        def keys(*, issuer, zone, evaluated_at):
+            return AuthenticatedProofKeys(issuer, zone, evaluated_at, static.trusted_keys_bytes, None)
+        live = replace(verifier, proof_verifier=replace(static, trusted_keys_bytes=rfc8785.dumps({}), key_source=keys))
+        result = live.evaluate(proof, actual_operation=operation, evaluated_at=now + 10, clock_healthy=True)
+        self.assertTrue(result.expired)
+        self.assertEqual(result.proof_expires_at, now + 10)
+
 
 if __name__ == "__main__":
     unittest.main()

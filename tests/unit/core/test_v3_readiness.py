@@ -696,6 +696,23 @@ class ReadinessTests(unittest.TestCase):
         self.assertIsNone(expiry_clearance().proof_expiry)
         with self.assertRaises(ValidationError):
             replace(expiry_cf["verifier"],proof_expiry_verifier=None)
+        # Without the optional refresh policy an expired proof is still routine
+        # expiry, never an adverse stop (hand-back section 3).
+        plain_cf=clearance_fixture(native,expired_native,operation,deployment,now=1008)
+        def plain_clearance():return plain_cf["verifier"].evaluate(expired_native,actual_operation=operation,
+            evaluated_at=1008,clock_healthy=True)
+        plain=plain_clearance()
+        self.assertEqual((plain.kind,plain.reason,plain.reissue_path),("Expired","CLEARANCE_PROOF_EXPIRED","admission:reissue"))
+        self.assertFalse(plain.hand_back_required);self.assertFalse(plain.action_permitted)
+        plain_cf["state"]["lease"]["revoked"]=True
+        self.assertEqual(plain_clearance().reason,"LEASE_REVOKED")
+        plain_cf["state"]["lease"]["revoked"]=False
+        class Unreachable:
+            def resolve(self,**facts):raise ConnectionError("fixture outage")
+        with self.assertLogs("kinetic_trust_library.v3","WARNING"):
+            outage=replace(plain_cf["verifier"],context_source=Unreachable()).evaluate(expired_native,
+                actual_operation=operation,evaluated_at=1008,clock_healthy=True)
+        self.assertEqual((outage.reason,outage.kind,outage.hand_back_required),("CLEARANCE_SOURCE_UNAVAILABLE",None,True))
         management_cf=clearance_fixture(native,combined,operation,deployment)
         management_state,management_records=install_management(management_cf,operation,deployment,combined)
         def management_clearance(previous=None):return management_cf["verifier"].evaluate(combined,actual_operation=operation,
