@@ -707,6 +707,13 @@ class ReadinessTests(unittest.TestCase):
         plain_cf["state"]["lease"]["revoked"]=True
         self.assertEqual(plain_clearance().reason,"LEASE_REVOKED")
         plain_cf["state"]["lease"]["revoked"]=False
+        install_management(plain_cf,operation,deployment,expired_native,now=1008)
+        granted=dict(lease=plain_cf["state"]["lease"],intent=plain_cf["state"]["intent"])
+        plain_cf["state"].update(lease=None,intent=None)
+        no_lease=plain_clearance()
+        self.assertEqual((no_lease.kind,no_lease.reason,no_lease.reissue_path),("Expired","CLEARANCE_PROOF_EXPIRED","admission:reissue"))
+        self.assertFalse(no_lease.hand_back_required);self.assertFalse(no_lease.action_permitted)
+        plain_cf["state"].update(granted)
         class Unreachable:
             def resolve(self,**facts):raise ConnectionError("fixture outage")
         with self.assertLogs("kinetic_trust_library.v3","WARNING"):
@@ -1067,6 +1074,13 @@ class ReadinessTests(unittest.TestCase):
         ns["topology_epoch"]=6
         self.assertEqual(whole().reason,"NORMATIVE_DEMAND_TOPOLOGY")
         ns["topology_epoch"]=5
+        class NormativeOutage:
+            def resolve(self,**kwargs):raise ConnectionError("fixture outage")
+        available=native
+        native=replace(native,normative_demand_verifier=replace(nv,context_source=NormativeOutage()))
+        with self.assertLogs("kinetic_trust_library.v3","WARNING"):
+            self.assertEqual(whole().reason,"NORMATIVE_DEMAND_UNAVAILABLE")
+        native=available
         first=adjudication_fixture(operation,deployment,1000,gate_id="norm-first")
         second=adjudication_fixture(operation,deployment,1000,gate_id="norm-second")
         native=replace(native,adjudication_verifiers=(first["verifier"],second["verifier"]))

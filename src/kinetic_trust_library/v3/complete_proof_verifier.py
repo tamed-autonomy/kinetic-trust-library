@@ -205,7 +205,7 @@ class InstalledProofVerifier:
         ingress_callback = self.ingress_verifier if self.fixture_software_default else None
         if self.ingress_policy is not None:
             try:
-                ingress_evidence = self.ingress_policy.verify(raw, now=now, clock_healthy=clock_healthy)
+                ingress_evidence = consult("ingress", self.ingress_policy.verify, raw, now=now, clock_healthy=clock_healthy)
                 if (type(ingress_evidence) is not IngressVerificationResult
                         or ingress_evidence.reason != "INGRESS_VERIFIED" or ingress_evidence.payload_bytes != raw
                         or ingress_evidence.checked_at != now or ingress_evidence.depth != context["ring_depth"]):

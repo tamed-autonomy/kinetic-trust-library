@@ -1,5 +1,6 @@
 """Malformed, contradictory or premature evidence never reads as acceptable."""
 from dataclasses import replace
+from decimal import Decimal
 from importlib.util import find_spec
 import json
 import unittest
@@ -62,6 +63,51 @@ class EvidenceRefusalTests(unittest.TestCase):
         state["breaches"].reverse()
         self.assertEqual(evaluate().standing_ceiling, 48)
 
+    def test_breaches_in_one_second_are_ordered_by_standing(self):
+        """The first breach lowers standing at once, so equal timestamps exempt neither."""
+        from tests.unit.core.test_v3_installed_repair import fixture
+        verifier, state, operation, _, _ = fixture()
+        one = dict(state["breaches"][0], record_facts=None)
+        two = dict(one, breach_anchor="sha256:" + "7" * 64)
+        cases = (
+            # (standing, previous reduction) of each breach; the declared reduction is 0.25.
+            (("80", "0.4"), ("48", "0"), False),
+            (("80", "0.4"), ("48", "0.4"), True),
+            (("80", "0"), ("60", "0.25"), True),
+            (("80", "0"), ("60", "0"), False),
+            (("80", "0"), ("80", "0"), False),
+            (("80", "0"), ("80", "0.25"), True),
+        )
+        for first, second, accepted in cases:
+            for breach, (standing, previous) in ((one, first), (two, second)):
+                breach.update(standing_at_breach=standing, previous_delta=previous)
+            for listed in ([one, two], [two, one]):
+                state["breaches"] = listed
+                evaluate = lambda: verifier.evaluate(actual_operation=operation, evaluated_at=1000, clock_healthy=True)
+                with self.subTest(first=first, second=second, reversed=listed[0] is two):
+                    if accepted:
+                        evaluate()
+                    else:
+                        with self.assertRaisesRegex(ValidationError, "earlier breach"):
+                            evaluate()
+
+    def test_repeat_breach_keeps_a_reduction_raised_by_an_earlier_record(self):
+        from tests.unit.core.test_v3_installed_repair import fixture
+        verifier, state, operation, _, _ = fixture()
+        # The first record, anchored at 950, raises its reduction from 0.25 to 0.4.
+        state["breaches"][0]["record_facts"]["unrepaired_declared"] = True
+        repeat = dict(state["breaches"][0], breach_anchor="sha256:" + "7" * 64, record_facts=None)
+        state["breaches"].append(repeat)
+        evaluate = lambda: verifier.evaluate(actual_operation=operation, evaluated_at=1000, clock_healthy=True)
+        for breached_at, previous, accepted in ((960, "0.25", False), (960, "0.4", True), (940, "0.25", True)):
+            repeat.update(breached_at=breached_at, previous_delta=previous)
+            with self.subTest(breached_at=breached_at, previous=previous):
+                if accepted:
+                    evaluate()
+                else:
+                    with self.assertRaisesRegex(ValidationError, "earlier breach"):
+                        evaluate()
+
     def test_geometry_profile_may_name_an_immutable_baseline(self):
         import rfc8785
         installed = self.installed()
@@ -94,6 +140,7 @@ class EvidenceRefusalTests(unittest.TestCase):
         self.assertNotIn("federation", self.installed(federated=True).evaluate().checks_not_installed)
 
     def test_source_outages_give_a_recorded_restrictive_result(self):
+        from kinetic_trust_library.v3.threshold_assurance import InstalledThresholdPolicy
         installed = self.installed()
 
         class Outage:
@@ -121,6 +168,8 @@ class EvidenceRefusalTests(unittest.TestCase):
             "BOUNDARY_UNAVAILABLE": lambda p: replace(p, boundary_verifier=replace(
                 p.boundary_verifier, context_source=Outage())),
             "SOFTWARE_SOURCE_UNAVAILABLE": lambda p: replace(p, software_source=Outage()),
+            "READINESS_THRESHOLD_UNVERIFIED": lambda p: replace(p, readiness_verifier=replace(
+                p.readiness_verifier, threshold_policy=InstalledThresholdPolicy("threshold:a", ("a", "b", "c"), 2, Outage()))),
         }
         for reason, change in cases.items():
             with self.subTest(reason=reason), self.assertLogs("kinetic_trust_library.v3", "WARNING") as logged:
@@ -128,6 +177,69 @@ class EvidenceRefusalTests(unittest.TestCase):
                 self.assertEqual(len(logged.records), 1)
                 self.assertNotIn("fixture outage", logged.output[0])
                 self.assertEqual((result.reason, result.supervision, result.expires_at), (reason, "silent_veto", None))
+
+    def test_optional_gate_outages_give_a_recorded_restrictive_result(self):
+        from tests.unit.core import test_v3_adjudication, test_v3_installed_ambient, test_v3_installed_repair
+
+        def fail(**kwargs):
+            raise ConnectionError("fixture outage")
+        outage = type("Outage", (), {"resolve": staticmethod(fail)})()
+
+        def repair(installed):
+            gate = test_v3_installed_repair.fixture(installed.operation, installed.deployment)[0]
+            return dict(repair_verifier=replace(gate, context_source=outage))
+
+        def ambient(installed):
+            gate = test_v3_installed_ambient.fixture(installed.operation, installed.deployment, 1000, "zone:alpha", None)[0]
+            return dict(ambient_verifier=replace(gate, context_source=outage))
+
+        def federation(installed):
+            return dict(federation_verifier=replace(installed.federation, context_source=outage))
+
+        def adjudication(installed):
+            gate = test_v3_adjudication.fixture(installed.operation, installed.deployment)["verifier"]
+            return dict(adjudication_verifiers=(replace(gate, context_source=outage),))
+        for reason, install in (("REPAIR_UNAVAILABLE", repair), ("AMBIENT_UNAVAILABLE", ambient),
+                                ("FEDERATION_UNAVAILABLE", federation), ("ADJ_UNAVAILABLE", adjudication)):
+            installed = self.installed(federated=install is federation)
+            with self.subTest(reason=reason), self.assertLogs("kinetic_trust_library.v3", "WARNING") as logged:
+                result = installed.evaluate(change_policy=lambda policy: replace(policy, **install(installed)))
+                self.assertEqual(len(logged.records), 1)
+                self.assertNotIn("fixture outage", logged.output[0])
+                self.assertEqual((result.reason, result.supervision, result.expires_at), (reason, "silent_veto", None))
+
+    def test_live_demand_is_compared_at_the_written_precision(self):
+        """The request carries the rounded demand, so exact live demand still matches it."""
+        installed = self.installed()
+        installed.demand = Decimal("20.0000000000001234567")
+        self.assertEqual(installed.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+        installed.live_demand = Decimal("20.0000000000011234567")
+        self.assertEqual(installed.evaluate().reason, "SOFTWARE_CORE_BINDING")
+
+    def test_carrier_and_reservation_outages_leave_the_request_unbound(self):
+        import rfc8785
+        from kinetic_trust_library.v3.existing_association import InstalledExistingAssociationVerifier
+        installed = self.installed()
+        accepted = installed.evaluate().association
+
+        class Outage:
+            def fail(self, **kwargs):
+                raise ConnectionError("fixture outage")
+            resolve = verify = fail
+        scope = dict(invocation_evidence=b"fixture-invocation", now=1000, clock_healthy=True)
+        crossing = replace(accepted.verifier, crosses_trust_boundary=True, carrier_verifier=Outage())
+        reservation = InstalledExistingAssociationVerifier(accepted.verifier, rfc8785.dumps(dict(
+            id="reservation:a", version=1, zone="zone:alpha", formula="reserved-invocation-current-use-v1",
+            registry="registry:current", maximum_recheck_seconds=2)), Outage())
+        cases = {
+            "RB_CARRIER": lambda: crossing.verify(accepted.canonical_request_bytes, accepted.canonical_association_bytes,
+                                                  accepted.compact_proof, **scope),
+            "RB_RESERVATION_UNAVAILABLE": lambda: reservation.verify(accepted, **scope),
+        }
+        for reason, verify in cases.items():
+            with self.subTest(reason=reason), self.assertLogs("kinetic_trust_library.v3", "WARNING") as logged:
+                self.assertEqual(verify().reason, reason)
+                self.assertNotIn("fixture outage", logged.output[0])
 
     def test_key_source_outage_leaves_the_key_untrusted(self):
         import rfc8785

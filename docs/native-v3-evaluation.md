@@ -240,6 +240,13 @@ error is an unavailable input, not a crash. The evaluator returns
 evidence. The host must still record the decision. A `ValidationError` still
 reaches the caller: it means contradictory evidence or a wrong installation.
 
+Some failures keep an existing reason. A readiness threshold source gives
+`READINESS_THRESHOLD_UNVERIFIED`. Root and ingress sources give `RB_PROOF`, and
+the retained proof result names `TP_INVARIANT` with `ROOT_UNAVAILABLE`, or
+`TP_INGRESS`. The log shows that an outage caused them. Clearance handles an
+outage of its own registry source as `CLEARANCE_SOURCE_UNAVAILABLE`; an error
+from another hand-back source still reaches the caller and permits nothing.
+
 The live Soul reading precedes the adjudication gates, so a veto that arrives
 after issuance is reported as `SOVEREIGNTY_CONSTRAINT` and never hidden behind
 `ADJ_GATE_UNSATISFIED`.
@@ -667,6 +674,8 @@ more with the same `reach` and `attenuation_per_class_step`, and a nested
 profile requires that declaration. `NativeCoreContext` rejects a mismatch, the
 native evaluator refuses a top-level proof policy for such a deployment, and
 person claims fail closed because that path has no enclosure input.
+The evaluator checks both directions: a proof policy with `ring_depth` above zero
+requires the declaration, and a depth-zero policy refuses one.
 
 Select the same `enclosure_profile_bytes` in `NativeCoreContext`, then pass the
 sealed assessment to `project_classified_native_core(..., enclosure=...)`.

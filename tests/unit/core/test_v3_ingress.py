@@ -126,6 +126,12 @@ class IngressTests(unittest.TestCase):
         self.assertEqual(evidence.payload_bytes,issued.payload_bytes)
         shortcut=replace(verifier,ingress_policy=None,ingress_verifier=lambda path:True)
         self.assertEqual(shortcut.verify(issued.compact,now=NOW,clock_healthy=True).reason,"TP_INGRESS")
+        class Unreachable:
+            def resolve(self,**facts):raise ConnectionError("fixture outage")
+        with self.assertLogs("kinetic_trust_library.v3","WARNING") as logged:
+            outage=replace(verifier,ingress_policy=replace(f["verifier"],topology_source=Unreachable()))
+            self.assertEqual(outage.verify(issued.compact,now=NOW,clock_healthy=True).reason,"TP_INGRESS")
+        self.assertNotIn("fixture outage",logged.output[0])
         f["state"]["topology"]["epoch"]+=1
         self.assertEqual(verifier.verify(issued.compact,now=NOW,clock_healthy=True).reason,"TP_INGRESS")
 

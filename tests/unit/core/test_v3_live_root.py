@@ -91,6 +91,15 @@ class LiveRootTests(unittest.TestCase):
         self.assertEqual(unavailable.reason,"TP_INVARIANT")
         self.assertEqual(unavailable.root_verification.reason,"ROOT_UNAVAILABLE")
         inventory.unavailable=False
+        class Unreachable:
+            def resolve(self,**facts):raise ConnectionError("fixture outage")
+            verify=lambda self,*args,**facts:self.resolve()
+        for broken in (replace(live,inventory_source=Unreachable()),
+                replace(live,instrument_verifier=replace(iv,adapter=Unreachable()))):
+            with self.assertLogs("kinetic_trust_library.v3","WARNING") as logged:
+                outage=replace(verifier,root_verifier=broken).verify(compact,now=now+1,clock_healthy=True)
+            self.assertNotIn("fixture outage",logged.output[0])
+            self.assertEqual((outage.reason,outage.root_verification.reason),("TP_INVARIANT","ROOT_UNAVAILABLE"))
         instrument_adapter.event_jws=(root_vectors["events"]["attestation-for-cause"]["jws"],)
         withdrawn=verifier.verify(compact,now=now+2,clock_healthy=True)
         self.assertEqual(withdrawn.reason,"TP_INVARIANT")

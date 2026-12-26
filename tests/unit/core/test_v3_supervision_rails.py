@@ -70,6 +70,48 @@ class RailProjectionTests(unittest.TestCase):
 
 @unittest.skipUnless(all(find_spec(name) for name in ("rfc8785","jsonschema","cryptography")),"install v3-proofs")
 class InstalledRailTests(unittest.TestCase):
+    def test_baseline_uses_the_numbers_that_the_proof_and_request_carry(self):
+        """An allow margin between the exact and the written margin needs supervision."""
+        from dataclasses import asdict
+        from decimal import Decimal
+        from fractions import Fraction
+        from kinetic_trust_library.v3 import _readiness_crypto as c
+        from kinetic_trust_library.v3.demand_operation import digest_demand_operation
+        from kinetic_trust_library.v3.supervision_rails import AuthenticatedRailContext, InstalledSupervisionRailVerifier
+        from kinetic_trust_library.v3.wire_precision import wire_bound
+        from tests.unit.core._v3_native_fixture import NOW, ZONE, NativeDeployment
+        installed = NativeDeployment()
+        installed.demand = Decimal("20.0000000000001234567")
+        claims = installed.claims()[0]
+        capacity = claims.core.capacity
+        exact = 1 - Fraction(capacity.demand) / Fraction(capacity.decision_effective_trust)
+        written = 1 - Fraction(wire_bound(capacity.demand, up=True)) / Fraction(claims.wire_trust().effective_trust)
+        between = float((exact + written) / 2)
+        self.assertTrue(written < Fraction(str(between)) < exact)
+        external = {"$id": "urn:test:rail-schema", "type": "object"}
+        profile = dict(id="urn:test:rails", version=1, external_schema_id=external["$id"],
+                       external_schema_digest=c.digest(external, 2), signature_profile_id="urn:unsafe-test:rails-ed25519",
+                       digest_algorithm="sha256", rail_authorities={"normative": "urn:issuer:normative"})
+        for allow, supervision in ((.2, "stable"), (between, "metacognitive")):
+            evaluation = dict(installed.geometry_profile(), supervision_rail_profile_digest=c.digest(profile, 2),
+                              thresholds=dict(veto=0, assisted_floor=.05, metacognitive_floor=.1, allow=allow))
+            state = dict(profile_digest=c.digest(profile, 2), deployment_digest=c.digest(installed.deployment, 2),
+                         operation_digest=digest_demand_operation(installed.operation, algorithm="sha256"),
+                         evaluation_profile_digest=c.digest(evaluation, 2), checked_at=NOW, active_increment_digests={},
+                         scope=asdict(replace(scope(), actor=installed.operation["actor"], zone_id=ZONE)), expires_at=NOW + 7)
+
+            class Source:
+                def resolve(self, **kwargs):
+                    return AuthenticatedRailContext(c.canonical(state), b"modeled-complete-current-increment-inventory")
+
+            class NoTokens:
+                def verify(self, raw, **kwargs):
+                    raise AssertionError("no rail token was supplied")
+            verifier = InstalledSupervisionRailVerifier(c.canonical(profile), c.canonical(external), Source(), NoTokens())
+            result = verifier.evaluate(claims, c.canonical(evaluation), (), (), evaluated_at=NOW, clock_healthy=True)
+            with self.subTest(allow=allow):
+                self.assertEqual(result.projection.supervision, supervision)
+
     def test_real_signature_source_inventory_and_scope(self):
         from kinetic_trust_library.v3.supervision_rails import InstalledSupervisionRailVerifier,AuthenticatedRailContext,AuthenticatedRailPayload
         from tests.unit.core.test_v3_egress import fixture
