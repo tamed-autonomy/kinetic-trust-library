@@ -79,6 +79,20 @@ ceilings, including prior-only restrictions. It adds no product-specific shaping
 formula. Magnitude units and maximum direction are declared in this installed
 profile and authenticated by the source contract; undeclared names reject.
 
+The evaluator applies the deployment's declared margins again and does not take
+the geometry's word for them. A signed geometry whose own A and E leave a margin
+at or below `m_veto` must report `silent_veto` (`DG_ORDER`); between `m_veto`
+and `m_allow` it must report at least `metacognitive` (`DG_CONSTRAINTS`). Which
+of the middle levels applies belongs to the geometry profile, so the evaluator
+checks only that minimum. It also projects the current Core reading: when that
+now requires stricter supervision than the geometry carries, the result is
+`SOFTWARE_SUPERVISION_RAISED` and a new geometry is needed.
+
+A software evidence profile may tighten the deployment's margins but not loosen
+or omit them. This is a Library reading of KTP-CORE Section 6.7, not published
+text. Human capacity profiles are not checked, because the RFC does not say
+whether software margins apply to a separately measured human capacity.
+
 The authority adapter implements:
 
 ```python

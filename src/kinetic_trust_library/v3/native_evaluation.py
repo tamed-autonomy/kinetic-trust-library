@@ -32,6 +32,9 @@ from .soul import SoulGateState
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .trust_tier import classify_trust_tier, tier_allows_action
 from .wire_precision import wire_bound
+from .native_envelope import declared_supervision_floor
+
+_LEVELS=("stable","metacognitive","assisted","regulated","silent_veto")
 
 
 class SoftwareEvaluationSource(Protocol):
@@ -348,7 +351,7 @@ class InstalledNativeEvaluationVerifier:
                 or any(body[name]!=actual[name] for name in ("subject","actor","audience"))):
             return result("DG_BINDING")
         projected=body.get("consumer_result",body["result"])
-        levels=("stable","metacognitive","assisted","regulated","silent_veto")
+        levels=_LEVELS
         for term in body["inputs"]:
             if term["name"] == "prior_supervision" and term["layer"] == "term" and term["state"] == "observed":
                 prior = term.get("value")
@@ -361,9 +364,11 @@ class InstalledNativeEvaluationVerifier:
             if a!=Decimal(str(actual["demand"]["value"])) or e>Decimal(str(claims["ktp"]["e_trust"])):
                 return result("DG_INPUTS")
             relation="zero" if e==0 else "over" if a>e else "within"
-            if capacity["relation"]!=relation or (e==0 or a>=e) and body["result"]["supervision"]!="silent_veto":
+            deployment=_parse_jcs_object(self.readiness_verifier.readiness_verifier.deployment_profile_bytes)
+            floor=declared_supervision_floor(deployment,demand=a,decision_capacity=e,capacity_known=capacity["capacityKnown"])
+            if capacity["relation"]!=relation or floor=="silent_veto" and body["result"]["supervision"]!="silent_veto":
                 return result("DG_ORDER")
-            if not capacity["capacityKnown"] and levels.index(body["result"]["supervision"])<levels.index("assisted"):
+            if levels.index(body["result"]["supervision"])<levels.index(floor):
                 return result("DG_CONSTRAINTS")
         if not _preserves_core_constraints(body["result"], projected, body["evaluation_profile"]["id"]):
             return result("DG_CONSTRAINTS")
@@ -393,7 +398,7 @@ class InstalledNativeEvaluationVerifier:
                 return result("ADJ_GATE_UNSATISFIED", projected["supervision"])
             expiry=min((expiry,*(value.expires_at for value in adjudications if value.gate_required)))
         if claims["ktp"].get("subject_kind") == "software_agent":
-            failure = self._software_gate(actual, claims["ktp"], now)
+            failure = self._software_gate(actual, claims["ktp"], now, projected["supervision"])
             if failure is not None:
                 return result(failure)
         if association.expires_at is not None:expiry=min(expiry,association.expires_at)
@@ -401,7 +406,7 @@ class InstalledNativeEvaluationVerifier:
 
 
 
-    def _software_gate(self, actual, proof, now):
+    def _software_gate(self, actual, proof, now, supervision):
         if self.software_source is None:
             return "SOFTWARE_HISTORY_REQUIRED"
         try:
@@ -445,6 +450,12 @@ class InstalledNativeEvaluationVerifier:
                     or proof["e_trust"] is None
                     or not tier_allows_action(classify_trust_tier(proof["e_trust"]), action_class)):
                 return "SOFTWARE_TIER_RESTRICTED"
+            # Conditions may have worsened since this geometry was evaluated.
+            floor = declared_supervision_floor(
+                _parse_jcs_object(deployment), demand=capacity.demand,
+                decision_capacity=capacity.decision_effective_trust, capacity_known=capacity.capacity_known)
+            if _LEVELS.index(floor) > _LEVELS.index(supervision):
+                return "SOFTWARE_SUPERVISION_RAISED"
         except (ValidationError, TypeError, ValueError, KeyError):
             return "SOFTWARE_CORE_BINDING"
         return None
