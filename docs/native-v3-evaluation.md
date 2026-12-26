@@ -3,7 +3,14 @@
 This branch implements a provisional software-agent path against pinned RFC
 proposals. It is an API-only Library path. Source access, durable replay,
 readiness, remaining authorization and execution belong to installed adapters
-and the consuming product. The public package is still 2.1.0 pending cutover.
+and the consuming product. The public package is the prerelease `3.0.0.dev0`.
+
+In this guide, "the Service", "the host", "the caller" and "the consuming
+product" all mean the application that adopts the Library. They do not mean the
+`kinetic-trust-service` package, which only joins an application to its
+installed policy. That package's
+[list of duties](https://github.com/tamed-autonomy/kinetic-trust-service/blob/main/docs/duties.md)
+gathers them in one place.
 
 ## Flow
 
@@ -962,8 +969,9 @@ The named internal profile declares an aggregate count limit and stricter
 per-entry-class limits/capacities. Aggregate counts cannot exceed the aggregate
 limit; hard breaches across all hard classes together cannot exceed one.
 Per-class limits cannot exceed declared capacity and hard limits cannot exceed
-one. A previously blocked threshold requires the count to fall strictly below
-it. These are immutable current checks, not a durable lock manager. Actual
+one. Sponsorship reopens as soon as the current counts are within their limits;
+an earlier block stays in the authenticated history and adds no further delay.
+These are immutable current checks, not a durable lock manager. Actual
 opening and protected reservation of sponsor capital remain Service work.
 
 Select the verifier on `InstalledRootVerifier` and bind its exact profile digest

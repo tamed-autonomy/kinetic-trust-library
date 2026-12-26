@@ -6,6 +6,13 @@ RFC v3.0.0 pin. Install the `v3-proofs` extra for canonical JSON, schema and
 cryptographic operations. The prerelease still includes historical modules
 for the v2 examples. Native evaluation uses the v3 contracts throughout.
 
+In this guide, "the Service", "the host", "the caller" and "the consuming
+product" all mean the application that adopts the Library. They do not mean the
+`kinetic-trust-service` package, which only joins an application to its
+installed policy. That package's
+[list of duties](https://github.com/tamed-autonomy/kinetic-trust-service/blob/main/docs/duties.md)
+gathers them in one place.
+
 ## Provisional Celestial calculations
 
 `kinetic_trust_library.v3.celestial_profile` offers pure validity projection,
