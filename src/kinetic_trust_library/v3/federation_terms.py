@@ -98,3 +98,29 @@ def profile_terms(body):
             raise ValidationError("invalid receiver Enforcement Class declaration")
         ratio(value["factor_ceiling"],name="class factor ceiling",maximum=1)
     return body
+
+
+def visible_federation_factors(agreement, *, reader_zone):
+    """Project §5.1 factors from an authenticated agreement for a party's subject.
+
+    The provider establishes the reader's membership and the applicable
+    agreement version. No non-factor terms are returned. An unsigned or void
+    clause supplies no factor. A missing direction is never reciprocal.
+    """
+    agreement_terms(agreement)
+    if not name(reader_zone) or reader_zone not in agreement["signed_by"]:
+        raise ValidationError("federation disclosure requires a subject of either party")
+
+    def factor(value):
+        declared = ratio(value, name="declared federation factor")
+        return declared if declared <= 1 else None
+
+    visible = {}
+    for term in agreement["directions"]:
+        if term["signed_by"] != term["to_zone"]:
+            continue
+        values = {"factor": factor(term["factor"])}
+        for field in ("factors_by_action_class", "factors_by_substrate_profile"):
+            values[field] = {scope: factor(value) for scope, value in term[field].items()}
+        visible[(term["from_zone"], term["to_zone"])] = values
+    return visible

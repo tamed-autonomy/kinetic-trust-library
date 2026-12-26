@@ -65,6 +65,36 @@ class InstalledConsequentialEvidenceVerifier:
                 or type(p['algorithms']) is not list or not p['algorithms'] or any(type(n) is not str or n not in ('ES256','EdDSA') for n in p['algorithms'])
                 or len(set(p['algorithms']))!=len(p['algorithms'])):raise ValidationError('exact installed evidence declaration required')
 
+    def reconcile(self, assessments, *, actual_operation, consumption_decision_bytes, evaluated_at):
+        """Summarize current observations for one attempt, without releasing a reservation.
+
+        The caller supplies the complete authenticated inventory. A status,
+        timeout or denial contributes no observation. Mixing attempts, intervals,
+        policies or contradictory records cannot establish a definite outcome.
+        """
+        if type(assessments) is not tuple or not _time(evaluated_at):
+            raise ValidationError("immutable observations and a trusted evaluation time required")
+        operation = canonical_demand_operation_bytes(actual_operation)
+        decision = _digest(parse_software_decision(consumption_decision_bytes), self.algorithm)
+        states = set()
+        attempt = None
+        for item in assessments:
+            if (type(item) is not ConsequentialEvidenceAssessment or item.verifier is not self
+                    or not item.verified or item.operation_bytes != operation
+                    or item.checked_at != evaluated_at or item.expires_at <= evaluated_at):
+                return "unknown"
+            record = _parse_jcs_object(item.record_bytes)
+            source = _parse_jcs_object(item.source_state_bytes)
+            binding = (source["reservation"], source["required_interval"])
+            if (record["consumption_decision_digest"] != decision
+                    or (attempt is not None and attempt != binding)):
+                return "unknown"
+            attempt = binding
+            states.add(item.evidence_state)
+        if states in ({"dispatched", "effect_confirmed"}, {"dispatched", "no_effect"}):
+            states.remove("dispatched")
+        return next(iter(states)) if len(states) == 1 else "unknown"
+
     def evaluate(self,record_bytes,*,actual_operation,consumption_decision_bytes,evaluated_at,clock_healthy):
         import rfc8785
         if not _time(evaluated_at) or clock_healthy is not True:raise ValidationError('current healthy trusted evidence clock required')

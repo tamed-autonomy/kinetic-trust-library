@@ -39,6 +39,9 @@ class RevisedSoftwareSourceTests(unittest.TestCase):
                     actual['requestBindingMatches']=body['request_binding']==inputs['actualRequestBinding'] and body['request_digest']=='sha256:'+hashlib.sha256(rfc8785.dumps(inputs['actualRequestBinding'])).hexdigest()
                     actual['proofDigestMatches']=body['proof_digest']=='sha256:'+hashlib.sha256(inputs['ordinaryProof'].encode('ascii')).hexdigest()
                 self.assertEqual(actual,case['expect']['cryptographicChecks'])
+                self.assertEqual('allow' if all(actual.values()) else 'deny',case['expect']['decision'])
+                if 'supervision' in case['expect']:
+                    self.assertEqual(body['result']['supervision'],case['expect']['supervision'])
                 self.assertFalse(verified.complete_consumption_verified);self.assertFalse(verified.action_permitted)
                 # The source's ordinary proof is an opaque crypto fixture,
                 # deliberately outside the real ordinary authorization schema.

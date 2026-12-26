@@ -74,6 +74,22 @@ class FederatedSponsorshipAssessment:
     def __init__(self,*args,**kwargs):raise TypeError("cross-zone sponsorship requires installed verification")
 
 
+def receiver_collateral(*, stake_amount, opening_factor, current_factor):
+    """Project the fixed collateral half at the receiver's bounded measure.
+
+    This is accounting for an independently verified, active bond. The stake
+    is the original absolute amount, never a percentage of a later balance.
+    """
+    from .imported_standing import FederationFactorProjection
+    if any(type(f) is not FederationFactorProjection or f.applied_factor is None
+           for f in (opening_factor, current_factor)):
+        raise ValidationError("receiver collateral requires two admissible directional factors")
+    stake = ratio(stake_amount, name="original sponsorship stake", maximum=50)
+    if not stake:
+        raise ValidationError("an active bond requires positive stake")
+    return stake * min(opening_factor.applied_factor, current_factor.applied_factor) / 2
+
+
 def _commitments(items):
     if type(items) is not list or len(items)>4096:raise ValidationError("complete bounded home capital inventory required")
     values=[]
@@ -200,7 +216,8 @@ class InstalledFederatedSponsorshipVerifier:
             and body["start_time"]<=evaluated_at<ends and not current["lent_withdrawn"] and target.for_cause_state=="none"
             and dict(capital.bonds)[state["bond_id"]].phase=="active")
         basis=None if not active else min(opening_measure,measure)
-        collateral=Fraction(0) if not active else stake*min(first["factor"].applied_factor,latest["factor"].applied_factor)/2
+        collateral=Fraction(0) if not active else receiver_collateral(
+            stake_amount=stake, opening_factor=first["factor"], current_factor=latest["factor"])
         expiry=state["expires_at"] if not active else min(state["expires_at"],latest["expires_at"],ends)
         import rfc8785
         def exact(value):return None if value is None else dict(n=str(value.numerator),d=str(value.denominator))
@@ -228,4 +245,4 @@ class InstalledFederatedSponsorshipVerifier:
         return result
 
 
-__all__=("AuthenticatedFederatedSponsorshipContext","FederatedSponsorshipAssessment","InstalledFederatedSponsorshipVerifier")
+__all__=("receiver_collateral","AuthenticatedFederatedSponsorshipContext","FederatedSponsorshipAssessment","InstalledFederatedSponsorshipVerifier")
