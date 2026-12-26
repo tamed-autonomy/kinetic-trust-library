@@ -3,8 +3,8 @@
 Hand-back section 7 places the reissue minimum, escalation cap, window, ledger
 owner, acknowledgment ceiling, default endpoint and recipients in the deployment
 profile. A policy may be stricter than its declaration, never looser. The
-declared ledger retention and capacity bindings are not compared here: the
-specification does not say whether retention is a floor or a limit.
+declared ledger retention is not compared here: the specification does not say
+whether it is a floor or a limit.
 """
 from kinetic_trust_library.errors import ValidationError
 
@@ -31,6 +31,18 @@ def check_declared_hand_back(deployment, *, classes=None, window_seconds=None, l
         raise ValidationError("ledger owner differs from the declared hand-back ledger")
     if default_endpoint is not None and default_endpoint != declared["default_endpoint"]:
         raise ValidationError("default endpoint differs from the declared hand-back endpoint")
+
+
+def check_declared_capacity_binding(deployment, recipient, binding):
+    """Capacity evidence must come from the source declared for this recipient.
+
+    A bootstrap refusal may go to an endpoint that is not a listed recipient. The
+    profile then names no binding for it, so there is nothing to compare.
+    """
+    recipients = deployment.get("hand_back", {}).get("recipients", ())
+    declared = {item["capacity_binding"] for item in recipients if item["recipient"] == recipient}
+    if declared and binding not in declared:
+        raise ValidationError("capacity binding differs from the one declared for this recipient")
 
 
 def recipient_is_declared(deployment, recipient):

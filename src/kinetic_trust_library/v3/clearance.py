@@ -229,7 +229,7 @@ class InstalledClearanceVerifier:
             expiry=s["expires_at"] if management is None else min(s["expires_at"],management.expires_at)
             if lease is not None and lease.expires_at is not None:expiry=min(expiry,lease.expires_at)
             return result("CLEARANCE_PROOF_EXPIRED","Expired",expiry)
-        if s["lease"] is None and self.proof_expiry_verifier is not None:
+        if s["lease"] is None and management is not None:
             # Absence is an authenticated current registry fact, not a lease
             # with invented dates or revocation flags. Contradictory retained
             # intent and malformed relation facts cannot enter routine refresh.

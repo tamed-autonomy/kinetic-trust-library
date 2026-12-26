@@ -136,8 +136,9 @@ class InstalledRepairVerifier:
             previous=Fraction(as_decimal(entry["previous_delta"],name="previous breach delta"))
             applied=max(Fraction(as_decimal(declared["delta"],name="declared delta")),previous)
             # Each entry: breach time, claimed earlier reduction, own reduction,
-            # and the larger reduction a later record applied from its anchor.
-            reductions.append([entry["breached_at"],previous,applied,None,applied])
+            # the larger reduction a later record applied from its anchor, standing.
+            standing=Fraction(as_decimal(entry["standing_at_breach"],name="standing at breach"))
+            reductions.append([entry["breached_at"],previous,applied,None,applied,standing])
             record=entry["record_facts"]
             if record is None:
                 ceiling=initial if ceiling is None else min(ceiling,initial)
@@ -157,7 +158,7 @@ class InstalledRepairVerifier:
             projection=project_reentry(ReconciliationFacts(**converted))
             if projection.record_valid:
                 if projection.anchored_at>evaluated_at:raise ValidationError("future reconciliation anchor")
-                reductions[-1][3:]=[projection.anchored_at,Fraction(projection.delta)]
+                reductions[-1][3:5]=[projection.anchored_at,Fraction(projection.delta)]
                 current=projection.ceiling
                 if "ceiling_lift" in profile:
                     import rfc8785
@@ -177,10 +178,12 @@ class InstalledRepairVerifier:
                 ceiling=initial if ceiling is None else min(ceiling,initial)
             projections.append((entry["breach_anchor"],projection))
         # KTP-REPAIR: a repeated breach on one lineage is reduced by no less than
-        # the reduction applied to the one before it.
-        for at,previous,_,_,_ in reductions:
+        # the reduction applied to the one before it. A breach lowers standing at
+        # once, so within one second the lower standing belongs to the later breach.
+        reductions.sort(key=lambda item:(item[0],-item[5],item[2],item[1]))
+        for index,(at,previous,*_) in enumerate(reductions):
             earlier=[final if anchored is not None and anchored<=at else own
-                     for began,_,own,anchored,final in reductions if began<at]
+                     for _,_,own,anchored,final,_ in reductions[:index]]
             if earlier and previous<max(earlier):
                 raise ValidationError("repeat breach understates the reduction applied to an earlier breach")
         eligible=all(value is not None and value.record_valid for _,value in projections)

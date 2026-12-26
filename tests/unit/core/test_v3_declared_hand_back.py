@@ -53,6 +53,48 @@ class DeclaredHandBackTests(unittest.TestCase):
                                         clock_healthy=True)
             self.assertIs(result.valid, valid)
 
+    def test_template_with_an_undeclared_recipient_cannot_support_clearance(self):
+        """Clearance relies on the template, so an unusable return path must fail there first."""
+        from kinetic_trust_library.v3.demand_supplier import _digest
+        from tests.unit.core.test_v3_hand_back_template import fixture
+        verifier, state, _, _, operation, now, _ = fixture()
+        for recipient, valid in (("channel:delegator", True), ("channel:other", False)):
+            hand_back = self.declare(verifier.hand_back_verifier, recipients=[
+                dict(recipient=recipient, capacity_binding="capacity:declared")])
+            state["deployment_digest"] = _digest(json.loads(hand_back.deployment_profile_bytes), "sha256")
+            evaluate = lambda: replace(verifier, hand_back_verifier=hand_back).evaluate(
+                template_digest=_digest(state["template"], "sha256"), actual_operation=operation, evaluated_at=now,
+                clock_healthy=True)
+            with self.subTest(recipient=recipient):
+                if valid:
+                    evaluate()
+                else:
+                    with self.assertRaisesRegex(ValidationError, "not declared"):
+                        evaluate()
+
+    def test_delivery_uses_the_declared_capacity_binding(self):
+        import rfc8785
+        from kinetic_trust_library.v3.demand_supplier import _digest
+        from tests.unit.core.test_v3_installed_delivery import add_attempt, fixture
+        for declared, delivered in (("capacity:declared", True), ("capacity:exhausted", False)):
+            verifier, state, hand_back_state, wire, operation, now = args = fixture()
+            add_attempt(args, accepted=True)
+            cap = json.loads(verifier.profile_bytes)["classes"]["Coordination"]["escalation_cap"]
+            hand_back = self.declare(
+                verifier.hand_back_verifier,
+                classes={name: dict(TERMS, escalation_cap=cap) for name in DECLARED["classes"]},
+                recipients=[dict(recipient="channel:delegator", capacity_binding=declared)])
+            state["deployment_digest"] = hand_back_state["deployment_digest"] = _digest(
+                json.loads(hand_back.deployment_profile_bytes), "sha256")
+            evaluate = lambda: replace(verifier, hand_back_verifier=hand_back).evaluate(
+                rfc8785.dumps(wire), actual_operation=operation, evaluated_at=now, clock_healthy=True)
+            with self.subTest(declared=declared):
+                if delivered:
+                    self.assertTrue(evaluate().effort_current)
+                else:
+                    with self.assertRaisesRegex(ValidationError, "capacity"):
+                        evaluate()
+
     def test_hysteresis_window_floor_and_ledger_owner(self):
         from tests.unit.core.test_v3_installed_hysteresis import fixture
         verifier = fixture()[0]
@@ -81,6 +123,13 @@ class DeclaredHandBackTests(unittest.TestCase):
                 name: dict(TERMS, escalation_cap=declared) for name in DECLARED["classes"]})
             build = lambda: replace(verifier, hand_back_verifier=hand_back)
             build() if declared == cap else self.assert_differs(build)
+
+    def test_bootstrap_refusal_terms_and_default_endpoint(self):
+        from tests.unit.core.test_v3_bootstrap_hand_back import fixture
+        verifier = fixture()["v"]
+        self.declare(verifier)
+        self.assert_differs(lambda: self.declare(verifier, classes=self.classes(ack_sla_seconds=59)))
+        self.assert_differs(lambda: self.declare(verifier, default_endpoint="channel:other"))
 
     def test_mint_refusal_default_endpoint(self):
         from tests.unit.core.test_v3_mint_stop import fixture
