@@ -102,7 +102,8 @@ class BoundaryTests(unittest.TestCase):
         from kinetic_trust_library.v3.core_claims import NativeCoreClaimsSource
         from kinetic_trust_library.v3.demand_supplier import _digest
         f=fixture();original=f["outward"]
-        v,p,op,state,calls,vectors=self.fixture(json.loads(original.context.deployment_profile_bytes),json.loads(original.context.operation_bytes))
+        flat=json.loads(original.context.deployment_profile_bytes);del flat["enclosure"]
+        v,p,op,state,calls,vectors=self.fixture(flat,json.loads(original.context.operation_bytes))
         raw=rfc8785.dumps(p)
         class Soul:
             def query(self,*,required_frameworks,**kwargs):return tuple(AuthenticatedSoulResponse(name,"clear",b"modeled-clear") for name in required_frameworks)

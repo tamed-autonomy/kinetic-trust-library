@@ -28,7 +28,7 @@ from .demand_operation import digest_demand_operation
 from .installed_standing import NativeStandingAssessment
 from .installed_soul import NativeSoulAssessment
 from .installed_environment import NativeEnvironmentAssessment
-from .enclosure import EnclosureInputs, NativeEnclosureAssessment, _profile as _enclosure_profile
+from .enclosure import EnclosureInputs, NativeEnclosureAssessment, check_declared_enclosure, _profile as _enclosure_profile
 from .boundary import BoundaryAssessment
 from .installed_repair import _profile as _repair_profile
 from .installed_ambient_repair import _profile as _ambient_profile
@@ -56,12 +56,14 @@ class NativeCoreContext:
             raise ValidationError("native Core context is invalid")
         validate_native_capabilities(_parse_jcs_object(self.deployment_profile_bytes),execution_profile=self.execution_profile)
         from .deployment_declaration import validate_deployment_declaration
-        validate_deployment_declaration(self.deployment_profile_bytes)
+        deployment=validate_deployment_declaration(self.deployment_profile_bytes)
         digest_demand_operation(_parse_jcs_object(self.operation_bytes), algorithm=self.algorithm)
+        enclosure=None
         if self.enclosure_profile_bytes is not None:
             if type(self.enclosure_profile_bytes) is not bytes:
                 raise ValidationError("enclosure profile must be immutable installed bytes")
-            _enclosure_profile(self.enclosure_profile_bytes)
+            enclosure=_enclosure_profile(self.enclosure_profile_bytes)
+        check_declared_enclosure(deployment,enclosure)
         if self.repair_profile_bytes is not None:
             if type(self.repair_profile_bytes) is not bytes:raise ValidationError("repair profile must be immutable installed bytes")
             _repair_profile(self.repair_profile_bytes)

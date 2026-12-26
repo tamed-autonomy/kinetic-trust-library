@@ -116,6 +116,21 @@ def _profile(raw):
     return profile
 
 
+def check_declared_enclosure(deployment, profile):
+    """Match the selected profile with the ring's declared Enclosure Domain.
+
+    KTP-ZONES makes the domain take part in every evaluation of a ring at depth
+    1 or more. The deployment declares it there and omits it at depth 0.
+    """
+    declared = deployment.get("enclosure")
+    nested = profile is not None and profile["depth"] > 0
+    if (declared is not None) != nested:
+        raise ValidationError("a ring below depth zero must declare and select its enclosure; a top-level ring has none")
+    if nested and any(Fraction(as_decimal(profile[name], name=name)) != Fraction(as_decimal(declared[name], name=name))
+                      for name in ("reach", "attenuation_per_class_step")):
+        raise ValidationError("enclosure profile differs from the declared enclosure")
+
+
 @dataclass(frozen=True, slots=True)
 class InstalledEnclosureVerifier:
     deployment_profile_bytes: bytes

@@ -607,6 +607,12 @@ Returned classes must be nondecreasing inward, and inner reach must be positive
 in both profile and registry. The Library checks these bindings and retains
 the full authenticated body/source evidence in a sealed assessment.
 
+A deployment that declares `enclosure` must select a profile at depth one or
+more with the same `reach` and `attenuation_per_class_step`, and a nested
+profile requires that declaration. `NativeCoreContext` rejects a mismatch, the
+native evaluator refuses a top-level proof policy for such a deployment, and
+person claims fail closed because that path has no enclosure input.
+
 Select the same `enclosure_profile_bytes` in `NativeCoreContext`, then pass the
 sealed assessment to `project_classified_native_core(..., enclosure=...)`.
 After clear Soul, the Core requires exact deployment, invocation, time, profile

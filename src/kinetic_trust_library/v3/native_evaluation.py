@@ -115,6 +115,9 @@ class InstalledNativeEvaluationVerifier:
         from .deployment_declaration import validate_deployment_declaration
         validate_native_capabilities(_parse_jcs_object(deployment),execution_profile=self.execution_profile)
         validate_deployment_declaration(deployment)
+        depth=_parse_jcs_object(self.association_verifier.proof_verifier.expected_context_bytes)["ring_depth"]
+        if "enclosure" in _parse_jcs_object(deployment) and depth==0:
+            raise ValidationError("a declared enclosure requires a nested proof policy")
         normative=self.normative_demand_verifier
         if (normative is not None)!=(self.normative_classifier_profile_bytes is not None):
             raise ValidationError("native normative demand requires its selected classifier profile")

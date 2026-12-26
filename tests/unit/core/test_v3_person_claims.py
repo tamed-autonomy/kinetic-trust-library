@@ -7,7 +7,7 @@ from importlib.util import find_spec
 from kinetic_trust_library.errors import ValidationError
 
 
-def fixture(declared_boundary=False):
+def fixture(declared_boundary=False,enclosure=None):
     import rfc8785
     from tests.unit.core.test_v3_installed_person_standing import fixture as standing_fixture
     from kinetic_trust_library.v3.installed_soul import InstalledSoulVerifier,AuthenticatedSoulResponse
@@ -16,6 +16,7 @@ def fixture(declared_boundary=False):
     from tests.unit.core._v3_declaration_fixture import declare_bmc_labels
     declare_bmc_labels(dp)
     dp["peer_share"]=0;dp["external_root"]["hop_bound"]=4
+    if enclosure is not None:dp["enclosure"]=enclosure
     dp["boundary"]=dict(resources=["resource:a"],entitled_subjects=["person"],affected_outside=[],jurisdictions=["test"],authority_limits=["approved scope"])
     f=standing_fixture(dp);raw=f["v"].deployment_profile_bytes
     if not declared_boundary:
