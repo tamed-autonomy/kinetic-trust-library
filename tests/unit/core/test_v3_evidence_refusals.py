@@ -85,6 +85,14 @@ class EvidenceRefusalTests(unittest.TestCase):
         result = installed.evaluate(change_policy=gate)
         self.assertEqual((result.reason, result.supervision), ("SOVEREIGNTY_CONSTRAINT", "silent_veto"))
 
+    def test_valid_result_names_every_check_that_was_not_installed(self):
+        installed = self.installed()
+        result = installed.evaluate()
+        self.assertEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
+        self.assertEqual(result.checks_not_installed, (
+            "adjudication", "ambient", "federation", "normative_demand", "readiness_threshold", "repair"))
+        self.assertNotIn("federation", self.installed(federated=True).evaluate().checks_not_installed)
+
     def test_source_outages_give_a_recorded_restrictive_result(self):
         installed = self.installed()
 

@@ -68,6 +68,20 @@ class NativeEvaluationResult:
     def __init__(self,*args,**kwargs):
         raise TypeError("native evaluation results are derived by an installed verifier")
 
+    @property
+    def checks_not_installed(self) -> tuple[str, ...]:
+        """Name the optional checks this deployment left out, whatever the result.
+
+        Their absence is permitted. It says nothing about whether they would pass.
+        """
+        policy = self.verifier
+        installed = dict(
+            adjudication=policy.adjudication_verifier or policy.adjudication_verifiers,
+            ambient=policy.ambient_verifier, boundary=policy.boundary_verifier,
+            federation=policy.federation_verifier, normative_demand=policy.normative_demand_verifier,
+            readiness_threshold=policy.readiness_verifier.threshold_policy, repair=policy.repair_verifier)
+        return tuple(name for name, value in installed.items() if not value)
+
 
 @dataclass(frozen=True, slots=True)
 class InstalledNativeEvaluationVerifier:

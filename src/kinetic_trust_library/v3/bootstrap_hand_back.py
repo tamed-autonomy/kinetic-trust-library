@@ -7,6 +7,7 @@ policy declaration, accountable recipient/key, independent routes and ciphertext
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
+from .hand_back_declaration import check_declared_hand_back
 from .hand_back import _wire_validator,_instant,_sealed_delivery
 from .hand_back_template import validate_return_path
 from .trust_proof_json import _parse_jcs_object
@@ -76,7 +77,8 @@ class InstalledBootstrapHandBackVerifier:
         if (type(self.deployment_profile_bytes) is not bytes or type(self.profile_bytes) is not bytes
                 or self.algorithm not in ("sha256","sha384") or not callable(getattr(self.context_source,"resolve",None))):
             raise ValidationError("invalid installed bootstrap hand-back verifier")
-        _parse_jcs_object(self.deployment_profile_bytes);p=_profile(_parse_jcs_object(self.profile_bytes))
+        p=_profile(_parse_jcs_object(self.profile_bytes))
+        check_declared_hand_back(_parse_jcs_object(self.deployment_profile_bytes),classes=p["classes"],default_endpoint=p["default_endpoint"])
         hv=self.hysteresis_verifier
         if ("hysteresis_profile_digest" in p)!=(hv is not None):raise ValidationError("bootstrap hysteresis selection must be symmetric")
         if hv is not None:

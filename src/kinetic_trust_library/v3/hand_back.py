@@ -13,6 +13,7 @@ from functools import lru_cache
 from importlib.resources import files
 import hashlib,json,re
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
+from .hand_back_declaration import check_declared_hand_back, recipient_is_declared
 from .root_lifecycle import _time
 from .trust_proof_json import _parse_jcs_object
 from .demand_supplier import _digest
@@ -128,7 +129,8 @@ class InstalledHandBackVerifier:
         if (type(self.deployment_profile_bytes) is not bytes or type(self.profile_bytes) is not bytes
                 or self.algorithm not in ("sha256","sha384") or not callable(getattr(self.context_source,"resolve",None))):
             raise ValidationError("invalid installed hand-back verifier")
-        _parse_jcs_object(self.deployment_profile_bytes);p=_profile(_parse_jcs_object(self.profile_bytes))
+        p=_profile(_parse_jcs_object(self.profile_bytes))
+        check_declared_hand_back(_parse_jcs_object(self.deployment_profile_bytes),classes=p["classes"])
         if ("hysteresis_profile_digest" in p)!=(self.hysteresis_verifier is not None):
             raise ValidationError("hand-back hysteresis selection must be symmetric")
         if self.hysteresis_verifier is not None:
@@ -219,6 +221,8 @@ class InstalledHandBackVerifier:
         recipient=t["recipient"]
         if w["recipient"]!={k:recipient[k] for k in ("endpoint","ack_sla_seconds")}:
             raise ValidationError("wire recipient differs from registered template")
+        if not recipient_is_declared(_parse_jcs_object(self.deployment_profile_bytes),recipient["endpoint"]):
+            raise ValidationError("recipient is not declared by the deployment")
         repair=t["repair"]
         if w["repair"]!=repair["ref"]:
             raise ValidationError("registered repair route must answer the same subject")

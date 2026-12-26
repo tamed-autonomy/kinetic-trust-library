@@ -6,6 +6,7 @@ ledger append, escalation, acknowledgment or permission is performed here.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .hand_back_declaration import check_declared_hand_back
 from .hand_back import InstalledHandBackVerifier
 from .bootstrap_hand_back import InstalledBootstrapHandBackVerifier
 from .delivery_effort import project_delivery_effort
@@ -72,6 +73,8 @@ class InstalledHandBackDeliveryVerifier:
         p=_profile(_parse_jcs_object(self.profile_bytes));hb=self.hand_back_verifier;hp=_parse_jcs_object(hb.profile_bytes)
         if p["zone"]!=hp["zone"] or p["hand_back_profile_digest"]!=_digest(hp,hb.algorithm):
             raise ValidationError("delivery policy differs from original installed hand-back policy/zone")
+        check_declared_hand_back(_parse_jcs_object(hb.deployment_profile_bytes),
+            classes={kind:dict(escalation_cap=q["escalation_cap"]) for kind,q in p["classes"].items()})
         if type(hb) is InstalledBootstrapHandBackVerifier and p["formula"]!="anchored-retry-and-escalation-v2":
             raise ValidationError("bootstrap delivery requires explicit v2 request-origin policy")
 

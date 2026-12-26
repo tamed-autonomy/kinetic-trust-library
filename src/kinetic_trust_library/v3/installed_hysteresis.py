@@ -6,6 +6,7 @@ projection neither appends records nor implements a lease or standing sanction.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .hand_back_declaration import check_declared_hand_back
 from .hand_back_hysteresis import profile_terms,project_hysteresis,_at
 from .trust_proof_json import _parse_jcs_object
 from .demand_supplier import _digest
@@ -53,7 +54,9 @@ class InstalledHandBackHysteresisVerifier:
         if (type(self.deployment_profile_bytes) is not bytes or type(self.profile_bytes) is not bytes
                 or self.algorithm not in ("sha256","sha384") or not callable(getattr(self.context_source,"resolve",None))):
             raise ValidationError("invalid installed hysteresis verifier")
-        _parse_jcs_object(self.deployment_profile_bytes);profile_terms(_parse_jcs_object(self.profile_bytes))
+        p=profile_terms(_parse_jcs_object(self.profile_bytes))
+        check_declared_hand_back(_parse_jcs_object(self.deployment_profile_bytes),window_seconds=p["window_seconds"],ledger_owner=p["ledger_owner"],
+            classes={kind:dict(minimum_reissue_seconds=c["minimum_seconds"]) for kind,c in p["classes"].items()})
 
     def evaluate(self,*,actual_operation,evaluated_at,clock_healthy):
         if not _time(evaluated_at) or clock_healthy is not True:raise ValidationError("current hysteresis requires healthy trusted time")
