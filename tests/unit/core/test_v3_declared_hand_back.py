@@ -6,15 +6,7 @@ import json
 import unittest
 
 from kinetic_trust_library.errors import ValidationError
-
-TERMS = dict(reissue_min_seconds=10, escalation_cap=2, window_seconds=100, ack_sla_seconds=60)
-DECLARED = dict(
-    default_endpoint="channel:default",
-    recipients=[dict(recipient="channel:delegator", capacity_binding="capacity:declared")],
-    classes={name: dict(TERMS) for name in ("logistics", "coordination", "relational")},
-    decision_review=dict(sampling_rate=0.1, triggers=["incident"], uniform_approval_threshold=20),
-    ledger=dict(owner="authority:hysteresis", retention_days=30),
-)
+from tests.unit.core._v3_hand_back_declaration import DECLARED, TERMS
 
 
 @unittest.skipUnless(all(find_spec(n) for n in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs")
@@ -31,6 +23,35 @@ class DeclaredHandBackTests(unittest.TestCase):
     def assert_differs(self, build):
         with self.assertRaisesRegex(ValidationError, "declared hand-back"):
             build()
+
+    def test_every_hand_back_policy_requires_the_declaration(self):
+        """Installing the capability claims it, so the deployment must declare it."""
+        import rfc8785
+        from tests.unit.core import (test_v3_bootstrap_hand_back, test_v3_hand_back, test_v3_installed_decision_review,
+                                     test_v3_installed_hysteresis)
+        installed = dict(
+            hand_back=test_v3_hand_back.fixture()[0], bootstrap=test_v3_bootstrap_hand_back.fixture()["v"],
+            hysteresis=test_v3_installed_hysteresis.fixture()[0],
+            decision_review=test_v3_installed_decision_review.fixture()[0])
+        for name, verifier in installed.items():
+            deployment = json.loads(verifier.deployment_profile_bytes)
+            deployment.pop("hand_back", None)
+            with self.subTest(policy=name), self.assertRaisesRegex(ValidationError, "hand_back declaration"):
+                replace(verifier, deployment_profile_bytes=rfc8785.dumps(deployment))
+
+    def test_decision_review_schedule(self):
+        from tests.unit.core.test_v3_installed_decision_review import fixture
+        verifier = fixture()[0]
+        profile = json.loads(verifier.profile_bytes)
+        rate = profile["sampling_rate"]["numerator"] / profile["sampling_rate"]["denominator"]
+        matching = dict(sampling_rate=rate, triggers=profile["outcome_triggers"],
+                        uniform_approval_threshold=profile["uniform_approval_threshold"])
+        declare = lambda **changes: self.declare(verifier, decision_review=dict(matching, **changes))
+        declare()
+        declare(sampling_rate=rate / 2, uniform_approval_threshold=matching["uniform_approval_threshold"] + 1)
+        self.assert_differs(lambda: declare(triggers=[*matching["triggers"], "another-outcome"]))
+        self.assert_differs(lambda: declare(uniform_approval_threshold=matching["uniform_approval_threshold"] - 1))
+        self.assert_differs(lambda: declare(sampling_rate=(1 + rate) / 2))
 
     def test_class_floor_and_acknowledgment_ceiling(self):
         from tests.unit.core.test_v3_hand_back import fixture

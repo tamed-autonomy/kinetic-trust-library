@@ -1544,6 +1544,14 @@ Operational Source exceptions propagate rather than inventing a recipient or
 clearance. Service owns durable escrow, retry/escalation, actual receipt/ack and
 failure recording; this verifier performs none of those effects.
 
+An installed hand-back, bootstrap, hysteresis, delivery, mint-stop or
+decision-review policy claims the capability, so the deployment profile must
+have a `hand_back` section and construction fails without it. Each policy may be
+stricter than the declared class terms, window, ledger owner, default endpoint
+and review schedule, never looser. The recipient and its capacity binding must be
+the declared ones. Declared ledger retention is not compared, because the
+specification does not say whether it is a floor or a limit.
+
 This is primary-recipient record validation, not the complete hand-back capability.
 Clearance/lease validation, routine expiry versus adverse environment failure,
 adjudicated hysteresis, relational reissue/replay, unmanaged/demotion transitions,

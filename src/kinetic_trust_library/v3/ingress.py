@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from kinetic_trust_library._decimal import as_decimal
+from ._source_outage import note_outage
 from .trust_proof_json import _parse_jcs_object
 from .root_lifecycle import _time
 
@@ -98,7 +99,8 @@ class InstalledIngressVerifier:
             return result()
         try:
             source = self.topology_source.resolve(context_bytes=self.context_bytes, evaluated_at=now)
-        except IngressUnavailable:
+        except IngressUnavailable as error:
+            note_outage("ingress", error)
             return result()
         if (type(source) is not AuthenticatedIngressContext or type(source.state_bytes) is not bytes
                 or type(source.evidence_bytes) is not bytes or not source.evidence_bytes):
@@ -181,7 +183,8 @@ class InstalledIngressVerifier:
                 previous = assessed.receipt_digest
                 expiry = min(expiry, receipt["exp"])
                 verified.append(assessed)
-        except IngressUnavailable:
+        except IngressUnavailable as error:
+            note_outage("ingress", error)
             return result()
         except (IngressReceiptInvalid, ValueError, ValidationError, ProofFormatError, KeyError, TypeError, UnicodeError, RecursionError):
             values["reason"] = "INGRESS_INVALID"

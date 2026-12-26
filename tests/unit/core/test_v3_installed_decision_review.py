@@ -10,7 +10,8 @@ def fixture(operation=None,deployment=None,zone="zone-a"):
     from kinetic_trust_library.v3.demand_operation import digest_demand_operation
     from tests.unit.core.test_v3_reissue import fixture as base
     _,_,_,op,now,_=base(operation,deployment,zone=zone);p=profile();p["zone"]=zone
-    dp=dict(id="deployment:review") if deployment is None else deployment
+    from tests.unit.core._v3_hand_back_declaration import DECLARED
+    dp=dict(id="deployment:review",hand_back=DECLARED) if deployment is None else deployment
     e=event(actor=op["actor"])
     s=dict(deployment_digest=_digest(dp,"sha256"),profile_digest=_digest(p,"sha256"),operation_digest=digest_demand_operation(op,algorithm="sha256"),
         decided_by="person:decider",zone=p["zone"],checked_at=now,expires_at=now+8,ledger_owner=p["ledger_owner"],append_protocol=p["append_protocol"],

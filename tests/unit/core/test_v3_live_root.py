@@ -87,7 +87,9 @@ class LiveRootTests(unittest.TestCase):
         inventory.stale=True
         self.assertEqual(verifier.verify(compact,now=now+1,clock_healthy=True).reason,"TP_INVARIANT")
         inventory.stale=False;inventory.unavailable=True
-        unavailable=verifier.verify(compact,now=now+1,clock_healthy=True)
+        with self.assertLogs("kinetic_trust_library.v3","WARNING") as logged:
+            unavailable=verifier.verify(compact,now=now+1,clock_healthy=True)
+        self.assertEqual([line.rsplit(": ")[-1] for line in logged.output],["RootInventoryUnavailable"])
         self.assertEqual(unavailable.reason,"TP_INVARIANT")
         self.assertEqual(unavailable.root_verification.reason,"ROOT_UNAVAILABLE")
         inventory.unavailable=False

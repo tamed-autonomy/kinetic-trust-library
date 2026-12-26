@@ -68,6 +68,8 @@ class ReadinessTests(unittest.TestCase):
             assessor_registry_digest=d("registry"),operations=[dict(operation_id=operation["operation"],scope=scope,
                 assessment_spec_digest=d("assessment-spec"),max_age_seconds=300,required_checks=["rollback","permissions"],assessor_ids=["assessor-1"])])
         deployment=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-v1.json").read_text())["deployment_profile"]
+        from tests.unit.core._v3_hand_back_declaration import DECLARED
+        deployment["hand_back"]=DECLARED
         # The modeled live history supports 36.02, not the published geometry's 45,
         # so a declared allow margin would correctly refuse demand 35. Declared
         # margins are exercised in test_v3_declared_margins.

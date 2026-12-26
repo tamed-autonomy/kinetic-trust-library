@@ -1,24 +1,28 @@
 """Keep installed hand-back policies within the deployment's declaration.
 
 Hand-back section 7 places the reissue minimum, escalation cap, window, ledger
-owner, acknowledgment ceiling, default endpoint and recipients in the deployment
-profile. A policy may be stricter than its declaration, never looser. The
-declared ledger retention is not compared here: the specification does not say
-whether it is a floor or a limit.
+owner, acknowledgment ceiling, default endpoint, recipients and decision-review
+schedule in the deployment profile. An implementation that claims the capability
+must declare them, so installing a policy without that section fails. A policy
+may be stricter than its declaration, never looser. The declared ledger retention
+is not compared here: the specification does not say whether it is a floor or a
+limit.
 """
+from fractions import Fraction
+
 from kinetic_trust_library.errors import ValidationError
 
 
 def check_declared_hand_back(deployment, *, classes=None, window_seconds=None, ledger_owner=None,
-                             default_endpoint=None):
-    """Compare only the settings this policy selects; an absent section declares none.
+                             default_endpoint=None, decision_review=None):
+    """Compare only the settings this policy selects.
 
     ``classes`` maps each consequence class to any of ``minimum_reissue_seconds``,
     ``ack_sla_seconds`` and ``escalation_cap``.
     """
     declared = deployment.get("hand_back")
     if declared is None:
-        return
+        raise ValidationError("an installed hand-back policy requires the deployment's hand_back declaration")
     for kind, selected in (classes or {}).items():
         terms = declared["classes"][kind.lower()]
         if (selected.get("minimum_reissue_seconds", terms["reissue_min_seconds"]) < terms["reissue_min_seconds"]
@@ -31,6 +35,12 @@ def check_declared_hand_back(deployment, *, classes=None, window_seconds=None, l
         raise ValidationError("ledger owner differs from the declared hand-back ledger")
     if default_endpoint is not None and default_endpoint != declared["default_endpoint"]:
         raise ValidationError("default endpoint differs from the declared hand-back endpoint")
+    if decision_review is not None:
+        terms, rate = declared["decision_review"], decision_review["sampling_rate"]
+        if (Fraction(rate["numerator"], rate["denominator"]) < Fraction(str(terms["sampling_rate"]))
+                or not set(terms["triggers"]) <= set(decision_review["outcome_triggers"])
+                or decision_review["uniform_approval_threshold"] > terms["uniform_approval_threshold"]):
+            raise ValidationError("decision review is looser than the declared hand-back schedule")
 
 
 def check_declared_capacity_binding(deployment, recipient, binding):
@@ -39,12 +49,11 @@ def check_declared_capacity_binding(deployment, recipient, binding):
     A bootstrap refusal may go to an endpoint that is not a listed recipient. The
     profile then names no binding for it, so there is nothing to compare.
     """
-    recipients = deployment.get("hand_back", {}).get("recipients", ())
-    declared = {item["capacity_binding"] for item in recipients if item["recipient"] == recipient}
+    declared = {item["capacity_binding"] for item in deployment["hand_back"]["recipients"]
+                if item["recipient"] == recipient}
     if declared and binding not in declared:
         raise ValidationError("capacity binding differs from the one declared for this recipient")
 
 
 def recipient_is_declared(deployment, recipient):
-    declared = deployment.get("hand_back")
-    return declared is None or any(item["recipient"] == recipient for item in declared["recipients"])
+    return any(item["recipient"] == recipient for item in deployment["hand_back"]["recipients"])

@@ -12,16 +12,20 @@ from kinetic_trust_library.errors import ValidationError
 _LOG = logging.getLogger("kinetic_trust_library.v3")
 
 
+def note_outage(name, error):
+    """Log an outage by type only. Its message may quote private evidence."""
+    _LOG.warning("%s source is unavailable: %s", name, type(error).__name__)
+
+
 def consult(name, call, /, *args, _declared=(), **facts):
     """Return the source's answer, or None after an outage.
 
     ``_declared`` lists failures the caller's adapter contract already defines.
-    Only the exception type is logged. Its message may quote private evidence.
     """
     try:
         return call(*args, **facts)
     except (ValidationError, *_declared):
         raise
     except Exception as error:
-        _LOG.warning("%s source is unavailable: %s", name, type(error).__name__)
+        note_outage(name, error)
         return None

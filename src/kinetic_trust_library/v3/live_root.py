@@ -82,11 +82,8 @@ class InstalledLiveRootVerifier:
                 object.__setattr__(value,name,member)
             object.__setattr__(value,"payload_bytes",payload_bytes)
             return value
-        try:
-            inventory=consult("root inventory",self.inventory_source.resolve,_declared=(RootInventoryUnavailable,),
-                context_bytes=self.context_bytes,evaluated_at=evaluated_at)
-        except RootInventoryUnavailable:
-            return result("ROOT_UNAVAILABLE")
+        inventory=consult("root inventory",self.inventory_source.resolve,context_bytes=self.context_bytes,
+            evaluated_at=evaluated_at)
         if (type(inventory) is not AuthenticatedRootInventory or type(inventory.complete_instruments) is not tuple
                 or any(type(raw) is not bytes for raw in inventory.complete_instruments)
                 or type(inventory.evidence_bytes) is not bytes or not inventory.evidence_bytes
