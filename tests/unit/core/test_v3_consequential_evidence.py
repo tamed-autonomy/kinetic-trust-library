@@ -7,7 +7,7 @@ import unittest
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
 
 
-def fixture(state='withheld'):
+def fixture(state='withheld',algorithm='sha256'):
     import hashlib,rfc8785
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
@@ -18,33 +18,34 @@ def fixture(state='withheld'):
     from tests.unit.core._v3_software_fixture import evidence_fixture
     from tests.unit.core.test_v3_software_decision_signature import fixture as software_fixture
     f=evidence_fixture();_,_,_,decision,software_sign=software_fixture()
-    decision.update(request_binding=f['state']['request_binding'],request_digest=_digest(f['state']['request_binding'],'sha256'))
+    f['state']['request_binding']['parameters_digest']=_digest(f['op']['parameters'],algorithm)
+    decision.update(request_binding=f['state']['request_binding'],request_digest=_digest(f['state']['request_binding'],algorithm))
     signed_decision=software_sign()
     p=dict(id='evidence:installed',version=1,zone='zone:software',formula='consequential-evidence-v1',
         protected_path='path:complete',recovery_boundary='recovery:actual',max_observation_age_seconds=10,
         sources={'source:observer':['withheld','dispatched','effect_confirmed','no_effect','unknown']},
-        issuer_ids=['issuer:evidence'],algorithms=['EdDSA','ES256'])
+        issuer_ids=['issuer:evidence'],algorithms=['EdDSA','ES384' if algorithm=='sha384' else 'ES256'])
     original=b'authenticated original observation from installed source'
-    observation=dict(source_id='source:observer',interval_start=100,interval_end=101,provenance_digest='sha256:'+hashlib.sha256(original).hexdigest())
+    observation=dict(source_id='source:observer',interval_start=100,interval_end=101,provenance_digest=algorithm+':'+hashlib.new(algorithm,original).hexdigest())
     marker=None
     if state=='withheld':observation['protected_path_coverage']=p['protected_path']
     if state!='unknown':marker=dict(kind={'withheld':'non_dispatch','dispatched':'dispatch','effect_confirmed':'effect','no_effect':'no_effect'}[state],value='marker:actual')
     body=dict(artifact_type='ktp-consequential-action-evidence-v1',request_id=f['op']['request_id'],
-        operation_fingerprint_digest=decision['request_digest'],consumption_decision_digest=_digest(json.loads(signed_decision),'sha256'),
+        operation_fingerprint_digest=decision['request_digest'],consumption_decision_digest=_digest(json.loads(signed_decision),algorithm),
         enforcement_destination=decision['request_binding']['enforcement_destination'],reservation_reference='reservation:effect',
-        reservation_digest=_digest({'reservation':'actual'},'sha256'),evidence_state=state,observation=observation)
+        reservation_digest=_digest({'reservation':'actual'},algorithm),evidence_state=state,observation=observation)
     if marker is not None:body['target_marker']=marker
     private=Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
     key=dict(kid='key:evidence',subject='issuer:evidence',zone_id=p['zone'],purpose=body['artifact_type'],alg='EdDSA',kty='OKP',crv='Ed25519',
         x=_segment(private.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)),not_before=90,not_after=200,revoked=False,source_ids=['source:observer'])
     keys={key['kid']:key}
-    source=dict(profile_digest=_digest(p,'sha256'),operation_digest=digest_demand_operation(f['op'],algorithm='sha256'),checked_at=102,expires_at=105,
+    source=dict(profile_digest=_digest(p,algorithm),operation_digest=digest_demand_operation(f['op'],algorithm=algorithm),checked_at=102,expires_at=105,
         recovery_boundary=p['recovery_boundary'],request_binding=decision['request_binding'],required_interval=dict(start=100,end=101),
         reservation=dict(reference=body['reservation_reference'],digest=body['reservation_digest']),recorder_evidence_digest=None,
         observed=dict(evidence_state=state,observation=deepcopy(observation),target_marker=deepcopy(marker)))
     class Source:
         def resolve(self,**kwargs):return AuthenticatedConsequentialEvidenceContext(rfc8785.dumps(source),rfc8785.dumps(keys),original)
-    v=InstalledConsequentialEvidenceVerifier(rfc8785.dumps(p),Source(),'sha256')
+    v=InstalledConsequentialEvidenceVerifier(rfc8785.dumps(p),Source(),algorithm)
     def sign(typ=body['artifact_type']):
         unsigned=rfc8785.dumps({k:v for k,v in body.items() if k!='signature'})
         message=(_segment(rfc8785.dumps(dict(alg='EdDSA',kid=key['kid'],typ=typ)))+'.'+_segment(unsigned)).encode()

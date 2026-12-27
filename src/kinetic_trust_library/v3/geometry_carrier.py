@@ -16,6 +16,7 @@ from .trust_proof_signature import trust_proof_signature_valid
 from .complete_proof_verifier import InstalledSchemaBundle
 from .decision_geometry import digest_geometry_body
 from .geometry_verifier import InstalledGeometryVerifier
+from .record_algorithms import record_algorithms, record_curves, record_key_valid
 from .request_binding import digest_canonical_request, digest_complete_proof
 from .root_lifecycle import _time
 
@@ -28,6 +29,11 @@ def _bundle():
         "decision-geometry-carrier-v1.json","decision-geometry-v1.json",
         "request-binding-v1.json","request-proof-association-v1.json")]
     return InstalledSchemaBundle(tuple(rfc8785.dumps(s) for s in schemas),schemas[0]["$id"])
+
+
+def carrier_jwk(key):
+    """Spell a carrier registry entry, which names its `curve`, as a JWK."""
+    return {**key,"kty":"OKP" if key.get("alg")=="EdDSA" else "EC","crv":key.get("curve")}
 
 
 @dataclass(frozen=True,slots=True,init=False)
@@ -52,8 +58,14 @@ class InstalledGeometryCarrierVerifier:
                 or type(self.geometry_verifier) is not InstalledGeometryVerifier
                 or type(self.installed_algorithms) is not tuple):
             raise ValidationError("installed geometry carrier policy is invalid")
+        if not set(self.installed_algorithms)<=record_algorithms(self.curves):
+            raise ValidationError("installed geometry carrier algorithms do not fit the deployment's strength")
         _parse_jcs_object(self.trusted_keys_bytes)
         _parse_jcs_object(self.expected_context_bytes)
+
+    @property
+    def curves(self) -> tuple[str,...]:
+        return record_curves(self.geometry_verifier.algorithm)
 
     def verify(self,compact: str,*,now: int,clock_healthy: bool) -> GeometryCarrierResult:
         import rfc8785
@@ -77,8 +89,7 @@ class InstalledGeometryCarrierVerifier:
         except (ValueError,TypeError,UnicodeError,ProofFormatError):
             return result("DG_CARRIER_FORMAT")
         if (set(header)!={"alg","kid","typ"} or any(type(v) is not str or not v for v in header.values())
-                or header["typ"]!="ktp-decision-geometry-v1" or header["alg"] not in self.installed_algorithms
-                or header["alg"] not in ("ES256","EdDSA")):
+                or header["typ"]!="ktp-decision-geometry-v1" or header["alg"] not in self.installed_algorithms):
             return result("DG_CARRIER_FORMAT")
         context=_parse_jcs_object(self.expected_context_bytes)
         key=_parse_jcs_object(self.trusted_keys_bytes).get(header["kid"])
@@ -87,10 +98,9 @@ class InstalledGeometryCarrierVerifier:
                 or key.get("issuer")!=context["identity"]["evaluator"] or key.get("audience")!=context["identity"]["audience"]
                 or not _time(key.get("not_before")) or not _time(key.get("not_after"))):
             return result("DG_CARRIER_KEY")
-        curve=key.get("curve")
-        if (header["alg"]=="ES256" and curve!="P-256") or (header["alg"]=="EdDSA" and curve!="Ed25519"):
+        signature_key=carrier_jwk(key)
+        if not record_key_valid(signature_key,self.curves):
             return result("DG_CARRIER_KEY")
-        signature_key={**key,"kty":"EC" if header["alg"]=="ES256" else "OKP","crv":curve}
         if not trust_proof_signature_valid(compact,algorithm=header["alg"],trusted_key=signature_key):
             return result("DG_CARRIER_SIGNATURE")
         if not _bundle().valid(raw): return result("DG_CARRIER_BINDING")

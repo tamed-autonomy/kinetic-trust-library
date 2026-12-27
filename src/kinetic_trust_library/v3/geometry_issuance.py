@@ -7,10 +7,11 @@ the earliest supporting expiry. A signed record is never execution permission.
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
 from .native_issuance import _segment
-from .geometry_carrier import InstalledGeometryCarrierVerifier, GeometryCarrierResult, _bundle
+from .geometry_carrier import InstalledGeometryCarrierVerifier, GeometryCarrierResult, _bundle, carrier_jwk
 from .trust_proof_json import _parse_jcs_object
 from .trust_proof_framing import parse_compact_framing
 from .decision_geometry import digest_geometry_body
+from .record_algorithms import record_key_valid
 from .root_lifecycle import _time
 
 
@@ -33,7 +34,6 @@ class InstalledGeometryCarrierIssuer:
         if (not callable(getattr(self.body_source,"produce",None))
                 or not callable(getattr(self.signer,"sign",None))
                 or type(self.verifier) is not InstalledGeometryCarrierVerifier
-                or self.algorithm not in ("ES256","EdDSA")
                 or self.algorithm not in self.verifier.installed_algorithms
                 or type(self.kid) is not str or not self.kid):
             raise ValidationError("installed geometry issuance policy is invalid")
@@ -46,7 +46,7 @@ class InstalledGeometryCarrierIssuer:
         key=_parse_jcs_object(self.verifier.trusted_keys_bytes).get(self.kid)
         if (type(key) is not dict or key.get("kid")!=self.kid or key.get("revoked") is not False
                 or key.get("role")!="decision-geometry-evaluator" or key.get("alg")!=self.algorithm
-                or key.get("curve")!={"ES256":"P-256","EdDSA":"Ed25519"}[self.algorithm]
+                or not record_key_valid(carrier_jwk(key),self.verifier.curves)
                 or key.get("issuer")!=context["identity"]["evaluator"]
                 or key.get("audience")!=context["identity"]["audience"]
                 or not _time(key.get("not_before")) or not _time(key.get("not_after"))):

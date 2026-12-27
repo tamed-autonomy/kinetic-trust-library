@@ -11,7 +11,7 @@ from kinetic_trust_library.errors import ValidationError,ProofFormatError
 from kinetic_trust_library._jws_encoding import _decode_segment
 from .trust_proof_json import _parse_jcs_object
 from .trust_proof_signature import trust_proof_signature_valid
-from .software_decision_signature import _software_public_key_valid
+from .record_algorithms import record_algorithms,record_curves,record_key_valid
 from .software_decision_shape import parse_software_decision
 from .software_evidence import software_binding
 from .consequential_evidence_shape import parse_consequential_evidence
@@ -62,7 +62,7 @@ class InstalledConsequentialEvidenceVerifier:
                 or any(not _name(k) or type(v) is not list or not v or any(type(n) is not str or n not in STATES for n in v) or len(set(v))!=len(v) for k,v in p['sources'].items())
                 or type(p['issuer_ids']) is not list or not p['issuer_ids'] or any(not _name(n) for n in p['issuer_ids'])
                 or len(set(p['issuer_ids']))!=len(p['issuer_ids'])
-                or type(p['algorithms']) is not list or not p['algorithms'] or any(type(n) is not str or n not in ('ES256','EdDSA') for n in p['algorithms'])
+                or type(p['algorithms']) is not list or not p['algorithms'] or any(type(n) is not str or n not in record_algorithms(record_curves(self.algorithm)) for n in p['algorithms'])
                 or len(set(p['algorithms']))!=len(p['algorithms'])):raise ValidationError('exact installed evidence declaration required')
 
     def reconcile(self, assessments, *, actual_operation, consumption_decision_bytes, evaluated_at):
@@ -141,7 +141,7 @@ class InstalledConsequentialEvidenceVerifier:
             if len(pieces)!=3:raise ValidationError('invalid evidence JWS framing')
             header=_parse_jcs_object(_decode_segment(pieces[0],name='evidence header'))
             key=keys.get(header.get('kid'))
-            if (type(key) is not dict or key.get('alg') not in p['algorithms'] or not _software_public_key_valid(key)
+            if (type(key) is not dict or key.get('alg') not in p['algorithms'] or not record_key_valid(key,record_curves(self.algorithm))
                     or key.get('revoked') is not False or key.get('purpose')!=EVIDENCE_PURPOSE or key.get('subject') not in p['issuer_ids']
                     or key.get('zone_id')!=p['zone'] or type(key.get('source_ids')) is not list or obs['source_id'] not in key['source_ids']
                     or not _time(key.get('not_before')) or not _time(key.get('not_after'))

@@ -12,7 +12,7 @@ import hashlib
 from kinetic_trust_library.errors import ValidationError
 from .clearance import InstalledClearanceVerifier
 from .software_evidence import InstalledSoftwareEvidenceVerifier,software_thresholds
-from .software_decision_signature import InstalledSoftwareDecisionSignatureVerifier,_software_key_authorized
+from .software_decision_signature import InstalledSoftwareDecisionSignatureVerifier,STRONG_FORMULA,_software_key_authorized
 from .software_decision_shape import parse_software_decision
 from .software_restrictions import project_software_restrictions
 from .trust_proof_json import _parse_jcs_object
@@ -94,6 +94,8 @@ class InstalledSoftwareConsumptionVerifier:
         # Validate the independent signing declaration without selecting a key
         # from the untrusted candidate. The current inventory is resolved at use.
         InstalledSoftwareDecisionSignatureVerifier(b"{}",self.signature_profile_bytes)
+        if ev.algorithm=="sha384" and sp["formula"]!=STRONG_FORMULA:
+            raise ValidationError("a SHA-384 deployment requires the ES384/Ed448 software signing formula")
         if (set(p)-{"adjudication_profiles"}!={"id","version","zone","formula","clearance_profile_digest","evidence_profile_digest",
                 "signature_profile_digest","prerequisite_order","original_artifact_contract"}
                 or not _name(p["id"]) or not _time(p["version"]) or p["version"]==0
@@ -115,6 +117,10 @@ class InstalledSoftwareConsumptionVerifier:
                 or any(getattr(nv,n) is not None for n in ("federation_verifier","normative_demand_verifier"))):
             raise ValidationError("this software adapter does not bind the complete artifacts of supplemental native prerequisite families")
 
+    @property
+    def signing_algorithms(self):
+        return tuple(_parse_jcs_object(self.signature_profile_bytes)["algorithms"])
+
     def evaluate(self,decision_bytes,native_result,*,actual_operation,evaluated_at,clock_healthy,previous_assessment=None):
         return self._assess(decision_bytes,native_result,actual_operation=actual_operation,evaluated_at=evaluated_at,
             clock_healthy=clock_healthy,previous_assessment=previous_assessment,issuance_selection=None)
@@ -130,7 +136,7 @@ class InstalledSoftwareConsumptionVerifier:
         if type(payload_bytes) is not bytes or len(payload_bytes)>262144:
             raise ValidationError("bounded canonical software issuance payload required")
         body=_parse_jcs_object(payload_bytes)
-        if "signature" in body or body.get("evaluated_at")!=evaluated_at or algorithm not in ("ES256","EdDSA") or not _name(kid):
+        if "signature" in body or body.get("evaluated_at")!=evaluated_at or algorithm not in self.signing_algorithms or not _name(kid):
             raise ValidationError("software issuer requires fresh unsigned payload and installed signing identity")
         shape_only=rfc8785.dumps(dict(body,signature="e30.e30.AA"))
         return self._assess(shape_only,native_result,actual_operation=actual_operation,evaluated_at=evaluated_at,
