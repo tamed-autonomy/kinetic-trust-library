@@ -82,6 +82,27 @@ class PersonStandingTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.compose(ceilings={"trajectory_length":70},trajectory_length=999)
 
+    def test_zero_operational_trust_is_a_veto_even_for_a_zero_risk_act(self):
+        from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
+        for act in (dict(action_class="Heartbeat"), dict(ledger_act="approval")):
+            with self.subTest(**act):
+                result = assess_person_tier_and_capacity(effective_trust=90, operational_e=0, action_risk=0, **act)
+                self.assertEqual((result.capacity_passed, result.silent_veto, result.veto_reason),
+                                 (False, True, "TRUST_INSUFFICIENT"))
+                self.assertFalse(assess_person_tier_and_capacity(
+                    effective_trust=90, operational_e=1, action_risk=0, **act).silent_veto)
+
+    def test_every_signed_act_kind_can_be_checked(self):
+        from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
+        from kinetic_trust_library.v3.person_standing import ACT_KINDS
+        self.assertIn("decision_contested", ACT_KINDS)
+        for kind in ACT_KINDS:
+            with self.subTest(kind=kind):
+                self.assertFalse(assess_person_tier_and_capacity(
+                    effective_trust=60, operational_e=50, action_risk=10, ledger_act=kind).silent_veto)
+        with self.assertRaises(ValidationError):
+            assess_person_tier_and_capacity(effective_trust=60, operational_e=50, action_risk=10, ledger_act="other")
+
     def test_person_action_vectors_keep_tier_and_adapter_capacity_separate(self):
         from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
         cases={c["id"]:c for c in json.loads((Path(__file__).parents[3]/"spec/proposals/person-standing-v1.json").read_bytes())["vectors"]}

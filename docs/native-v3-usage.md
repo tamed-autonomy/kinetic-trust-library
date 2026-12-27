@@ -423,6 +423,8 @@ reading. The standing source supplies the zone's ceiling as `zone_mass` in
 action is refused with `SOFTWARE_TIER_RESTRICTED`. A person needs the risk
 condition but not the generation or zone condition; pass the measured risk as
 `zone_risk` to `assess_person_tier_and_capacity`.
+That function reports `TRUST_INSUFFICIENT` when a person has no operational trust
+left, even for an act without risk. It accepts all five signed act kinds.
 
 Three points follow this Library's reading, because the RFC is not settled:
 
