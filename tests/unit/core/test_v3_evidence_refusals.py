@@ -139,6 +139,13 @@ class EvidenceRefusalTests(unittest.TestCase):
             "adjudication", "ambient", "federation", "normative_demand", "readiness_threshold", "repair"))
         self.assertNotIn("federation", self.installed(federated=True).evaluate().checks_not_installed)
 
+    def test_readiness_decision_bounds_the_result(self):
+        installed = self.installed()
+        for readiness_expires_at, expected in ((1007, 1006), (1003, 1003)):
+            installed.readiness_expires_at = readiness_expires_at
+            with self.subTest(readiness=readiness_expires_at):
+                self.assertEqual(installed.evaluate().expires_at, expected)
+
     def test_source_outages_give_a_recorded_restrictive_result(self):
         from kinetic_trust_library.v3.threshold_assurance import InstalledThresholdPolicy
         installed = self.installed()

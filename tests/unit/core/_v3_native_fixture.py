@@ -59,6 +59,7 @@ class NativeDeployment:
         self.history = history(*ORDINARY_HISTORY)
         self.stress = {}
         self.demand = 20
+        self.readiness_expires_at = 1007
         self.soul = "clear"
         self.live_soul = None
         self.live_demand = None
@@ -137,8 +138,8 @@ class NativeDeployment:
             return self._signed_record(dict(
                 decision_version="ktp-readiness-decision-v1", request_digest=digest(request),
                 proof_digest="sha256:" + hashlib.sha256(compact.encode("ascii")).hexdigest(),
-                attestation_digest=digest(attestation), readiness_epoch=3, evaluated_at=NOW, expires_at=1007,
-                issuer_id="oracle-1", **common), "decision-key", "ktp-readiness-decision-v1")
+                attestation_digest=digest(attestation), readiness_epoch=3, evaluated_at=NOW,
+                expires_at=self.readiness_expires_at, issuer_id="oracle-1", **common), "decision-key", "ktp-readiness-decision-v1")
 
         return (InstalledReadinessVerifier(self.raw, rfc8785.dumps(self.readiness_profile), Source(), 2, ZONE),
                 rfc8785.dumps(attestation), decide)
