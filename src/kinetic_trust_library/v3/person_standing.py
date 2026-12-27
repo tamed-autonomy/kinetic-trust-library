@@ -8,7 +8,7 @@ from decimal import Decimal
 from fractions import Fraction
 from kinetic_trust_library.errors import ValidationError
 from .ambient_repair import ratio
-from ._exact import finite_decimal
+from .wire_precision import finite_or_floor
 from .root_lifecycle import _time
 from .execution_observation import _name
 
@@ -76,8 +76,7 @@ def calculate_person_standing(*,subject,zone,signed_acts,por_contribution,termin
         raise ValidationError("person signed-act count requires its trajectory ceiling")
     raw=por+root*Fraction(3,10)
     base=min((raw,*bounded.values()))
-    try:base_decimal=finite_decimal(base);effective=finite_decimal(base*(1-risk))
-    except ValueError as exc:raise ValidationError("nonterminating person standing needs a declared wire precision profile") from exc
+    base_decimal=finite_or_floor(base);effective=finite_or_floor(Fraction(base_decimal)*(1-risk))
     result=object.__new__(PersonStanding)
     for k,v in dict(subject=subject,zone=zone,por_contribution=por,root_term=root*Fraction(3,10),raw_base=raw,
             base_trust=base_decimal,effective_trust=effective,ceilings=tuple(sorted(bounded.items())),
@@ -114,8 +113,7 @@ def calculate_imported_person_standing(*,subject,source_zone,receiving_zone,expo
     factor=None if person_factor is None else ratio(person_factor,name="person directional factor",maximum=1)
     transferred=agreement_exists and receiver_signed and factor is not None
     raw=base*factor if transferred else Fraction(0)
-    try:effective=finite_decimal(min(raw,cap))
-    except ValueError as exc:raise ValidationError("nonterminating person import needs a declared wire precision profile") from exc
+    effective=finite_or_floor(min(raw,cap))
     result=object.__new__(ImportedPersonStanding)
     for k,v in dict(subject=subject,source_zone=source_zone,receiving_zone=receiving_zone,transferred=transferred,
             raw_base=raw,base_trust=effective,action_permitted=False).items():object.__setattr__(result,k,v)

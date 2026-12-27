@@ -11,7 +11,8 @@ def fixture(operation=None,deployment=None,now=1000,zone="zone-a",lease=None):
     from kinetic_trust_library.v3.demand_operation import digest_demand_operation
     op=operation or dict(subject="subject:a",actor="agent:a",audience="service:a",operation="action:write",resource="resource:a",
         parameters={},request_id="request:1",replay_domain="domain:a")
-    dp=deployment or dict(id="deployment:a");hp=profile();hp.update(zone=zone,version=2)
+    from tests.unit.core._v3_hand_back_declaration import DECLARED
+    dp=deployment or dict(id="deployment:a",hand_back=DECLARED);hp=profile();hp.update(zone=zone,version=2)
     hd=_digest(hp,"sha256")
     class PricingSource:
         def resolve(self,**kw):raise AssertionError("grant checks must not invent a newly priced stop")

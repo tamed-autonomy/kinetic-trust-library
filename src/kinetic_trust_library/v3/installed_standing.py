@@ -19,7 +19,7 @@ from .trust_proof_json import _parse_jcs_object
 from .installed_repair import InstalledRepairVerifier,RepairAssessment
 from .federation import InstalledFederationVerifier,FederationAssessment,FEDERATION_CEILING_PREFIX
 from .imported_standing import BoundedStanding
-from ._exact import finite_decimal
+from .wire_precision import finite_or_floor
 from .software_por import score_software_resilience
 from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
 
@@ -31,6 +31,12 @@ class AuthenticatedStandingEvidence:
 
 @dataclass(frozen=True, slots=True, init=False)
 class NativeStandingAssessment:
+    """Bounded standing derived from authenticated current evidence.
+
+    ``resilience_history_verified`` means resilience was scored here from act
+    records, never supplied by the provider. For an admitted foreign agent those
+    records set only the adversity ceiling; ``federation`` supplies the base.
+    """
     resilience_history_verified: bool
     base: BoundedStanding
     roots: AssessedRootSelection
@@ -136,7 +142,7 @@ class InstalledStandingVerifier:
             if cross is not None:
                 if (not cross.active or cross.checked_at!=evaluated_at or cross.subject!=operation["actor"]
                         or cross.expires_at<=evaluated_at):raise ValidationError("current cross-zone sponsor support is unavailable")
-                ceilings["federated_sponsor"]=finite_decimal(cross.sponsor_measure)
+                ceilings["federated_sponsor"]=finite_or_floor(cross.sponsor_measure)
                 if cross.credit_ceiling_name is None:raise ValidationError("current cross-zone root credit lacks its declared binding")
                 ceilings[cross.credit_ceiling_name]=ceilings["federated_sponsor"]
             base = federation.derive_standing(ceilings=ceilings,root_available=roots.selected is not None) if federation is not None else calculate_native_base_trust(
@@ -146,7 +152,7 @@ class InstalledStandingVerifier:
         except (KeyError, TypeError) as exc:
             raise ValidationError("standing evidence is incomplete") from exc
         result = object.__new__(NativeStandingAssessment)
-        for name, value in (("resilience_history_verified", self.require_resilience_history and federation is None), ("base", base), ("roots", roots), ("original_evidence", evidence),
+        for name, value in (("resilience_history_verified", self.require_resilience_history), ("base", base), ("roots", roots), ("original_evidence", evidence),
                             ("authenticated_body_bytes", authenticated.body_bytes),
                             ("deployment_digest", deployment_digest),
                             ("operation_digest", digest_demand_operation(operation, algorithm=self.algorithm)),

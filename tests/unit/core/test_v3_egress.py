@@ -37,6 +37,7 @@ def fixture(*, nested=None):
     from tests.unit.core._v3_declaration_fixture import declare_bmc_labels
     from tests.unit.core._v3_declaration_fixture import complete_core_declaration,fixture_boundary
     complete_core_declaration(profile,operation)
+    profile["enclosure"]=dict(reach=.5,attenuation_per_class_step=.5)
     raw=rfc8785.dumps(profile)
     root_context=rfc8785.dumps(dict(subject=operation["actor"],subject_profile="software",generation=7,
         lineage="guarantor",hop_bound=profile["external_root"]["hop_bound"],deployment_digest=_digest(profile,"sha256")))
@@ -156,15 +157,12 @@ class EgressTests(unittest.TestCase):
             f["projector"].evaluate(incoming.compact,evaluated_at=1030,clock_healthy=True)
 
     def test_nested_enclosure_cannot_be_replaced_with_flat_core_even_when_scores_match(self):
-        from kinetic_trust_library.v3.core_projection import project_classified_native_core
-        f=fixture();outward=f["outward"];core=outward.core
-        context=replace(outward.context,enclosure_profile_bytes=None)
-        flat=project_classified_native_core(core.soul_assessment,standing=core.standing_assessment,environment=core.environment_assessment,
-            context=context,demand=core.classified_demand,boundary=core.boundary_assessment)
-        flat_source=replace(outward,core=flat,context=context)
-        self.assertEqual(flat_source.produce(evaluated_at=1030),outward.produce(evaluated_at=1030))
+        # Enclosure heat 0.1 leaves the modeled 0.4 risk unchanged, so only the
+        # declaration reveals that the domain was left out.
+        f=fixture();outward=f["outward"]
+        self.assertEqual(outward.core.risk.measured_risk,outward.core.risk.local_measured_risk)
         with self.assertRaisesRegex(ValidationError,"enclosure"):
-            replace(f["projector"],outward_claim_source=flat_source).evaluate(f["incoming"].compact,evaluated_at=1030,clock_healthy=True)
+            replace(outward.context,enclosure_profile_bytes=None)
 
     def test_fresh_enclosure_proof_signed_and_original_unchanged(self):
         from kinetic_trust_library.v3.native_issuance import InstalledProofIssuer

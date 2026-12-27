@@ -48,6 +48,18 @@ class ProposedFiveFactorRisk(unittest.TestCase):
         with self.assertRaises(ValidationError):
             calculate_five_factor_risk(values, {**weights, "trust_trend": "0.21"})
 
+    def test_weights_cannot_understate_risk(self):
+        values = dict(evidence_density="1", trust_trend="1", adversarial_pressure="1",
+                      update_resistance="1", attestation_coverage="1")
+        weights = dict.fromkeys(values, "0.20")
+        self.assertEqual(calculate_five_factor_risk(values, weights), 1)
+        for name, changed in {
+            "sum below one": {"trust_trend": "0.19"},
+            "ignored factor": {"trust_trend": "0", "evidence_density": "0.40"},
+        }.items():
+            with self.subTest(weights=name), self.assertRaises(ValidationError):
+                calculate_five_factor_risk(values, {**weights, **changed})
+
     def test_bool_nonfinite_and_out_of_range_values_are_rejected(self):
         values = dict.fromkeys(
             (

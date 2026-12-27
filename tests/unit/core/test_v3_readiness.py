@@ -68,6 +68,12 @@ class ReadinessTests(unittest.TestCase):
             assessor_registry_digest=d("registry"),operations=[dict(operation_id=operation["operation"],scope=scope,
                 assessment_spec_digest=d("assessment-spec"),max_age_seconds=300,required_checks=["rollback","permissions"],assessor_ids=["assessor-1"])])
         deployment=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-v1.json").read_text())["deployment_profile"]
+        from tests.unit.core._v3_hand_back_declaration import DECLARED
+        deployment["hand_back"]=DECLARED
+        # The modeled live history supports 36.02, not the published geometry's 45,
+        # so a declared allow margin would correctly refuse demand 35. Declared
+        # margins are exercised in test_v3_declared_margins.
+        deployment.pop("envelope_thresholds")
         from tests.unit.core._v3_declaration_fixture import declare_bmc_labels
         declare_bmc_labels(deployment)
         deployment["standing_policy"]=dict(mode="history-with-scoped-readiness-v1",profile_id=profile["profile_id"],version=2,digest=digest(profile))
@@ -398,8 +404,10 @@ class ReadinessTests(unittest.TestCase):
                     lineage="guarantor", hop_bound=source_profile["external_root"]["hop_bound"],
                     deployment_digest=source_digest,
                 )), evaluated_at=evaluated_at, algorithm=algorithm)
+                admission = native.federation_verifier if self.full_deployment is None else None
                 standing = InstalledStandingVerifier(
                     source_bytes, History(), algorithm, require_resilience_history=True,
+                    federation_verifier=admission,
                 ).evaluate(b"authenticated-fixture-history", roots=roots,
                            actual_operation=actual_operation, evaluated_at=evaluated_at)
                 facts = dict(actual_operation=actual_operation, evaluated_at=evaluated_at)
@@ -418,6 +426,7 @@ class ReadinessTests(unittest.TestCase):
                 context = NativeCoreContext(
                     source_bytes, operation_bytes, evaluated_at, algorithm,
                     normative_demand_profile_bytes=None if normative is None else normative.profile_bytes,
+                    federation_profile_bytes=None if admission is None else admission.profile_bytes,
                 )
                 core = project_classified_native_core(
                     InstalledSoulVerifier(source_bytes, soul_source, algorithm).evaluate(**facts),
@@ -689,6 +698,30 @@ class ReadinessTests(unittest.TestCase):
         self.assertIsNone(expiry_clearance().proof_expiry)
         with self.assertRaises(ValidationError):
             replace(expiry_cf["verifier"],proof_expiry_verifier=None)
+        # Without the optional refresh policy an expired proof is still routine
+        # expiry, never an adverse stop (hand-back section 3).
+        plain_cf=clearance_fixture(native,expired_native,operation,deployment,now=1008)
+        def plain_clearance():return plain_cf["verifier"].evaluate(expired_native,actual_operation=operation,
+            evaluated_at=1008,clock_healthy=True)
+        plain=plain_clearance()
+        self.assertEqual((plain.kind,plain.reason,plain.reissue_path),("Expired","CLEARANCE_PROOF_EXPIRED","admission:reissue"))
+        self.assertFalse(plain.hand_back_required);self.assertFalse(plain.action_permitted)
+        plain_cf["state"]["lease"]["revoked"]=True
+        self.assertEqual(plain_clearance().reason,"LEASE_REVOKED")
+        plain_cf["state"]["lease"]["revoked"]=False
+        install_management(plain_cf,operation,deployment,expired_native,now=1008)
+        granted=dict(lease=plain_cf["state"]["lease"],intent=plain_cf["state"]["intent"])
+        plain_cf["state"].update(lease=None,intent=None)
+        no_lease=plain_clearance()
+        self.assertEqual((no_lease.kind,no_lease.reason,no_lease.reissue_path),("Expired","CLEARANCE_PROOF_EXPIRED","admission:reissue"))
+        self.assertFalse(no_lease.hand_back_required);self.assertFalse(no_lease.action_permitted)
+        plain_cf["state"].update(granted)
+        class Unreachable:
+            def resolve(self,**facts):raise ConnectionError("fixture outage")
+        with self.assertLogs("kinetic_trust_library.v3","WARNING"):
+            outage=replace(plain_cf["verifier"],context_source=Unreachable()).evaluate(expired_native,
+                actual_operation=operation,evaluated_at=1008,clock_healthy=True)
+        self.assertEqual((outage.reason,outage.kind,outage.hand_back_required),("CLEARANCE_SOURCE_UNAVAILABLE",None,True))
         management_cf=clearance_fixture(native,combined,operation,deployment)
         management_state,management_records=install_management(management_cf,operation,deployment,combined)
         def management_clearance(previous=None):return management_cf["verifier"].evaluate(combined,actual_operation=operation,
@@ -1043,6 +1076,13 @@ class ReadinessTests(unittest.TestCase):
         ns["topology_epoch"]=6
         self.assertEqual(whole().reason,"NORMATIVE_DEMAND_TOPOLOGY")
         ns["topology_epoch"]=5
+        class NormativeOutage:
+            def resolve(self,**kwargs):raise ConnectionError("fixture outage")
+        available=native
+        native=replace(native,normative_demand_verifier=replace(nv,context_source=NormativeOutage()))
+        with self.assertLogs("kinetic_trust_library.v3","WARNING"):
+            self.assertEqual(whole().reason,"NORMATIVE_DEMAND_UNAVAILABLE")
+        native=available
         first=adjudication_fixture(operation,deployment,1000,gate_id="norm-first")
         second=adjudication_fixture(operation,deployment,1000,gate_id="norm-second")
         native=replace(native,adjudication_verifiers=(first["verifier"],second["verifier"]))

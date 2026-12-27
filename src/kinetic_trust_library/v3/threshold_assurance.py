@@ -5,6 +5,7 @@ from hashlib import sha256, sha384
 from typing import Protocol
 
 from kinetic_trust_library.errors import ValidationError
+from ._source_outage import consult
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +70,7 @@ class InstalledThresholdPolicy:
             digest(attestation).hexdigest(), digest(decision).hexdigest(), now,
         )
         try:
-            evidence = self.source.verify(binding)
+            evidence = consult("readiness threshold", self.source.verify, binding)
         except ValidationError:
             return None
         if (

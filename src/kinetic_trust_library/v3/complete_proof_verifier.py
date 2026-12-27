@@ -8,6 +8,7 @@ TP_CLEAR permits attempting remaining authorization; it never grants execution.
 from dataclasses import dataclass
 from typing import Callable
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
+from ._source_outage import consult
 from ._trust_proof_preconditions import first_precondition_failure
 from .hybrid_proof import hybrid_proof_valid
 from .trust_proof_framing import parse_compact_framing
@@ -133,7 +134,7 @@ class InstalledProofVerifier:
             return _parse_jcs_object(self.trusted_keys_bytes)
         if type(now) is not int or not 0 <= now <= 2**53 - 1:
             raise ValidationError("invalid proof key lookup time")
-        snapshot = self.key_source(issuer=context["issuer"], zone=context["zone"], evaluated_at=now)
+        snapshot = consult("proof key", self.key_source, issuer=context["issuer"], zone=context["zone"], evaluated_at=now)
         if (
             type(snapshot) is not AuthenticatedProofKeys
             or snapshot.issuer != context["issuer"]
@@ -147,7 +148,6 @@ class InstalledProofVerifier:
         return _parse_jcs_object(snapshot.keys_bytes)
 
     def verify(self, compact: str, *, now: int, clock_healthy: bool) -> ProofVerificationResult:
-        import rfc8785
         context = _parse_jcs_object(self.expected_context_bytes)
         try:
             keys = self._resolve_keys(context, now)
@@ -167,7 +167,11 @@ class InstalledProofVerifier:
             compact, keys[header["kid"]], self.hybrid_signature_source, now=now,
         ):
             return _result(compact, "TP_HYBRID_SIGNATURE", 4, None)
-        raw = framing.payload_bytes
+        return self._claims_result(compact, payload, framing.payload_bytes, context, now=now, clock_healthy=clock_healthy)
+
+    def _claims_result(self, compact, payload, raw, context, *, now, clock_healthy):
+        """Run stages 6 to 8. The caller has established who asserts the payload."""
+        import rfc8785
         if not self.schema_bundle.valid(raw):
             return _result(compact, "TP_SCHEMA", 6, raw)
         handlers = dict(self.extension_handlers)
@@ -201,7 +205,7 @@ class InstalledProofVerifier:
         ingress_callback = self.ingress_verifier if self.fixture_software_default else None
         if self.ingress_policy is not None:
             try:
-                ingress_evidence = self.ingress_policy.verify(raw, now=now, clock_healthy=clock_healthy)
+                ingress_evidence = consult("ingress", self.ingress_policy.verify, raw, now=now, clock_healthy=clock_healthy)
                 if (type(ingress_evidence) is not IngressVerificationResult
                         or ingress_evidence.reason != "INGRESS_VERIFIED" or ingress_evidence.payload_bytes != raw
                         or ingress_evidence.checked_at != now or ingress_evidence.depth != context["ring_depth"]):

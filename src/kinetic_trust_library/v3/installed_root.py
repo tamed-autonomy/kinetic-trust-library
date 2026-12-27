@@ -18,7 +18,7 @@ from .sponsorship_repair import InstalledSponsorshipRepairVerifier,SponsorshipRe
 from .federated_sponsorship import InstalledFederatedSponsorshipVerifier,FederatedSponsorshipAssessment
 from .demand_supplier import _digest
 from .execution_observation import _name
-from .sponsorship_capital import calculate_person_stake
+from .sponsorship_capital import BondCapital, calculate_person_stake, calculate_sponsor_stake, project_sponsor_capital
 
 
 class RootVerificationFailure(Exception):
@@ -31,8 +31,11 @@ class AuthenticatedRootInstrument:
     events: tuple[RootLifecycleEvent, ...]
     issuer_zone: str | None = None
     person_standing_bytes: bytes | None = None
-    # Authenticated at posting for the exact person issuer and bond. Never a wire claim.
+    # Authenticated at posting for the exact issuer and bond. Never a wire claim.
     sponsor_ial: int | None = None
+    # Every other bond and residual the sponsor held at posting, across all
+    # zones. An empty tuple asserts there were none; None means unestablished.
+    sponsor_commitments: tuple[BondCapital, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -176,12 +179,18 @@ class InstalledRootVerifier:
                         raise RootVerificationFailure("invalid_instrument")
                     sponsor = as_decimal(inputs["sponsor_e_base"], name="sponsor standing", minimum=0, maximum=100)
                     stake = as_decimal(inputs["stake_percentage"], name="stake", minimum=1, maximum=50)
-                    if person_sponsor:
-                        amount = calculate_person_stake(sponsor_base=sponsor, stake_percentage=stake,
-                                                        sponsor_ial=authenticated.sponsor_ial)
+                    posted = calculate_person_stake if person_sponsor else calculate_sponsor_stake
+                    amount = posted(sponsor_base=sponsor, stake_percentage=stake, sponsor_ial=authenticated.sponsor_ial)
+                    if federated_sponsorship is None:
+                        # KTP-IDENTITY 6.3: a bond stakes only what remains after
+                        # every other bond. The cross-zone policy checks its own.
+                        held = authenticated.sponsor_commitments
+                        if type(held) is not tuple:
+                            raise RootVerificationFailure("unverifiable")
+                        capital = project_sponsor_capital(sponsor_base=sponsor, bonds=held, now=body["start_time"])
+                        if capital.overcommitted or amount > capital.available_base:
+                            raise RootVerificationFailure("invalid_instrument")
                     else:
-                        amount = Fraction(sponsor) * Fraction(stake) / 100
-                    if federated_sponsorship is not None:
                         # Check the original stake before applying the receiver's measure.
                         amount = federated_sponsorship.root_sponsor_basis * Fraction(stake) / 100
                     exact_score = amount * 2

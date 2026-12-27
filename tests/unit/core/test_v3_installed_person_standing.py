@@ -6,7 +6,7 @@ from importlib.util import find_spec
 from kinetic_trust_library.errors import ValidationError
 
 
-def fixture(deployment=None):
+def fixture(deployment=None,ceilings=()):
     import rfc8785
     from kinetic_trust_library.v3.installed_person_standing import InstalledPersonStandingVerifier,AuthenticatedPersonStandingContext
     from kinetic_trust_library.v3.installed_root import InstalledRootVerifier,AuthenticatedRootInstrument
@@ -27,13 +27,13 @@ def fixture(deployment=None):
             import hashlib
             facts=dict(instrument_digest="sha256:"+hashlib.sha256(evidence).hexdigest(),context_digest=_digest(json.loads(kwargs["context_bytes"]),"sha256"),subject=subject,terminator=body["terminator"],
                 standing=80,anchor="audit:institution",as_of=now,expires_at=body["end_time"])
-            return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone="zone:blue",person_standing_bytes=rfc8785.dumps(facts))
+            return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone="zone:blue",person_standing_bytes=rfc8785.dumps(facts),sponsor_commitments=())
     context=rfc8785.dumps(dict(subject=subject,subject_profile="person",hop_bound=4,receiving_zone="zone:blue",deployment_digest=_digest(dp,"sha256")))
     root=InstalledRootVerifier(RootSource(),"sha256").evaluate(b"modeled authenticated person attestation",context_bytes=context,evaluated_at=now)
     roots=select_assessed_roots((root,),context_bytes=context,evaluated_at=now,algorithm="sha256")
     state=dict(deployment_digest=_digest(dp,"sha256"),profile_digest=_digest(p,"sha256"),operation_digest=digest_demand_operation(op,algorithm="sha256"),
         subject=subject,zone="zone:blue",checked_at=now,expires_at=now+5,
-        signed_acts=list(acts()),trajectory_length=1600,por_contribution=42,zone_risk=0.25,ceilings={"ial":95,"trajectory_length":70},
+        signed_acts=list(acts()),trajectory_length=1600,por_contribution=42,zone_risk=0.25,ceilings={"ial":95,"trajectory_length":70,**dict(ceilings)},
         contribution_policy=p["contribution_policy"],trajectory_ceiling_policy=p["trajectory_ceiling_policy"],
         ledger_head="audit:person-ledger",root_digest=json.loads(root.projection_bytes).get("attestation_digest"),
         terminator=dict(identity=body["terminator"],standing=80,anchor="audit:institution",as_of=now,expires_at=now+3))
@@ -45,6 +45,13 @@ def fixture(deployment=None):
 
 @unittest.skipUnless(find_spec("rfc8785") and find_spec("jsonschema"),"install v3-proofs")
 class InstalledPersonStandingTests(unittest.TestCase):
+    def test_result_says_whether_an_identity_assurance_ceiling_applied(self):
+        f=fixture()
+        def evaluate():return f["v"].evaluate(roots=f["roots"],actual_operation=f["op"],evaluated_at=f["now"],clock_healthy=True)
+        self.assertIs(evaluate().identity_ceiling_applied,True)
+        del f["state"]["ceilings"]["ial"]
+        self.assertIs(evaluate().identity_ceiling_applied,False)
+
     def test_signed_person_bond_supplies_new_person_root(self):
         import base64,rfc8785
         from tests.unit.core._v3_root_fixture import RootFixtureAdapter
@@ -150,7 +157,7 @@ class InstalledPersonStandingTests(unittest.TestCase):
             facts=dict(instrument_digest='sha256:'+hashlib.sha256(raw).hexdigest(),context_digest=_digest(json.loads(f['roots'].context_bytes),'sha256'),subject=body['subject'],terminator=body['terminator'],
                 standing=standing,as_of=f['now'],expires_at=expires or f['now']+2,anchor='audit:institution:'+label)
             class Source:
-                def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone='zone:blue',person_standing_bytes=rfc8785.dumps(facts))
+                def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone='zone:blue',person_standing_bytes=rfc8785.dumps(facts),sponsor_commitments=())
             result=InstalledRootVerifier(Source(),'sha256').evaluate(raw,context_bytes=f['roots'].context_bytes,evaluated_at=f['now'])
             return result,facts
         weaker,_=assess('high-exposure',scores[0],100)
@@ -187,7 +194,7 @@ class InstalledPersonStandingTests(unittest.TestCase):
         facts=dict(instrument_digest='sha256:'+hashlib.sha256(raw).hexdigest(),context_digest=_digest(json.loads(f['roots'].context_bytes),'sha256'),subject=f['op']['actor'],
             terminator=json.loads(body)['terminator'],standing=90,as_of=f['now'],expires_at=f['now']+1,anchor='audit:institution')
         class Source:
-            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(body,(),issuer_zone='zone:blue',person_standing_bytes=rfc8785.dumps(facts))
+            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(body,(),issuer_zone='zone:blue',person_standing_bytes=rfc8785.dumps(facts),sponsor_commitments=())
         def evaluate():return InstalledRootVerifier(Source(),'sha256').evaluate(raw,context_bytes=f['roots'].context_bytes,evaluated_at=f['now'])
         self.assertEqual(evaluate().score,90)
         for field,value in [('instrument_digest','sha256:'+'0'*64),('context_digest','sha256:'+'0'*64),('subject','person:other'),('terminator',dict(kind='board',reference='org:other')),
@@ -205,7 +212,7 @@ class InstalledPersonStandingTests(unittest.TestCase):
         facts=dict(instrument_digest='sha256:'+hashlib.sha256(raw).hexdigest(),context_digest=_digest(json.loads(f['roots'].context_bytes),'sha256'),
             subject=f['op']['actor'],terminator=json.loads(body)['terminator'],standing=0,as_of=f['now'],expires_at=f['now']+2,anchor='audit:zero-institution')
         class Source:
-            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(body,(),issuer_zone='zone:blue',person_standing_bytes=rfc8785.dumps(facts))
+            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(body,(),issuer_zone='zone:blue',person_standing_bytes=rfc8785.dumps(facts),sponsor_commitments=())
         root=InstalledRootVerifier(Source(),'sha256').evaluate(raw,context_bytes=f['roots'].context_bytes,evaluated_at=f['now'])
         self.assertEqual(json.loads(root.projection_bytes)['kind'],'external_attestation');self.assertEqual(root.score,0)
         roots=select_assessed_roots((root,),context_bytes=f['roots'].context_bytes,evaluated_at=f['now'],algorithm='sha256')

@@ -3,7 +3,14 @@
 This branch implements a provisional software-agent path against pinned RFC
 proposals. It is an API-only Library path. Source access, durable replay,
 readiness, remaining authorization and execution belong to installed adapters
-and the consuming product. The public package is still 2.1.0 pending cutover.
+and the consuming product. The public package is the prerelease `3.0.0.dev0`.
+
+In this guide, "the Service", "the host", "the caller" and "the consuming
+product" all mean the application that adopts the Library. They do not mean the
+`kinetic-trust-service` package, which only joins an application to its
+installed policy. That package's
+[list of duties](https://github.com/tamed-autonomy/kinetic-trust-service/blob/main/docs/duties.md)
+gathers them in one place.
 
 ## Flow
 
@@ -78,6 +85,20 @@ constraint policy keeps the pointwise minimum of authenticated grants and prior
 ceilings, including prior-only restrictions. It adds no product-specific shaping
 formula. Magnitude units and maximum direction are declared in this installed
 profile and authenticated by the source contract; undeclared names reject.
+
+The evaluator applies the deployment's declared margins again and does not take
+the geometry's word for them. A signed geometry whose own A and E leave a margin
+at or below `m_veto` must report `silent_veto` (`DG_ORDER`); between `m_veto`
+and `m_allow` it must report at least `metacognitive` (`DG_CONSTRAINTS`). Which
+of the middle levels applies belongs to the geometry profile, so the evaluator
+checks only that minimum. It also projects the current Core reading: when that
+now requires stricter supervision than the geometry carries, the result is
+`SOFTWARE_SUPERVISION_RAISED` and a new geometry is needed.
+
+A software evidence profile may tighten the deployment's margins but not loosen
+or omit them. This is a Library reading of KTP-CORE Section 6.7, not published
+text. Human capacity profiles are not checked, because the RFC does not say
+whether software margins apply to a separately measured human capacity.
 
 The authority adapter implements:
 
@@ -208,6 +229,44 @@ execution budgets and target semantics, and atomically fences source state with
 protected effects. No positive cached result permits continuing after lost
 conditions or expiry.
 
+### Source outages
+
+An installed source that fails with a connection, storage or other unexpected
+error is an unavailable input, not a crash. The evaluator returns
+`silent_veto` with a reason that names the missing input, for example
+`RB_REPLAY_STATE`, `READINESS_UNAVAILABLE`, `BOUNDARY_UNAVAILABLE` or
+`SOFTWARE_SOURCE_UNAVAILABLE`, and the Library logs the exception type on the
+`kinetic_trust_library.v3` logger. It omits the message, which may quote private
+evidence. The host must still record the decision. A `ValidationError` still
+reaches the caller: it means contradictory evidence or a wrong installation.
+
+Some failures keep an existing reason. A readiness threshold source gives
+`READINESS_THRESHOLD_UNVERIFIED`. Root and ingress sources give `RB_PROOF`, and
+the retained proof result names `TP_INVARIANT` with `ROOT_UNAVAILABLE`, or
+`TP_INGRESS`. The log shows that an outage caused them. Clearance handles an
+outage of its own registry source as `CLEARANCE_SOURCE_UNAVAILABLE`; an error
+from another hand-back source still reaches the caller and permits nothing.
+
+The live Soul reading is the first gate after request binding. A veto that
+arrives after issuance is reported as `SOVEREIGNTY_CONSTRAINT`, and an unanswered
+Soul query as `SOVEREIGNTY_UNDETERMINED`, whichever later gate would also stop
+the action. The evaluator consults `software_source` once, at that point, and
+checks the rest of the same reading after readiness. If the source cannot supply
+a usable reading, the evaluator does not know the Soul state: the result is still
+`silent_veto`, with the reason of the first later gate that stops, or a
+`SOFTWARE_*` reason. Query Soul first in the source and return
+`project_classified_native_core` at once when it is not clear, so that an outage
+of other evidence cannot hide a veto.
+
+### Checks that were not installed
+
+Adjudication, ambient breach, federation, normative demand, readiness threshold
+and repair policies are optional. `NativeEvaluationResult.checks_not_installed`
+names each one the deployment left out, including on a valid result.
+`PersonStandingAssessment.identity_ceiling_applied` and
+`TrajectoryVerificationResult.continuity_checked` report the same kind of gap.
+Record them with the decision; an absent check is not a passed one.
+
 ## Signed trajectory history
 
 `InstalledTrajectoryVerifier(expected_context_bytes, adapter)` verifies native
@@ -237,6 +296,16 @@ described above. Signing validity is checked at the event/Oracle times; history
 does not expire simply because the signing key later reaches its validity end.
 Current revocation and evidence admissibility remain resolver obligations.
 
+Every record's lineage stage must derive from its generation, and a generation
+may not fall or rise by more than one between adjacent records. KTP-IDENTITY also
+requires rate and location limits but leaves their values to the deployment.
+Supply them as `continuity_profile_bytes`, an immutable object with `id`,
+`version`, `formula: "adjacent-record-continuity-v1"`,
+`maximum_transaction_rate` (records per second) and `minimum_traversal_seconds`,
+a list of `{from, to, seconds}`. A location change that is not listed is refused.
+Without the profile, `continuity_checked` is false on an otherwise verified
+result: the limits were not checked. This profile is a Library format.
+
 For an activated migrated genesis, `migration` contains exactly `token`,
 `checkpoint_digest`, `approved_state` and `activated_at`. The token is the full
 signed migration JWS. The other facts must come from authenticated governance,
@@ -253,8 +322,8 @@ expires. It rejects a migration without that external evidence. The Library does
 
 `verify(record_bytes, now=..., clock_healthy=...)` returns sealed integrity/head
 evidence, retaining complete record, hashes and trusted state/evidence. It does
-not establish an authorized transition, physical continuity, truthful sensors,
-standing credit or permission. Inputs are bounded to 262,144 canonical record
+not establish an authorized transition, truthful sensors, standing credit or
+permission. Inputs are bounded to 262,144 canonical record
 bytes for this Library profile. Classical signature checks support the
 reference's P-256/P-384 and Ed25519/Ed448 choices; a stronger trusted deployment
 still needs its required threshold/hybrid/custody mechanisms.
@@ -338,14 +407,35 @@ The source adapters in the integration tests are explicitly fixtures. Real
 instrument/event source adapters and fencing, production source profiles,
 reviewed direct-human execution/capacity, privacy storage/disposition, nested ingress and consuming-service
 authorization still require their documented contracts and evidence.
-Repeating root-score arithmetic and exact Decimal values that cannot survive
-the JCS number wire remain precision dependencies. The final RFC tag, public
-API cutover, migration and release verification remain outstanding. See the
+The number rule below is a library choice that a future Core release may
+replace. The final RFC tag, public API cutover, migration and release
+verification remain outstanding. See the
 [release-readiness audit](plans/2026-10-28-v3-release-readiness.md).
 
 ## Exact standing arithmetic
 
-Installed standing passes the selected root's exact ratio into native base composition. `NativeBaseTrust.raw_base` is a `Fraction`; weighting and ceilings precede conversion of `base_trust` to a finite Decimal. The root's display score is diagnostic. A nonterminating effective standing is rejected until a wire precision profile is declared; a repeating raw value that becomes finite after a ceiling is supported.
+Installed standing passes the selected root's exact ratio into native base composition. `NativeBaseTrust.raw_base` is a `Fraction`; weighting and ceilings precede conversion of `base_trust` to a finite Decimal. The root's display score is diagnostic. A repeating raw value that becomes finite after a ceiling stays exact; a nonterminating effective standing is rounded down at twelve decimal places, and `raw_base` keeps the exact ratio.
+
+## Numbers carried by a proof
+
+Core v3.0.0 limitation L23 states that a digested or compared number has no
+single written form yet. `wire_precision` fills that gap with a **library rule,
+not an RFC requirement**:
+
+- Core keeps exact arithmetic. Rounding happens when a proof, request demand or
+  Decision Geometry record is written.
+- Derived numbers carry twelve decimal places, rounded toward restriction:
+  `e_base` and `e_trust` down, factor stress, `r` and demand up.
+- `r` covers the exact risk and the weighted written stress. `e_trust` is
+  derived from the written `e_base` and `r`, so recomputing from the proof never
+  yields less trust than the proof claims.
+- A declared ceiling or demand keeps its authenticated value whenever that value
+  has an exact JSON spelling.
+- Decision Geometry compares the written demand and trust. An action within
+  about 1e-12 of its boundary is therefore refused.
+
+An implementation that rounds differently can produce different proof bytes for
+the same evidence. That is the interoperability question L23 leaves to Core.
 
 ## Erasure receipt accounting
 
@@ -585,6 +675,14 @@ unavailable source cannot supply a measurement or silently disable the profile.
 Returned classes must be nondecreasing inward, and inner reach must be positive
 in both profile and registry. The Library checks these bindings and retains
 the full authenticated body/source evidence in a sealed assessment.
+
+A deployment that declares `enclosure` must select a profile at depth one or
+more with the same `reach` and `attenuation_per_class_step`, and a nested
+profile requires that declaration. `NativeCoreContext` rejects a mismatch, the
+native evaluator refuses a top-level proof policy for such a deployment, and
+person claims fail closed because that path has no enclosure input.
+The evaluator checks both directions: a proof policy with `ring_depth` above zero
+requires the declaration, and a depth-zero policy refuses one.
 
 Select the same `enclosure_profile_bytes` in `NativeCoreContext`, then pass the
 sealed assessment to `project_classified_native_core(..., enclosure=...)`.
@@ -887,8 +985,9 @@ The named internal profile declares an aggregate count limit and stricter
 per-entry-class limits/capacities. Aggregate counts cannot exceed the aggregate
 limit; hard breaches across all hard classes together cannot exceed one.
 Per-class limits cannot exceed declared capacity and hard limits cannot exceed
-one. A previously blocked threshold requires the count to fall strictly below
-it. These are immutable current checks, not a durable lock manager. Actual
+one. Sponsorship reopens as soon as the current counts are within their limits;
+an earlier block stays in the authenticated history and adds no further delay.
+These are immutable current checks, not a durable lock manager. Actual
 opening and protected reservation of sponsor capital remain Service work.
 
 Select the verifier on `InstalledRootVerifier` and bind its exact profile digest
@@ -1199,6 +1298,12 @@ proof without the selected policy is rejected. The result retains `.federation`
 and expires no later than its support. Current invalidity, severance or a changed
 admission cannot silently turn an old imported proof into local standing.
 
+The software source must assess the agent through the same admission. A live
+standing with no admission, or with another one, gives
+`SOFTWARE_ADMISSION_REQUIRED`. `require_resilience_history` still applies: act
+records set the foreign agent's adversity ceiling, and an empty record leaves
+that ceiling at its lowest value. They add nothing to the imported amount.
+
 ### Sponsorship capital before cross-zone bond admission
 
 `sponsorship_capital` supplies exact pure Identity accounting for a complete
@@ -1446,6 +1551,16 @@ Operational Source exceptions propagate rather than inventing a recipient or
 clearance. Service owns durable escrow, retry/escalation, actual receipt/ack and
 failure recording; this verifier performs none of those effects.
 
+An installed hand-back, bootstrap, hysteresis, delivery, mint-stop or
+decision-review policy claims the capability, so the deployment profile must
+have a complete `hand_back` section that meets the pinned deployment schema.
+Construction fails without it, including when the missing or malformed part is
+one the policy does not use. Other sections may stay sparse. Each policy may be
+stricter than the declared class terms, window, ledger owner, default endpoint
+and review schedule, never looser. The recipient and its capacity binding must be
+the declared ones. Declared ledger retention is not compared, because the
+specification does not say whether it is a floor or a limit.
+
 This is primary-recipient record validation, not the complete hand-back capability.
 Clearance/lease validation, routine expiry versus adverse environment failure,
 adjudicated hysteresis, relational reissue/replay, unmanaged/demotion transitions,
@@ -1473,7 +1588,9 @@ calling pure arithmetic on requester dictionaries establishes no authority.
 `Exceeded`. Its Source authenticates the actual managed relation, current signed
 grant/intent/epoch and active stop record. Routine `Expired` requires an actually
 expired duration lease and no active adverse stop; its projection contains only
-the registered reissue path. It carries no hand-back, contest, human interrupt
+the registered reissue path. Clearance also reports an authentic proof that has only
+passed its signed expiry as `Expired`. It follows the installed proof-refresh
+path when one is selected, otherwise this same reissue path. It carries no hand-back, contest, human interrupt
 or hysteresis contribution. Revocation/epoch/consumption cannot masquerade as
 routine expiry. Adverse projections bind the actual stop's variant, reason,
 issue time and full hand-back digest, plus the same original lease/template.

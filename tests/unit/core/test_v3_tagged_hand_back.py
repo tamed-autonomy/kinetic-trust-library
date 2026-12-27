@@ -14,6 +14,7 @@ import unittest
 from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library.v3.demand_supplier import _digest
 from kinetic_trust_library.v3.lease import project_lease
+from tests.unit.core._v3_hand_back_declaration import DECLARED
 from tests.unit.core.test_v3_hand_back import fixture as hand_back
 from tests.unit.core.test_v3_installed_management import fixture as management
 from tests.unit.core.test_v3_lease import fixture as lease_facts
@@ -415,8 +416,8 @@ class TaggedHandBackTests(unittest.TestCase):
             self.assertEqual(result.capacity.relation, "above")
             # Deployment would resolve the actual stop. Verify that resolution
             # independently for this operation, subject and measurement zone.
-            v, _, hs, wire, _, _, _ = template(op, json.loads(context.deployment_profile_bytes), now,
-                                               json.loads(source.assertion_metadata_bytes)["zone"])
+            deployment = dict(json.loads(context.deployment_profile_bytes), hand_back=DECLARED)
+            v, _, hs, wire, _, _, _ = template(op, deployment, now, json.loads(source.assertion_metadata_bytes)["zone"])
             hs["reason"] = wire["reason"] = "exceeded_permit_condition"
             stopped = evaluate(v.hand_back_verifier, wire, op, now)
             self.assertTrue(stopped.valid)

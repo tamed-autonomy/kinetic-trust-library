@@ -7,6 +7,7 @@ actual registration, authority/endpoint/independence and redaction-policy facts.
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
 from .hand_back import InstalledHandBackVerifier,_profile,_strings
+from .hand_back_declaration import recipient_is_declared
 from .root_lifecycle import _time
 from .execution_observation import _name,_digest as is_digest
 from .demand_supplier import _digest
@@ -153,6 +154,8 @@ class InstalledHandBackTemplateVerifier:
             raise ValidationError("template differs from actual current registration/subject/profile scope")
         t=validate_template(s,p,evaluated_at)
         if _digest(t,hb.algorithm)!=template_digest:raise ValidationError("registry returned another grant template")
+        if not recipient_is_declared(_parse_jcs_object(hb.deployment_profile_bytes),t["recipient"]["endpoint"]):
+            raise ValidationError("recipient is not declared by the deployment")
         import rfc8785
         result=object.__new__(HandBackTemplateAssessment)
         for key,value in dict(template_bytes=rfc8785.dumps(t),template_digest=template_digest,profile_bytes=hb.profile_bytes,

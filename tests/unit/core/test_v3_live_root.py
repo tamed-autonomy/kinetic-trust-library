@@ -19,7 +19,7 @@ class LiveRootTests(unittest.TestCase):
         local=deepcopy(foreign);local.update(id="local:bond",issuer="urn:local:sponsor");local["inputs"]["sponsor_e_base"]=50
         class Adapter:
             def verify(self,evidence,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(local if evidence==b"local" else foreign),(),
-                issuer_zone="zone-b" if evidence==b"local" else "zone-a")
+                issuer_zone="zone-b" if evidence==b"local" else "zone-a",sponsor_ial=3,sponsor_commitments=())
         root=InstalledRootVerifier(Adapter(),"sha256")
         selected=root.evaluate(b"local",context_bytes=rfc8785.dumps({**context,"receiving_zone":"zone-b"}),evaluated_at=1000)
         payload=rfc8785.dumps(dict(sub=local["subject"],exp=1007,ktp=dict(zone="zone-b",subject_kind="software_agent",generation=0,
@@ -87,10 +87,21 @@ class LiveRootTests(unittest.TestCase):
         inventory.stale=True
         self.assertEqual(verifier.verify(compact,now=now+1,clock_healthy=True).reason,"TP_INVARIANT")
         inventory.stale=False;inventory.unavailable=True
-        unavailable=verifier.verify(compact,now=now+1,clock_healthy=True)
+        with self.assertLogs("kinetic_trust_library.v3","WARNING") as logged:
+            unavailable=verifier.verify(compact,now=now+1,clock_healthy=True)
+        self.assertEqual([line.rsplit(": ")[-1] for line in logged.output],["RootInventoryUnavailable"])
         self.assertEqual(unavailable.reason,"TP_INVARIANT")
         self.assertEqual(unavailable.root_verification.reason,"ROOT_UNAVAILABLE")
         inventory.unavailable=False
+        class Unreachable:
+            def resolve(self,**facts):raise ConnectionError("fixture outage")
+            verify=lambda self,*args,**facts:self.resolve()
+        for broken in (replace(live,inventory_source=Unreachable()),
+                replace(live,instrument_verifier=replace(iv,adapter=Unreachable()))):
+            with self.assertLogs("kinetic_trust_library.v3","WARNING") as logged:
+                outage=replace(verifier,root_verifier=broken).verify(compact,now=now+1,clock_healthy=True)
+            self.assertNotIn("fixture outage",logged.output[0])
+            self.assertEqual((outage.reason,outage.root_verification.reason),("TP_INVARIANT","ROOT_UNAVAILABLE"))
         instrument_adapter.event_jws=(root_vectors["events"]["attestation-for-cause"]["jws"],)
         withdrawn=verifier.verify(compact,now=now+2,clock_healthy=True)
         self.assertEqual(withdrawn.reason,"TP_INVARIANT")

@@ -1,12 +1,11 @@
 """Derive native software proof claims from an installed-input Core snapshot.
 
-Issuer metadata is installed trusted state, not requester-selected claims. This
-producer retains exact Core arithmetic; it refuses wire values whose canonical
-JSON number would change the decimal value, pending a final precision profile.
+Issuer metadata is installed trusted state, not requester-selected claims. Core
+keeps exact arithmetic; the proof carries restrictively rounded numbers under
+the library rule in wire_precision.
 Person standing uses a separate source contract and is not synthesized here.
 """
 from dataclasses import dataclass
-from decimal import Decimal
 from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library._decimal import as_decimal
 from .core_projection import NativeCoreContext, NativeCoreProjection
@@ -15,23 +14,7 @@ from .native_proof_profile import RootProofBinding, native_schema_bundle
 from .trust_proof_json import _parse_jcs_object
 from .demand_supplier import _digest
 from .demand_operation import digest_demand_operation
-
-
-def _wire_number(value):
-    if value is None:
-        return None
-    value = Decimal(value)
-    number = int(value) if value == value.to_integral_value() else float(value)
-    # Compare the actual JCS spelling, not Python's float repr (which may use
-    # a different shortest spelling at the integer/scientific boundary).
-    import rfc8785
-    try:
-        spelling = rfc8785.dumps(number).decode("ascii")
-    except (ValueError, OverflowError) as error:
-        raise ValidationError("Core number has no supported canonical wire representation") from error
-    if Decimal(spelling) != value:
-        raise ValidationError("Core number requires a declared wire precision rule")
-    return number
+from .wire_precision import WireTrust, project_wire_trust, wire_bound, wire_floor, wire_number
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +106,14 @@ class NativeCoreClaimsSource:
                         or type(metadata["exp"]) is not int or metadata["exp"] > enclosure.expires_at):
                     raise ValidationError("proof cannot outlive or omit its enclosure assessment")
 
+    def wire_trust(self) -> WireTrust | None:
+        """Return the numbers this proof carries for a Core that reached risk."""
+        if self.core.risk is None:
+            return None
+        factors = _parse_jcs_object(self.context.deployment_profile_bytes)["risk_factors"]
+        return project_wire_trust(self.core.standing.base_trust, self.core.risk,
+                                  weights={name: factor["weight"] for name, factor in factors.items()})
+
     def produce(self, *, evaluated_at: int) -> bytes:
         import rfc8785
         if type(evaluated_at) is not int or evaluated_at != self.context.evaluated_at:
@@ -147,15 +138,16 @@ class NativeCoreClaimsSource:
                 raise ValidationError("veto proof requires authenticated constraint details")
             soul_claim = _parse_jcs_object(response.proof_claim_bytes)
         generation = standing["generation"]
+        wire = self.wire_trust()
         ktp = dict(version="ktp-trust-proof-v3", subject_kind="software_agent", gate_state=state,
-            e_base=_wire_number(self.core.standing.base_trust) if self.core.standing is not None else None,
-            e_trust=_wire_number(self.core.capacity.measured_effective_trust) if self.core.capacity is not None else None,
-            r=_wire_number(self.core.risk.measured_risk) if self.core.risk is not None else None,
-            context={f.factor: _wire_number(f.value) for f in self.core.risk.factors} if measured else None,
+            e_base=wire_number(wire_floor(self.core.standing.base_trust)) if self.core.standing is not None else None,
+            e_trust=wire_number(wire.effective_trust) if measured else None,
+            r=wire_number(wire.risk) if measured else None,
+            context={name: wire_number(value) for name, value in wire.stress.items()} if measured else None,
             soul=soul_claim,
             generation=generation,lineage="sponsored" if generation < 3 else "independent" if generation < 7 else "guarantor",
-            zone=metadata["zone"],peer_share=_wire_number(as_decimal(_parse_jcs_object(self.context.deployment_profile_bytes)["peer_share"],name="declared peer share",minimum=0,maximum=20)),
-            applicable_ceilings=[{"ceiling": name,"value": _wire_number(value)} for name,value in self.standing.base.ceilings],
+            zone=metadata["zone"],peer_share=wire_number(as_decimal(_parse_jcs_object(self.context.deployment_profile_bytes)["peer_share"],name="declared peer share",minimum=0,maximum=20)),
+            applicable_ceilings=[{"ceiling": name,"value": wire_number(wire_bound(value, up=False))} for name,value in self.standing.base.ceilings],
             advancement_floor=metadata["advancement_floor"],root_instrument=root)
         for name in ("sponsor", "ingress_path"):
             if name in metadata:

@@ -36,7 +36,7 @@ class RootFixtureSignatures(unittest.TestCase):
         from tests.unit.core._v3_root_fixture import RootFixtureAdapter
         from kinetic_trust_library.v3.installed_root import InstalledRootVerifier
         vectors=json.loads((Path(__file__).parents[3]/"spec/proposals/external-root-v1.json").read_text())
-        adapter=RootFixtureAdapter(vectors)
+        adapter=RootFixtureAdapter(vectors, sponsor_ial=3)
         verifier=InstalledRootVerifier(adapter,"sha256")
         for name,lineage,generation in (("bond","sponsored",2),("attestation","guarantor",7)):
             with self.subTest(instrument=name):

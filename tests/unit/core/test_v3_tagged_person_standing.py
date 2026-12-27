@@ -49,7 +49,7 @@ def assess(body, context, now, *, standing=None, sponsor_ial=None):
                     subject=body["subject"], terminator=body["terminator"], standing=standing,
                     anchor="audit:institution", as_of=evaluated_at, expires_at=body["end_time"],
                 ))
-            return AuthenticatedRootInstrument(evidence, (), issuer_zone=context["receiving_zone"],
+            return AuthenticatedRootInstrument(evidence, (), issuer_zone=context["receiving_zone"], sponsor_commitments=(),
                                                person_standing_bytes=facts, sponsor_ial=sponsor_ial)
 
     return InstalledRootVerifier(Source(), "sha256").evaluate(

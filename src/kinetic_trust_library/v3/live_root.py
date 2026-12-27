@@ -8,6 +8,7 @@ state with protected effects; these results grant no execution permission.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
+from ._source_outage import consult
 from .installed_root import InstalledRootVerifier
 from .assessed_root_selection import AssessedRootSelection, select_assessed_roots
 from .trust_proof_json import _parse_jcs_object
@@ -81,10 +82,8 @@ class InstalledLiveRootVerifier:
                 object.__setattr__(value,name,member)
             object.__setattr__(value,"payload_bytes",payload_bytes)
             return value
-        try:
-            inventory=self.inventory_source.resolve(context_bytes=self.context_bytes,evaluated_at=evaluated_at)
-        except RootInventoryUnavailable:
-            return result("ROOT_UNAVAILABLE")
+        inventory=consult("root inventory",self.inventory_source.resolve,context_bytes=self.context_bytes,
+            evaluated_at=evaluated_at)
         if (type(inventory) is not AuthenticatedRootInventory or type(inventory.complete_instruments) is not tuple
                 or any(type(raw) is not bytes for raw in inventory.complete_instruments)
                 or type(inventory.evidence_bytes) is not bytes or not inventory.evidence_bytes
@@ -93,8 +92,9 @@ class InstalledLiveRootVerifier:
                 or type(inventory.no_credit_reason) is not str):
             return result("ROOT_UNAVAILABLE")
         inventory_evidence=inventory.evidence_bytes
-        candidates=tuple(self.instrument_verifier.evaluate(raw,context_bytes=self.context_bytes,evaluated_at=evaluated_at)
-            for raw in inventory.complete_instruments)
+        candidates=tuple(consult("root instrument",self.instrument_verifier.evaluate,raw,context_bytes=self.context_bytes,
+            evaluated_at=evaluated_at) for raw in inventory.complete_instruments)
+        if None in candidates:return result("ROOT_UNAVAILABLE")
         selection=select_assessed_roots(candidates,context_bytes=self.context_bytes,evaluated_at=evaluated_at,
             algorithm=self.instrument_verifier.algorithm)
         try:

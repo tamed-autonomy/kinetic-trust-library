@@ -99,9 +99,10 @@ class RelationalDecisionTests(unittest.TestCase):
         self.assertEqual(evaluate(f).expires_at,1002)
         with self.assertRaises(ValidationError):replace(f["v"],review_verifier=None)
         import rfc8785
+        from tests.unit.core._v3_hand_back_declaration import DECLARED
         standard=fixture()
         with self.assertRaises(ValidationError):replace(standard["v"],review_verifier=f["v"].review_verifier)
-        mismatch=replace(f["v"].review_verifier,deployment_profile_bytes=rfc8785.dumps(dict(id="deployment:other")))
+        mismatch=replace(f["v"].review_verifier,deployment_profile_bytes=rfc8785.dumps(dict(id="deployment:other",hand_back=DECLARED)))
         with self.assertRaises(ValidationError):replace(f["v"],review_verifier=mismatch)
     def test_real_signed_decision_and_prior_refusal_run_satisfy_gate_without_authority(self):
         r=evaluate(fixture())

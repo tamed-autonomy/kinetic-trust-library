@@ -33,6 +33,19 @@ class DecisionReviewTests(unittest.TestCase):
         b["choice"]="refuse";self.assertFalse(self.project([a,b]).rubber_stamp_finding)
         b["choice"]="approve";b["reviewed_at"]+=1;self.assertFalse(self.project([a,b]).rubber_stamp_finding)
 
+    def test_threshold_of_one_makes_a_single_uniform_approval_a_finding(self):
+        from kinetic_trust_library.v3.decision_review import project_decision_review
+        policy=dict(profile(),uniform_approval_threshold=1)
+        for same_time in (True,False):
+            result=project_decision_review(policy,[event(same_time=same_time)],decided_by="person:decider",
+                evaluated_at=1000,ledger_head_sequence=100)
+            self.assertIs(result.rubber_stamp_finding,same_time)
+        with self.assertRaises(ValidationError):
+            project_decision_review(dict(policy,uniform_approval_threshold=0),[],decided_by="person:decider",
+                evaluated_at=1000,ledger_head_sequence=100)
+        empty=project_decision_review(policy,[],decided_by="person:decider",evaluated_at=1000,ledger_head_sequence=100)
+        self.assertFalse(empty.rubber_stamp_finding)
+
     def test_staged_endogenous_refusal_is_not_production_review(self):
         a=event();a["reviews"]=[]
         r=self.project([a]);self.assertFalse(r.review_current);self.assertTrue(r.overdue_reviews)

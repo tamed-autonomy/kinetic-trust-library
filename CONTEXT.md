@@ -15,8 +15,10 @@ Products also own ingress/body size, decoder depth, collection cardinality,
 concurrency, deadlines, and availability controls. Library parser and selected
 evaluation caps are not a universal resource quota; Soul and Trajectory parsers
 consume already-decoded mappings rather than inheriting Trust Proof limits.
-Library `2.1.0` profiles KTP `v2.1.0` at commit
-`15520035267546e1035aad7beea0cc3cf9ef8f2c`.
+The current `3.0.0.dev0` build implements against KTP `v3.0.0` at commit
+`34408d4a77834fa32fec87c9dc5ce484b06401ba`. Library `2.1.0` profiles KTP
+`v2.1.0` at commit `15520035267546e1035aad7beea0cc3cf9ef8f2c`, and those
+semantics remain in their own modules.
 Kinetic Trust Library and Kinetic Trust Service share a `major.minor`
 compatibility series that follows the implemented KTP RFC series, beginning
 with `2.1`; patch versions advance independently for each component. Package

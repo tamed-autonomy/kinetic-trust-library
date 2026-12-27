@@ -7,7 +7,7 @@ from importlib.util import find_spec
 from kinetic_trust_library.errors import ValidationError
 
 
-def fixture(declared_boundary=False):
+def fixture(declared_boundary=False,enclosure=None,ceilings=()):
     import rfc8785
     from tests.unit.core.test_v3_installed_person_standing import fixture as standing_fixture
     from kinetic_trust_library.v3.installed_soul import InstalledSoulVerifier,AuthenticatedSoulResponse
@@ -16,8 +16,9 @@ def fixture(declared_boundary=False):
     from tests.unit.core._v3_declaration_fixture import declare_bmc_labels
     declare_bmc_labels(dp)
     dp["peer_share"]=0;dp["external_root"]["hop_bound"]=4
+    if enclosure is not None:dp["enclosure"]=enclosure
     dp["boundary"]=dict(resources=["resource:a"],entitled_subjects=["person"],affected_outside=[],jurisdictions=["test"],authority_limits=["approved scope"])
-    f=standing_fixture(dp);raw=f["v"].deployment_profile_bytes
+    f=standing_fixture(dp,ceilings);raw=f["v"].deployment_profile_bytes
     if not declared_boundary:
         from tests.unit.core._v3_declaration_fixture import fixture_boundary
         f['boundary']=fixture_boundary(dp,f['op'],f['now'],zone='zone:blue',subject_class='person')
@@ -86,6 +87,13 @@ class PersonClaimsTests(unittest.TestCase):
                 self.assertEqual(issued.verification.reason,expected)
                 self.assertEqual(json.loads(issued.payload_bytes)["ktp"]["subject_kind"],"person")
 
+    def test_authenticated_ceiling_keeps_its_exact_value_when_it_can_be_written(self):
+        """Required ceilings are compared exactly, so rounding one would refuse a valid person."""
+        import rfc8785
+        f=fixture(ceilings={"adversity":60.12345678901234})
+        claims=json.loads(f["source"]().produce(evaluated_at=f["now"]))
+        self.assertIn(dict(ceiling="adversity",value=60.12345678901234),claims["ktp"]["applicable_ceilings"])
+
     def test_derived_person_claims_have_no_software_fields(self):
         f=fixture();body=json.loads(f["source"]().produce(evaluated_at=f["now"]));k=body["ktp"]
         self.assertEqual(body["sub"],f["op"]["actor"]);self.assertEqual(k["subject_kind"],"person")
@@ -137,7 +145,7 @@ class PersonClaimsTests(unittest.TestCase):
         facts=dict(instrument_digest='sha256:'+hashlib.sha256(raw).hexdigest(),context_digest=_digest(json.loads(f['roots'].context_bytes),'sha256'),subject=f['op']['actor'],terminator=body['terminator'],
             standing=90,as_of=now,expires_at=now+2,anchor='audit:stronger-institution')
         class RootSource:
-            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone='zone:blue',person_standing_bytes=rfc8785.dumps(facts))
+            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone='zone:blue',person_standing_bytes=rfc8785.dumps(facts),sponsor_commitments=())
         stronger=InstalledRootVerifier(RootSource(),'sha256').evaluate(raw,context_bytes=f['roots'].context_bytes,evaluated_at=now)
         roots=select_assessed_roots((old,stronger),context_bytes=f['roots'].context_bytes,evaluated_at=now,algorithm='sha256')
         f['state'].update(root_digest=facts['instrument_digest'],terminator=dict(identity=facts['terminator'],standing=90,

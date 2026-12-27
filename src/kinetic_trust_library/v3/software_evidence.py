@@ -15,7 +15,7 @@ from .demand_supplier import _digest
 from .execution_observation import _name,_digest as is_digest
 from .root_lifecycle import _time
 from .software_restrictions import software_magnitudes
-from .native_envelope import NativeEnvelopeThresholds
+from .native_envelope import NativeEnvelopeThresholds,check_declared_margins
 from .supervision_rails import LEVELS
 
 
@@ -188,7 +188,7 @@ class InstalledSoftwareEvidenceVerifier:
                 raise ValidationError("each software source requires its declared class/source/unit and positive bounded age")
             kinds.append(d["kind"])
         if len(set(kinds))!=6:raise ValidationError("software evidence requires every source class exactly once")
-        software_thresholds(p["envelope_thresholds"])
+        check_declared_margins(software_thresholds(p["envelope_thresholds"]),dp)
 
     def evaluate(self,*,actual_operation,evaluated_at,clock_healthy,previous_assessment=None):
         if not _time(evaluated_at) or clock_healthy is not True:raise SoftwareInputError("clock", "software evidence requires healthy current trusted time")

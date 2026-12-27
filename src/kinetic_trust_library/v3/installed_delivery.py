@@ -6,6 +6,7 @@ ledger append, escalation, acknowledgment or permission is performed here.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .hand_back_declaration import check_declared_capacity_binding,check_declared_hand_back
 from .hand_back import InstalledHandBackVerifier
 from .bootstrap_hand_back import InstalledBootstrapHandBackVerifier
 from .delivery_effort import project_delivery_effort
@@ -72,6 +73,8 @@ class InstalledHandBackDeliveryVerifier:
         p=_profile(_parse_jcs_object(self.profile_bytes));hb=self.hand_back_verifier;hp=_parse_jcs_object(hb.profile_bytes)
         if p["zone"]!=hp["zone"] or p["hand_back_profile_digest"]!=_digest(hp,hb.algorithm):
             raise ValidationError("delivery policy differs from original installed hand-back policy/zone")
+        check_declared_hand_back(_parse_jcs_object(hb.deployment_profile_bytes),
+            classes={kind:dict(escalation_cap=q["escalation_cap"]) for kind,q in p["classes"].items()})
         if type(hb) is InstalledBootstrapHandBackVerifier and p["formula"]!="anchored-retry-and-escalation-v2":
             raise ValidationError("bootstrap delivery requires explicit v2 request-origin policy")
 
@@ -127,6 +130,7 @@ class InstalledHandBackDeliveryVerifier:
                 or type(binding) is not dict or set(binding)!={"id","principal","declared_at","anchor"} or not _name(binding["id"])
                 or binding["principal"]!=recipient["principal"] or not is_digest(binding["anchor"]) or not _time(binding["declared_at"])
                 or binding["declared_at"]>origin_at):raise ValidationError("actual original origin-time delivery/capacity declaration required")
+        check_declared_capacity_binding(_parse_jcs_object(hb.deployment_profile_bytes),recipient["endpoint"],binding["id"])
         if p["formula"]=="anchored-retry-and-escalation-v2" and (d["origin_kind"]!=origin_kind
                 or d["request_id"]!=origin_request_id or d["request_anchor"]!=origin_request_anchor):
             raise ValidationError("delivery declaration substitutes original grant/template/request origin")

@@ -6,6 +6,7 @@ Source authenticates the complete actual request/response/record history.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
+from .hand_back_declaration import check_declared_hand_back
 from .hand_back import InstalledHandBackVerifier, HandBackAssessment, _instant
 from .trust_proof_json import _parse_jcs_object
 from .demand_supplier import _digest
@@ -72,6 +73,7 @@ class InstalledMintStopVerifier:
         hp=_parse_jcs_object(hb.profile_bytes)
         if p["hand_back_profile_digest"]!=_digest(hp,hb.algorithm) or p["zone"]!=hp["zone"]:
             raise ValidationError("mint-stop and hand-back profiles differ")
+        check_declared_hand_back(_parse_jcs_object(hb.deployment_profile_bytes),default_endpoint=p["default_hand_back_endpoint"])
         bv=self.bootstrap_verifier
         if ("bootstrap_profile_digest" in p)!=(bv is not None):raise ValidationError("mint-stop bootstrap selection must be symmetric")
         if bv is not None:

@@ -16,6 +16,7 @@ from kinetic_trust_library.errors import ValidationError
 
 from .core import NativeCorePreflight
 from .trust_tier import classify_trust_tier, tier_allows_action
+from .wire_precision import wire_floor
 from .base_trust import NativeBaseTrust
 from .imported_standing import BoundedStanding,BOUNDED_STANDING_TYPES
 
@@ -42,7 +43,9 @@ class NativeCapacityProjection:
     def measured_tier(self) -> str | None:
         if self.measured_effective_trust is None:
             return None
-        return classify_trust_tier(self.measured_effective_trust)
+        # Derived trust may carry more digits than a source number may. Tier
+        # floors are whole numbers, so rounding down cannot cross one.
+        return classify_trust_tier(wire_floor(self.measured_effective_trust))
 
     def passes_tier_check(self, action_class: str) -> bool:
         """Check the classified software action against the measured tier."""

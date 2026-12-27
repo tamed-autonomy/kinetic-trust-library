@@ -8,6 +8,7 @@ permission to release effects. Ordinary verify() still rejects exact replay.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from ._source_outage import consult
 from .request_association import InstalledRequestAssociationVerifier,RequestAssociationResult
 from .trust_proof_json import _parse_jcs_object
 from .root_lifecycle import _time
@@ -50,7 +51,9 @@ class InstalledExistingAssociationVerifier:
     def _current(self,scope,previous,now):
         import rfc8785
         p=_parse_jcs_object(self.profile_bytes);algorithm=self.association_verifier.algorithm
-        source=self.context_source.resolve(profile_bytes=self.profile_bytes,association_scope_bytes=rfc8785.dumps(scope),evaluated_at=now)
+        source=consult("reservation",self.context_source.resolve,profile_bytes=self.profile_bytes,
+            association_scope_bytes=rfc8785.dumps(scope),evaluated_at=now)
+        if source is None:return "RB_RESERVATION_UNAVAILABLE",None,None,None
         if (type(source) is not AuthenticatedExistingAssociation or type(source.state_bytes) is not bytes or len(source.state_bytes)>65536
                 or type(source.evidence_bytes) is not bytes or not source.evidence_bytes):
             raise ValidationError("current complete authenticated reservation facts required")

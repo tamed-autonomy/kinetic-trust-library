@@ -19,7 +19,7 @@ def profile_terms(p):
             or any(not _name(p[k]) for k in ("id","zone","ledger_owner","append_protocol","sampler_id","review_authority"))
             or not _time(p["version"]) or p["version"]==0 or p["formula"]!="uniform-draw-and-outcome-review-v1"
             or any(not _time(p[k]) or p[k]==0 for k in ("window_seconds","review_sla_seconds","uniform_approval_threshold"))
-            or p["uniform_approval_threshold"]<2 or type(p["outcome_triggers"]) is not list or not p["outcome_triggers"]
+            or type(p["outcome_triggers"]) is not list or not p["outcome_triggers"]
             or any(not _name(x) for x in p["outcome_triggers"]) or len(set(p["outcome_triggers"]))!=len(p["outcome_triggers"])):
         raise ValidationError("complete declared production review policy required")
     rate=p["sampling_rate"]

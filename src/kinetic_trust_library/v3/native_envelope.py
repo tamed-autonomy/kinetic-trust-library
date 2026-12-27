@@ -105,4 +105,30 @@ def _project_comparable_envelope(*,demand,decision_capacity,capacity_known,thres
     return result
 
 
+def declared_supervision_floor(deployment, *, demand, decision_capacity, capacity_known):
+    """Return the least supervision the deployment's declared margins permit.
+
+    KTP-CORE 6.7 fixes the veto and allow boundaries. The bands between them
+    belong to the evaluation profile, so ``metacognitive`` is only a minimum.
+    An omitted declaration keeps the published zero-margin veto.
+    """
+    demand, capacity = Fraction(demand), Fraction(decision_capacity)
+    declared = deployment.get("envelope_thresholds") or dict(m_veto=0, m_allow=0)
+    veto, allow = (Fraction(str(declared[name])) for name in ("m_veto", "m_allow"))
+    if capacity <= 0 or demand > capacity or 1 - demand / capacity <= veto:
+        return "silent_veto"
+    if not capacity_known:
+        return "assisted"
+    return "stable" if 1 - demand / capacity >= allow else "metacognitive"
+
+
+def check_declared_margins(bands, deployment):
+    """Let a consuming profile tighten, but never loosen, declared margins."""
+    declared = deployment.get("envelope_thresholds")
+    if declared is not None and (
+            bands is None or Fraction(bands.veto) < Fraction(str(declared["m_veto"]))
+            or Fraction(bands.allow) < Fraction(str(declared["m_allow"]))):
+        raise ValidationError("profile thresholds are looser than the declared envelope thresholds")
+
+
 __all__ = ["NativeEnvelopeThresholds", "NativeEnvelopeProjection", "project_native_envelope"]

@@ -31,10 +31,21 @@ from .installed_soul import NativeSoulAssessment
 from .soul import SoulGateState
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .trust_tier import classify_trust_tier, tier_allows_action
+from .wire_precision import wire_bound
+from .native_envelope import declared_supervision_floor
+from ._source_outage import consult
+
+_LEVELS=("stable","metacognitive","assisted","regulated","silent_veto")
+_SOUL_STOPS=("SOVEREIGNTY_CONSTRAINT","SOVEREIGNTY_UNDETERMINED")
 
 
 class SoftwareEvaluationSource(Protocol):
-    """Resolve installed Core assessments and the trusted class of this operation."""
+    """Resolve installed Core assessments and the trusted class of this operation.
+
+    The evaluator asks once, before every other substantive gate. Query Soul even
+    when other evidence is missing: ``project_classified_native_core`` returns a
+    Soul stop without needing standing, demand or environment evidence.
+    """
 
     def assess(self, operation_bytes: bytes, *, evaluated_at: int) -> tuple[NativeCoreProjection, str]:
         ...
@@ -62,6 +73,20 @@ class NativeEvaluationResult:
 
     def __init__(self,*args,**kwargs):
         raise TypeError("native evaluation results are derived by an installed verifier")
+
+    @property
+    def checks_not_installed(self) -> tuple[str, ...]:
+        """Name the optional checks this deployment left out, whatever the result.
+
+        Their absence is permitted. It says nothing about whether they would pass.
+        """
+        policy = self.verifier
+        installed = dict(
+            adjudication=policy.adjudication_verifier or policy.adjudication_verifiers,
+            ambient=policy.ambient_verifier, boundary=policy.boundary_verifier,
+            federation=policy.federation_verifier, normative_demand=policy.normative_demand_verifier,
+            readiness_threshold=policy.readiness_verifier.threshold_policy, repair=policy.repair_verifier)
+        return tuple(name for name, value in installed.items() if not value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,6 +159,11 @@ class InstalledNativeEvaluationVerifier:
             if proof_context["ring_depth"]>0 and self.boundary_verifier.enclosing_deployment_profile_bytes is None:
                 raise ValidationError("nested receiving boundary requires enclosing resources")
         elif self.boundary_verifier is not None:raise ValidationError("boundary policy requires a declared boundary")
+        # KTP-ZONES 3.7: a ring at depth 1 or more declares its enclosure, and the
+        # domain takes part in every evaluation. A top-level ring has none.
+        depth=_parse_jcs_object(self.association_verifier.proof_verifier.expected_context_bytes)["ring_depth"]
+        if ("enclosure" in _parse_jcs_object(deployment))!=(depth>0):
+            raise ValidationError("a nested proof policy and a declared enclosure require each other")
         if self.repair_verifier is not None and (type(self.repair_verifier) is not InstalledRepairVerifier
                 or self.repair_verifier.deployment_profile_bytes!=deployment):
             raise ValidationError("repair policy differs from native deployment")
@@ -220,9 +250,17 @@ class InstalledNativeEvaluationVerifier:
             return value
         if association.reason!=("RB_BOUND" if existing_association is None else "RB_CURRENT"):return result(association.reason)
         actual=_parse_jcs_object(association.canonical_request_bytes)
+        # KTP-CORE 6.7: Soul is the first substantive gate once the request is bound.
+        # Only an established stop returns here. A reading that could not be used
+        # may have failed because of a gate below, which must name its own reason.
+        software=software_failure=None
+        if _parse_jcs_object(association.proof_verification.authenticated_payload_bytes)["ktp"].get("subject_kind")=="software_agent":
+            software,software_failure=self._read_software(actual,now)
+            if software_failure in _SOUL_STOPS:return result(software_failure)
         if self.boundary_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            boundary=self.boundary_verifier.evaluate(actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            boundary=consult("boundary",self.boundary_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            if boundary is None:return result("BOUNDARY_UNAVAILABLE")
             if boundary.zone_id!=self.readiness_verifier.readiness_verifier.receiving_zone:return result("BOUNDARY_ZONE")
             ingress=association.proof_verification.ingress_verification
             if ingress is not None:
@@ -236,7 +274,8 @@ class InstalledNativeEvaluationVerifier:
             if not boundary.allowed:return result(boundary.reason)
         if self.repair_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            repair=self.repair_verifier.evaluate(actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            repair=consult("repair",self.repair_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            if repair is None:return result("REPAIR_UNAVAILABLE")
             if repair.zone_id!=self.readiness_verifier.readiness_verifier.receiving_zone:return result("REPAIR_ZONE")
             if not repair.reentry_eligible:return result(repair.reason)
             current_claims=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)
@@ -253,7 +292,8 @@ class InstalledNativeEvaluationVerifier:
         else:
             if len(admission_markers)!=1:return result("FEDERATION_BINDING")
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            federation=self.federation_verifier.evaluate(actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            federation=consult("federation",self.federation_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            if federation is None:return result("FEDERATION_UNAVAILABLE")
             if not federation.admitted:return result(federation.reason)
             if admission_markers[0]["ceiling"]!=federation.standing_ceiling_name:return result("FEDERATION_BINDING")
             if current_claims["iat"]<federation.ingress_at:return result("FEDERATION_ADMISSION")
@@ -264,7 +304,8 @@ class InstalledNativeEvaluationVerifier:
             except (ValueError,TypeError,ZeroDivisionError):return result("FEDERATION_STANDING")
         if self.ambient_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            ambient=self.ambient_verifier.evaluate(actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            ambient=consult("ambient",self.ambient_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+            if ambient is None:return result("AMBIENT_UNAVAILABLE")
             if boundary is not None and (ambient.zone_id!=boundary.zone_id or ambient.parent_zone!=boundary.enclosure_zone
                     or ambient.topology_epoch!=boundary.topology_epoch):return result("AMBIENT_TOPOLOGY")
             ingress=association.proof_verification.ingress_verification
@@ -311,8 +352,9 @@ class InstalledNativeEvaluationVerifier:
             expected_classifier=dict(id=classifier.get("id"),digest=_digest(classifier,self.association_verifier.algorithm))
             if actual["classification_profile"]!=expected_classifier:return result("NORMATIVE_DEMAND_CLASSIFIER")
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            normative_demand=self.normative_demand_verifier.evaluate(actual_operation=operation,
+            normative_demand=consult("normative demand",self.normative_demand_verifier.evaluate,actual_operation=operation,
                 baseline_demand=actual["demand"]["value"],evaluated_at=now,clock_healthy=clock_healthy)
+            if normative_demand is None:return result("NORMATIVE_DEMAND_UNAVAILABLE")
             if normative_demand.demand>Decimal(str(actual["demand"]["value"])):return result("NORMATIVE_DEMAND_INCREASED")
             if boundary is not None and (normative_demand.zone!=boundary.zone_id or normative_demand.topology_epoch!=boundary.topology_epoch):
                 return result("NORMATIVE_DEMAND_TOPOLOGY")
@@ -344,7 +386,7 @@ class InstalledNativeEvaluationVerifier:
                 or any(body[name]!=actual[name] for name in ("subject","actor","audience"))):
             return result("DG_BINDING")
         projected=body.get("consumer_result",body["result"])
-        levels=("stable","metacognitive","assisted","regulated","silent_veto")
+        levels=_LEVELS
         for term in body["inputs"]:
             if term["name"] == "prior_supervision" and term["layer"] == "term" and term["state"] == "observed":
                 prior = term.get("value")
@@ -357,9 +399,11 @@ class InstalledNativeEvaluationVerifier:
             if a!=Decimal(str(actual["demand"]["value"])) or e>Decimal(str(claims["ktp"]["e_trust"])):
                 return result("DG_INPUTS")
             relation="zero" if e==0 else "over" if a>e else "within"
-            if capacity["relation"]!=relation or (e==0 or a>=e) and body["result"]["supervision"]!="silent_veto":
+            deployment=_parse_jcs_object(self.readiness_verifier.readiness_verifier.deployment_profile_bytes)
+            floor=declared_supervision_floor(deployment,demand=a,decision_capacity=e,capacity_known=capacity["capacityKnown"])
+            if capacity["relation"]!=relation or floor=="silent_veto" and body["result"]["supervision"]!="silent_veto":
                 return result("DG_ORDER")
-            if not capacity["capacityKnown"] and levels.index(body["result"]["supervision"])<levels.index("assisted"):
+            if levels.index(body["result"]["supervision"])<levels.index(floor):
                 return result("DG_CONSTRAINTS")
         if not _preserves_core_constraints(body["result"], projected, body["evaluation_profile"]["id"]):
             return result("DG_CONSTRAINTS")
@@ -378,51 +422,77 @@ class InstalledNativeEvaluationVerifier:
         if ambient is not None:expiry=min(expiry,ambient.expires_at)
         if federation is not None:expiry=min(expiry,federation.expires_at)
         if now>=expiry:return result("NATIVE_EVALUATION_EXPIRED")
+        # The rest of the live reading depends on the gates above.
+        if claims["ktp"].get("subject_kind") == "software_agent":
+            failure = software_failure or self._software_gate(
+                software, actual, claims["ktp"], now, projected["supervision"], federation)
+            if failure is not None:
+                return result(failure)
         policies=self.adjudication_verifiers if self.adjudication_verifier is None else (self.adjudication_verifier,)
         if policies:
             operation = {name:value for name,value in actual.items() if name not in ("version", "demand", "classification_profile")}
-            adjudications=tuple(policy.evaluate(adjudication_token if self.adjudication_verifier is not None
+            current=tuple(consult("adjudication",policy.evaluate,adjudication_token if self.adjudication_verifier is not None
                 else candidates.get(_parse_jcs_object(policy.profile_bytes)["gate_id"]),actual_operation=operation,
                 evaluated_at=now,clock_healthy=clock_healthy) for policy in policies)
+            if None in current:return result("ADJ_UNAVAILABLE")
+            adjudications=current
             if self.adjudication_verifier is not None:adjudication=adjudications[0]
             if any(value.gate_required and not value.gate_satisfied for value in adjudications):
                 return result("ADJ_GATE_UNSATISFIED", projected["supervision"])
             expiry=min((expiry,*(value.expires_at for value in adjudications if value.gate_required)))
-        if claims["ktp"].get("subject_kind") == "software_agent":
-            failure = self._software_gate(actual, claims["ktp"], now)
-            if failure is not None:
-                return result(failure)
         if association.expires_at is not None:expiry=min(expiry,association.expires_at)
         return result("NATIVE_PREREQUISITES_VALID",projected["supervision"],expiry)
 
 
 
-    def _software_gate(self, actual, proof, now):
+    def _software_scope(self, actual):
+        """Return the operation bytes with the digests that live evidence must carry."""
+        operation = {key: value for key, value in actual.items()
+                     if key not in ("version", "demand", "classification_profile")}
+        algorithm = self.association_verifier.algorithm
+        deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
+        return (canonical_demand_operation_bytes(operation), digest_demand_operation(operation, algorithm=algorithm),
+                _digest(_parse_jcs_object(deployment), algorithm))
+
+    def _read_software(self, actual, now):
+        """Consult the live source once and check its Soul reading.
+
+        Return ``(reading, None)`` when Soul is clear, else ``(None, reason)``.
+        """
         if self.software_source is None:
-            return "SOFTWARE_HISTORY_REQUIRED"
+            return None, "SOFTWARE_HISTORY_REQUIRED"
         try:
-            operation = {key: value for key, value in actual.items()
-                         if key not in ("version", "demand", "classification_profile")}
-            operation_bytes = canonical_demand_operation_bytes(operation)
-            core, action_class = self.software_source.assess(operation_bytes, evaluated_at=now)
+            operation_bytes, operation_digest, deployment_digest = self._software_scope(actual)
+            reading = consult("software", self.software_source.assess, operation_bytes, evaluated_at=now)
+            if reading is None:
+                return None, "SOFTWARE_SOURCE_UNAVAILABLE"
+            core, _ = reading
             if type(core) is not NativeCoreProjection:
-                return "SOFTWARE_HISTORY_REQUIRED"
-            algorithm = self.association_verifier.algorithm
+                return None, "SOFTWARE_HISTORY_REQUIRED"
+            if core.soul.state is SoulGateState.CLEAR:
+                return reading, None
+            soul = core.soul_assessment
+            if (type(soul) is not NativeSoulAssessment
+                    or soul.operation_digest != operation_digest
+                    or soul.deployment_digest != deployment_digest
+                    or soul.evaluated_at != now):
+                return None, "SOFTWARE_CORE_BINDING"
+            return None, ("SOVEREIGNTY_CONSTRAINT" if core.soul.state is SoulGateState.VETO
+                          else "SOVEREIGNTY_UNDETERMINED")
+        except (ValidationError, TypeError, ValueError, KeyError):
+            return None, "SOFTWARE_CORE_BINDING"
+
+    def _software_gate(self, reading, actual, proof, now, supervision, federation):
+        """Check the rest of a reading whose Soul gate is clear."""
+        try:
+            core, action_class = reading
+            _, operation_digest, deployment_digest = self._software_scope(actual)
             deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
-            operation_digest = digest_demand_operation(operation, algorithm=algorithm)
-            deployment_digest = _digest(_parse_jcs_object(deployment), algorithm)
-            if core.soul.state is not SoulGateState.CLEAR:
-                soul = core.soul_assessment
-                if (type(soul) is not NativeSoulAssessment
-                        or soul.operation_digest != operation_digest
-                        or soul.deployment_digest != deployment_digest
-                        or soul.evaluated_at != now):
-                    return "SOFTWARE_CORE_BINDING"
-                return ("SOVEREIGNTY_CONSTRAINT" if core.soul.state is SoulGateState.VETO
-                        else "SOVEREIGNTY_UNDETERMINED")
             standing = core.standing_assessment
             if type(standing) is not NativeStandingAssessment or not standing.resilience_history_verified:
                 return "SOFTWARE_HISTORY_REQUIRED"
+            if _admission(standing.federation) != _admission(federation):
+                return "SOFTWARE_ADMISSION_REQUIRED"
             demand = core.classified_demand
             if (standing.evaluated_at != now
                     or standing.operation_digest != operation_digest
@@ -433,7 +503,7 @@ class InstalledNativeEvaluationVerifier:
                     or demand.evaluated_at != now
                     or demand.classification_profile_id != actual["classification_profile"]["id"]
                     or demand.classification_profile_digest != actual["classification_profile"]["digest"]
-                    or demand.demand != Decimal(str(actual["demand"]["value"]))):
+                    or wire_bound(demand.demand, up=True) != Decimal(str(actual["demand"]["value"]))):
                 return "SOFTWARE_CORE_BINDING"
             capacity = core.capacity
             if (capacity is None or capacity.relation != "below"
@@ -441,9 +511,23 @@ class InstalledNativeEvaluationVerifier:
                     or proof["e_trust"] is None
                     or not tier_allows_action(classify_trust_tier(proof["e_trust"]), action_class)):
                 return "SOFTWARE_TIER_RESTRICTED"
+            # Conditions may have worsened since this geometry was evaluated.
+            floor = declared_supervision_floor(
+                _parse_jcs_object(deployment), demand=capacity.demand,
+                decision_capacity=capacity.decision_effective_trust, capacity_known=capacity.capacity_known)
+            if _LEVELS.index(floor) > _LEVELS.index(supervision):
+                return "SOFTWARE_SUPERVISION_RAISED"
         except (ValidationError, TypeError, ValueError, KeyError):
             return "SOFTWARE_CORE_BINDING"
         return None
+
+
+def _admission(federation):
+    """Identify one admitted crossing; absence matches only absence."""
+    if federation is None or not federation.admitted:
+        return None
+    return (federation.profile_digest, federation.frame_digest, federation.admission_id,
+            federation.standing_ceiling_name, federation.evaluated_at)
 
 
 def _preserves_core_constraints(producer, consumer, profile):

@@ -1,0 +1,337 @@
+"""One small installed deployment, from raw evidence to a native evaluation.
+
+Every arithmetic, signature and binding step is production code. Only the
+external sources (history, sensors, Soul registry, authority, keys) are modeled,
+and each is an attribute a test can change before calling evaluate().
+"""
+import base64
+from copy import deepcopy
+from dataclasses import replace
+import hashlib
+import json
+from pathlib import Path
+
+
+NOW = 1000
+EVALUATOR = "urn:ktp:evaluator:test"
+ZONE = "zone:alpha"
+CLASSIFIER = dict(id="urn:ktp:classifier:native-fixture", version="test-v1",
+                  unit="urn:ktp:unit:action-risk-points", formula="declared fixture demand")
+ORDINARY_HISTORY = ((37, 0.9, "CRISIS", 0.8), (120, 0.75, "SEVERE", 0.5))
+
+
+def digest(value):
+    import rfc8785
+    return "sha256:" + hashlib.sha256(rfc8785.dumps(value)).hexdigest()
+
+
+def segment(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def history(*groups):
+    return [dict(attestation_id=f"act-{group}-{index}", friction=friction, friction_category=category,
+                 action_risk=risk, outcome="success")
+            for group, (count, friction, category, risk) in enumerate(groups) for index in range(count)]
+
+
+class NativeDeployment:
+    def __init__(self, *, edit=None, thresholds=dict(veto=0, assisted_floor=.05, metacognitive_floor=.1, allow=.2),
+                 federated=False):
+        import rfc8785
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        from tests.unit.core._v3_declaration_fixture import complete_core_declaration
+
+        self.vectors = json.loads((Path(__file__).parents[3] / "spec/proposals/demand-supplier-v1.json").read_text())
+        self.operation = dict(self.vectors["operation"], actor="agent:guarantor:7gen:optimized:a1b2c3d4")
+        self.private = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
+        self.key = dict(kid="fixture-key", alg="EdDSA", kty="OKP", crv="Ed25519", revoked=False,
+                        not_before=800, not_after=2000,
+                        x=segment(self.private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)))
+        self.deployment = complete_core_declaration(deepcopy(self.vectors["deployment_profile"]), self.operation)
+        self._declare_readiness()
+        if edit is not None:
+            edit(self.deployment)
+        self.raw = rfc8785.dumps(self.deployment)
+        self.thresholds = thresholds
+        # Modeled current evidence.
+        self.history = history(*ORDINARY_HISTORY)
+        self.stress = {}
+        self.demand = 20
+        self.readiness_expires_at = 1007
+        self.soul = "clear"
+        self.live_soul = None
+        self.live_demand = None
+        self.live_history = None
+        self.live_stress = None
+        self.action_class = "Write (logs)"
+        self.additional_ceilings = {}
+        self.prior = "stable"
+        self.federation = None
+        self.federation_state = None
+        if federated:
+            from tests.unit.core.test_v3_federation import fixture as federation_fixture
+            policy, state, _, profile, _ = federation_fixture(self.operation, self.deployment, NOW, ZONE)
+            profile["standing_binding"] = "admission-digest-ceiling-v1"
+            state["profile_digest"] = digest(profile)
+            self.federation_state = state
+            self.federation = replace(policy, profile_bytes=rfc8785.dumps(profile))
+
+    # Installed readiness policy and evidence.
+    def _declare_readiness(self):
+        operation = self.operation
+        label = lambda name: digest({"fixture": name})
+        scope = dict(zone_id=ZONE, resource_id=operation["resource"], environment_digest=label("environment"),
+                     parameters_digest=digest(operation["parameters"]))
+        self.readiness_profile = dict(
+            profile_version="ktp-readiness-profile-v1", profile_id="fixture-readiness", version=2, conformance_level=2,
+            assessor_registry_digest=label("registry"),
+            operations=[dict(operation_id=operation["operation"], scope=scope, assessment_spec_digest=label("spec"),
+                             max_age_seconds=300, required_checks=["rollback"], assessor_ids=["assessor-1"])])
+        self.deployment["standing_policy"] = dict(
+            mode="history-with-scoped-readiness-v1", profile_id="fixture-readiness", version=2,
+            digest=digest(self.readiness_profile))
+        self.readiness_subject = dict(
+            agent_id=operation["actor"], lineage_id="fixture-lineage",
+            **{name + "_digest": label(name) for name in
+               ("software", "model", "configuration", "toolchain", "permissions")})
+        self.scope = scope
+
+    def _signed_record(self, record, kid, purpose):
+        import rfc8785
+        head = segment(rfc8785.dumps(dict(alg="EdDSA", kid=kid, typ=purpose)))
+        message = f"{head}.{segment(rfc8785.dumps(record))}".encode("ascii")
+        return dict(record, signature=message.decode("ascii") + "." + segment(self.private.sign(message)))
+
+    def _readiness(self):
+        import rfc8785
+        from kinetic_trust_library.v3.installed_readiness import AuthenticatedReadinessContext, InstalledReadinessVerifier
+        label = lambda name: digest({"fixture": name})
+        operation = self.operation
+        common = dict(deployment_profile_digest=digest(self.deployment),
+                      readiness_profile_digest=digest(self.readiness_profile))
+        request = dict(request_id=operation["request_id"], subject=self.readiness_subject,
+                       operation_id=operation["operation"], scope=self.scope, **common)
+        challenge = dict(challenge_id="challenge-1", nonce=segment(bytes(range(32))), issued_at=900)
+        attestation = self._signed_record(dict(
+            attestation_version="ktp-readiness-attestation-v1", attestation_id="attestation-1",
+            subject=self.readiness_subject, readiness_epoch=3, operation_id=operation["operation"], scope=self.scope,
+            challenge=challenge, assessment_spec_digest=label("spec"),
+            checks=[dict(check_id="rollback", observed_at=920, evidence_digest=label("rollback"))],
+            assessed_at=940, issued_at=945, expires_at=1220, assessor_id="assessor-1", outcome="passed", **common),
+            "assessor-key", "ktp-readiness-attestation-v1")
+        keys = {kid: dict(self.key, kid=kid, subject=subject, zone_id=ZONE, purpose=purpose)
+                for kid, subject, purpose in (
+                    ("assessor-key", "assessor-1", "ktp-readiness-attestation-v1"),
+                    ("decision-key", "oracle-1", "ktp-readiness-decision-v1"))}
+        state = dict(profile_id="fixture-readiness", profile_digest=digest(self.readiness_profile),
+                     deployment_profile_digest=digest(self.deployment), assessor_registry_digest=label("registry"),
+                     minimum_profile_version=2, readiness_epoch=3, active_attestation_digest=digest(attestation),
+                     challenge=challenge, checked_at=NOW, status="active")
+
+        class Source:
+            def resolve(self, **kwargs):
+                return AuthenticatedReadinessContext(*(rfc8785.dumps(v) for v in (request, state, keys)))
+
+        def decide(compact):
+            return self._signed_record(dict(
+                decision_version="ktp-readiness-decision-v1", request_digest=digest(request),
+                proof_digest="sha256:" + hashlib.sha256(compact.encode("ascii")).hexdigest(),
+                attestation_digest=digest(attestation), readiness_epoch=3, evaluated_at=NOW,
+                expires_at=self.readiness_expires_at, issuer_id="oracle-1", **common), "decision-key", "ktp-readiness-decision-v1")
+
+        return (InstalledReadinessVerifier(self.raw, rfc8785.dumps(self.readiness_profile), Source(), 2, ZONE),
+                rfc8785.dumps(attestation), decide)
+
+    # Production Core over the modeled evidence.
+    def roots(self):
+        import rfc8785
+        from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
+        return select_assessed_roots((), context_bytes=rfc8785.dumps(dict(
+            subject=self.operation["actor"], subject_profile="software", generation=7, lineage="guarantor",
+            hop_bound=self.deployment["external_root"]["hop_bound"], deployment_digest=digest(self.deployment))),
+            evaluated_at=NOW, algorithm="sha256")
+
+    def core(self, *, live=False):
+        import rfc8785
+        from kinetic_trust_library.v3.core_projection import NativeCoreContext, project_classified_native_core
+        from kinetic_trust_library.v3.demand_classification import InstalledDemandClassifier
+        from kinetic_trust_library.v3.installed_demand import DemandVerificationFailure, InstalledDemandVerifier
+        from kinetic_trust_library.v3.installed_environment import AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier
+        from kinetic_trust_library.v3.installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
+        from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
+        from tests.unit.core._v3_declaration_fixture import fixture_boundary
+
+        def current(name):
+            changed = getattr(self, "live_" + name)
+            return changed if live and changed is not None else getattr(self, name)
+
+        soul_state, stress, demand, acts = (current(n) for n in ("soul", "stress", "demand", "history"))
+        operation, deployment = self.operation, self.deployment
+        veto = rfc8785.dumps(dict(soul=1, constraint_type="ocap", authority="urn:ktp:authority:fixture"))
+        additional = self.additional_ceilings
+
+        class Soul:
+            def query(self, *, required_frameworks, **kwargs):
+                return tuple(AuthenticatedSoulResponse(name, soul_state, b"fixture-soul",
+                                                       veto if soul_state == "veto" else None)
+                             for name in required_frameworks)
+
+        class Environment:
+            def verify(self, *args, **kwargs):
+                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": {
+                    name: {"signals": dict.fromkeys(config["signals"], 0), "measured_stress": stress.get(name, 0)}
+                    for name, config in deployment["risk_factors"].items()}}), ("body.hardware.bmc_reachable",))
+
+        class Standing:
+            def verify(self, *args, **kwargs):
+                body = dict(subject=operation["actor"], generation=7, identity_assurance_level=3,
+                            trajectory_length=20000, resilience_history=acts, additional_ceilings=additional)
+                return AuthenticatedStandingEvidence(rfc8785.dumps(dict(body, peer_score=0)))
+
+        class Demand:
+            def verify(self, *args, **kwargs):
+                raise DemandVerificationFailure("the fixture selects the conservative reading")
+
+            def classify(self, *args, **kwargs):
+                return demand
+
+        facts = dict(actual_operation=operation, evaluated_at=NOW)
+        assessed = InstalledDemandVerifier(
+            self.raw, rfc8785.dumps(self.vectors["supplier_profile_payload"]),
+            rfc8785.dumps(self.vectors["verification_profile_payload"]), Demand(), "sha256",
+        ).evaluate(b"unavailable", clock_healthy=True, **facts)
+        classified = InstalledDemandClassifier(self.raw, Demand(), "sha256", rfc8785.dumps(CLASSIFIER)).classify(
+            assessed, **facts)
+        standing = InstalledStandingVerifier(self.raw, Standing(), "sha256", require_resilience_history=True,
+                                             federation_verifier=self.federation).evaluate(
+            b"fixture-standing", roots=self.roots(), **facts)
+        context = NativeCoreContext(
+            self.raw, rfc8785.dumps(operation), NOW, "sha256",
+            federation_profile_bytes=None if self.federation is None else self.federation.profile_bytes)
+        core = project_classified_native_core(
+            InstalledSoulVerifier(self.raw, Soul(), "sha256").evaluate(**facts), standing=standing,
+            environment=InstalledEnvironmentVerifier(self.raw, Environment(), "sha256").evaluate(b"fixture-environment", **facts),
+            context=context, demand=classified, boundary=fixture_boundary(deployment, operation, NOW))
+        return core, standing, context, classified
+
+    def proof_verifier(self, roots):
+        import rfc8785
+        from kinetic_trust_library.v3.complete_proof_verifier import InstalledProofVerifier
+        from kinetic_trust_library.v3.native_proof_profile import RootProofBinding, native_schema_bundle
+        key = dict(self.key, issuer="https://oracle.example.com", zone=ZONE, role="trust-proof-oracle")
+        return InstalledProofVerifier(
+            native_schema_bundle(), rfc8785.dumps({key["kid"]: key}), rfc8785.dumps(dict(
+                issuer=key["issuer"], audience=self.operation["audience"], zone=ZONE, subject=self.operation["actor"],
+                subject_kind="software_agent", required_ceilings={}, ring_depth=0)),
+            ("EdDSA",), RootProofBinding(roots, ZONE))
+
+    def claims(self):
+        import rfc8785
+        from kinetic_trust_library.v3.core_claims import NativeCoreClaimsSource
+        core, standing, context, classified = self.core()
+        metadata = rfc8785.dumps(dict(iss="https://oracle.example.com", aud=self.operation["audience"],
+                                      jti="native-fixture-proof", exp=1007 if self.federation else 1008, zone=ZONE, advancement_floor=0))
+        return NativeCoreClaimsSource(core, standing, context, metadata), classified
+
+    def issue(self, claims=None):
+        from kinetic_trust_library.v3.native_issuance import InstalledProofIssuer
+        claims = self.claims()[0] if claims is None else claims
+        return InstalledProofIssuer(claims, self, self.proof_verifier(claims.standing.roots), "EdDSA",
+                                    self.key["kid"]).issue(now=NOW, clock_healthy=True)
+
+    def sign(self, signing_input, **kwargs):
+        return self.private.sign(signing_input)
+
+    def geometry_profile(self):
+        profile = dict(
+            id="urn:ktp:profile:native-fixture", release="unreleased-v3.0.0", evaluator=EVALUATOR,
+            core_deployment_digest=digest(self.deployment), numeric_convention="exact-decimal-boundaries-binary64-margin-v1",
+            constraint_policy="retain-grant-and-prior-v1", input_order="layer-then-name-v1",
+            sources={name: "urn:ktp:source:" + name for name in ("soul", "core", "environment", "demand", "authority")},
+            magnitudes={"max_calls": {"unit": "calls", "direction": "maximum"}}, thresholds=self.thresholds)
+        if self.federation is not None:
+            profile["federation_profile_digest"] = digest(json.loads(self.federation.profile_bytes))
+        return profile
+
+    def geometry(self, claims, classified, compact, verifier):
+        import rfc8785
+        from kinetic_trust_library.v3.native_geometry import AuthenticatedGeometryAuthority, NativeGeometrySource
+        prior = self.prior
+
+        class Authority:
+            def verify(self, **kwargs):
+                return AuthenticatedGeometryAuthority(rfc8785.dumps(dict(
+                    prior=dict(state="observed", supervision=prior, ceilings={"max_calls": 8}),
+                    grant=dict(state="observed", ceilings={"max_calls": 10}))), b"fixture-grant")
+
+        return NativeGeometrySource(claims, classified, compact, verifier, rfc8785.dumps(self.geometry_profile()),
+                                    Authority(), "native-decision", True)
+
+    def evaluate(self, *, change_geometry=None, change_policy=None):
+        """Issue, bind and evaluate; change_geometry edits the unsigned local body."""
+        import rfc8785
+        from kinetic_trust_library.v3.boundary import AuthenticatedBoundaryContext, InstalledBoundaryVerifier
+        from kinetic_trust_library.v3.geometry_verifier import AuthenticatedGeometryReproduction, InstalledGeometryVerifier
+        from kinetic_trust_library.v3.native_evaluation import InstalledNativeEvaluationVerifier
+        from kinetic_trust_library.v3.readiness_decision import InstalledReadinessDecisionVerifier
+        from kinetic_trust_library.v3.request_association import InstalledRequestAssociationVerifier
+        from kinetic_trust_library.v3.request_binding import digest_canonical_request, digest_complete_proof
+        from tests.unit.core._v3_declaration_fixture import fixture_boundary
+
+        claims, classified = self.claims()
+        self.issued = self.issue(claims)
+        compact = self.issued.compact
+        verifier = self.proof_verifier(claims.standing.roots)
+        source = self.geometry(claims, classified, compact, verifier)
+        body = source.produce(evaluated_at=NOW)
+        if change_geometry is not None:
+            edited = json.loads(body)
+            change_geometry(edited)
+            body = rfc8785.dumps(edited)
+        self.body = json.loads(body)
+        request_bytes = source.request_bytes
+
+        class Reproduction:
+            def reproduce(self, *, evaluated_at):
+                return AuthenticatedGeometryReproduction(body, request_bytes, compact, True)
+
+        class Invocation:
+            def reconstruct(self, *args, **kwargs):
+                return request_bytes
+
+        class Replay:
+            def reserve(self, **kwargs):
+                return "RB_BOUND"
+
+        fixture = self
+
+        class Software:
+            def assess(self, operation_bytes, *, evaluated_at):
+                return fixture.core(live=True)[0], fixture.action_class
+
+        boundary_state = fixture_boundary(self.deployment, self.operation, NOW).authenticated_state_bytes
+
+        class Boundary:
+            def resolve(self, **kwargs):
+                return AuthenticatedBoundaryContext(boundary_state, b"fixture-boundary")
+
+        readiness, attestation, decide = self._readiness()
+        policy = InstalledNativeEvaluationVerifier(
+            InstalledRequestAssociationVerifier(Invocation(), verifier, Replay(), "sha256"),
+            InstalledReadinessDecisionVerifier(readiness, verifier),
+            InstalledGeometryVerifier(Reproduction(), verifier, "sha256"), NOW, 1006,
+            boundary_verifier=InstalledBoundaryVerifier(self.raw, Boundary(), "sha256"),
+            federation_verifier=self.federation, software_source=Software())
+        if change_policy is not None:
+            policy = change_policy(policy)
+        association = rfc8785.dumps(dict(
+            version="request-proof-association-v1",
+            request_digest=digest_canonical_request(json.loads(request_bytes), algorithm="sha256"),
+            proof_digest=digest_complete_proof(compact, algorithm="sha256"), proof_jti="native-fixture-proof"))
+        self.policy = policy
+        return policy.verify(
+            request_bytes, association, compact, decision_bytes=rfc8785.dumps(decide(compact)),
+            attestation_bytes=attestation, invocation_evidence=b"fixture-invocation", now=NOW, clock_healthy=True,
+            geometry_body_bytes=body)

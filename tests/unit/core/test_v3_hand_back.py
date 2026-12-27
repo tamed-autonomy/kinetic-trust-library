@@ -15,7 +15,8 @@ def fixture():
     stamp=lambda value:datetime.fromtimestamp(value,timezone.utc).isoformat().replace("+00:00","Z")
     op=dict(subject="subject:a",actor="agent:a",audience="service:a",operation="action:write",resource="resource:a",
         parameters={},request_id="request:1",replay_domain="domain:a")
-    dp=dict(id="deployment:a")
+    from tests.unit.core._v3_hand_back_declaration import DECLARED
+    dp=dict(id="deployment:a",hand_back=DECLARED)
     profile=dict(id="hand-back:a",version=1,zone="zone-a",defect_endpoint="channel:human-defects",
         formula="registered-template-and-sealed-context-v1",
         classes={kind:dict(ack_sla_seconds=60,minimum_reissue_seconds=10) for kind in ("Logistics","Coordination","Relational")})
