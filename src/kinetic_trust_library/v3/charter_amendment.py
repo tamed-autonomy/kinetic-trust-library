@@ -16,6 +16,11 @@ PROTECTED_EFFECTS=frozenset(("change-recursive-constraint","change-minimum-gover
     "remove-dispute-process","remove-amendment-route","unpublish-amendment-route","change-declared-recurrence",
     "disable-declared-recurrence","delegate-veto","waive-veto","override-veto","change-repair-invariants","remove-class-amendment-standing",
     "remove-class-refusal-contest-standing","remove-class-objection-standing"))
+# KTP-GOVERNANCE, Amendment Constraints: allowed, but only under a condition.
+NINETY_PERCENT_EFFECTS=frozenset(("reduce-transparency","reduce-governor-accountability"))
+EXTERNAL_REVIEW_EFFECT="change-dispute-process"
+IMPACT_ASSESSMENT_EFFECT="increase-e-base-limits"
+CONSTRAINED_EFFECTS=NINETY_PERCENT_EFFECTS|{EXTERNAL_REVIEW_EFFECT,IMPACT_ASSESSMENT_EFFECT}
 
 
 def _inventory(values):
@@ -23,6 +28,17 @@ def _inventory(values):
             or len(set(values))!=len(values)):
         raise ValidationError("complete distinct immutable governance reference inventory required")
     return set(values)
+
+
+def _completed_before_vote(record,name,members):
+    """Check one optional piece of evidence; say whether it was complete by the vote."""
+    evidence=record.get(name)
+    if evidence is None:return False
+    if (type(evidence) is not dict or set(evidence)!=members|{"anchor","completed_at"}
+            or any(not _name(evidence[k]) for k in members|{"anchor"}) or not _time(evidence["completed_at"])
+            or evidence["anchor"] in (record["vote_anchor"],record["governor_anchor"])):
+        raise ValidationError("amendment evidence requires its own original record")
+    return evidence["completed_at"]<=record["voted_at"]
 
 
 @dataclass(frozen=True,slots=True,init=False)
@@ -49,6 +65,9 @@ def assess_forward_amendment(record,*,evaluation_started_at,council_members,meas
     version until the caller establishes whether evaluation began before or
     after ratification. A recorded vote or governor permit label alone cannot
     override an immutable rule or a measured capacity veto.
+
+    A record may add external_review and impact_assessment. The RFC requires
+    them for some effects; here each must be complete by the vote.
     """
     members=_inventory(council_members);sources=_inventory(measurement_sources)
     if (not members or not _time(evaluation_started_at) or not _name(expected_rule_id)
@@ -57,7 +76,7 @@ def assess_forward_amendment(record,*,evaluation_started_at,council_members,meas
             or not _time(approval_numerator) or not _time(approval_denominator) or approval_denominator==0
             or not 0<approval_numerator<=approval_denominator or approval_numerator*5<approval_denominator*4
             or not _time(expected_from_version) or expected_from_version==0 or type(record) is not dict
-            or set(record)!={"id","rule_id","from_version","to_version","proposal_digest","records_cited","changes_constant",
+            or set(record)-{"external_review","impact_assessment"}!={"id","rule_id","from_version","to_version","proposal_digest","records_cited","changes_constant",
                 "measurements_cited","effects","notice_opened_at","notice_closed_at","voted_at","ratification_closed_at",
                 "approvers","vote_anchor","governor_anchor","governor_decision","governor_demand","governor_capacity"}
             or any(not _name(record[k]) for k in ("id","rule_id","vote_anchor","governor_anchor"))
@@ -69,7 +88,7 @@ def assess_forward_amendment(record,*,evaluation_started_at,council_members,meas
             or any(not _time(record[k]) for k in ("notice_opened_at","notice_closed_at","voted_at","ratification_closed_at"))):
         raise ValidationError("complete original amendment and independently bound predecessor are required")
     cited=_inventory(record["records_cited"]);approvers=_inventory(record["approvers"]);effects=_inventory(record["effects"])
-    if not effects or not effects<=PROTECTED_EFFECTS|{"ordinary-change"} or not approvers<=members:
+    if not effects or not effects<=PROTECTED_EFFECTS|CONSTRAINED_EFFECTS|{"ordinary-change"} or not approvers<=members:
         raise ValidationError("unknown classified effect or voter outside established council")
     measurement_ids=set();anchors=set();measurement_sources_valid=True
     for m in record["measurements_cited"]:
@@ -78,13 +97,18 @@ def assess_forward_amendment(record,*,evaluation_started_at,council_members,meas
             raise ValidationError("distinct original measurement references required")
         measurement_ids.add(m["id"]);anchors.add(m["anchor"])
         measurement_sources_valid=measurement_sources_valid and m["source"] in sources
+    reviewed=_completed_before_vote(record,"external_review",{"reviewer"}) and record["external_review"]["reviewer"] not in members
+    assessed=_completed_before_vote(record,"impact_assessment",set())
+    constraints=((not effects&NINETY_PERCENT_EFFECTS or len(approvers)*10>=len(members)*9)
+        and (EXTERNAL_REVIEW_EFFECT not in effects or reviewed)
+        and (IMPACT_ASSESSMENT_EFFECT not in effects or assessed))
     envelope=project_comparable_envelope(demand=record["governor_demand"],decision_capacity=record["governor_capacity"],capacity_known=True)
     void=bool(effects&PROTECTED_EFFECTS)
     clocks=(record["notice_closed_at"]-record["notice_opened_at"]>=notice_minimum_seconds
         and record["notice_closed_at"]<=record["voted_at"]
         and record["ratification_closed_at"]-record["voted_at"]>=ratification_minimum_seconds)
     valid=(not void and bool(cited) and measurement_sources_valid and (not record["changes_constant"] or bool(measurement_ids))
-        and len(approvers)*approval_denominator>=len(members)*approval_numerator and clocks and record["governor_decision"]=="permit"
+        and len(approvers)*approval_denominator>=len(members)*approval_numerator and constraints and clocks and record["governor_decision"]=="permit"
         and envelope.supervision!="silent_veto")
     version=record["from_version"]
     reason="AMENDMENT_VOID" if void else "AMENDMENT_INVALID"

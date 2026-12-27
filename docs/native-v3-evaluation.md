@@ -1285,6 +1285,20 @@ affected parties, independent-party facts at the record date, actual ratificatio
 and changed definition, and the valid reconciliation records and their causal
 relationship to each pattern. This is a closed semantic adapter projection,
 not a new audit wire format or a mechanism for writing/ratifying amendments.
+
+`assess_forward_amendment` applies the RFC's conditions on constrained changes, as
+well as the charter's own approval threshold:
+
+| Classified effect | Condition |
+|---|---|
+| `reduce-transparency`, `reduce-governor-accountability` | At least 90% of the council approves |
+| `change-dispute-process` | `external_review`: `reviewer`, `anchor`, `completed_at`. The reviewer is not on the council. |
+| `increase-e-base-limits` | `impact_assessment`: `anchor`, `completed_at` |
+
+The RFC does not say when the review must be complete. The Library asks for both
+records by the time of the vote. An unmet condition gives `AMENDMENT_INVALID`, not
+`AMENDMENT_VOID`, and the old rule stands. The trusted provider still classifies
+the effect, so a change mislabelled `ordinary-change` is not detected here.
 An open rule yields an obligation rather than an invented automatic action
 veto. Full deployment policy must select both recovery and rule-repair evidence;
 the component options alone do not establish complete repair conformance.

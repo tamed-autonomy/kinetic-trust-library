@@ -115,3 +115,44 @@ class CharterAmendmentTests(unittest.TestCase):
                 result = self.evaluate(dict(fixture(), effects=("ordinary-change", effect)))
                 self.assertTrue(result.void)
                 self.assertEqual(result.version_for_evaluation, 1)
+
+    def council(self, size, votes, **changes):
+        from kinetic_trust_library.v3.charter_amendment import assess_forward_amendment
+        members = tuple(f"council:{i}" for i in range(1, size + 1))
+        return assess_forward_amendment(dict(fixture(), approvers=members[:votes], **changes), evaluation_started_at=46*86400,
+            council_members=members, measurement_sources=("zone-records",), expected_rule_id="rule:tool-write",
+            expected_from_version=1, notice_minimum_seconds=30*86400, ratification_minimum_seconds=14*86400,
+            approval_numerator=4, approval_denominator=5)
+
+    def test_reducing_transparency_or_accountability_needs_ninety_percent(self):
+        for effect in ("reduce-transparency", "reduce-governor-accountability"):
+            for effects in ((effect,), ("ordinary-change", effect)):
+                with self.subTest(effects=effects):
+                    self.assertFalse(self.council(10, 8, effects=effects).valid)
+                    self.assertFalse(self.council(19, 17, effects=effects).valid)
+                    self.assertTrue(self.council(10, 9, effects=effects).valid)
+        self.assertTrue(self.council(10, 8).valid)
+        # A constrained change is refused, not void: the RFC allows it under its condition.
+        self.assertFalse(self.council(10, 8, effects=("reduce-transparency",)).void)
+
+    def test_changing_the_dispute_process_needs_an_external_review(self):
+        effects = ("change-dispute-process",)
+        review = dict(reviewer="reviewer:outside", anchor="audit:review", completed_at=31*86400)
+        self.assertFalse(self.council(5, 5, effects=effects).valid)
+        self.assertFalse(self.council(5, 5, effects=effects, external_review=None).valid)
+        self.assertTrue(self.council(5, 4, effects=effects, external_review=review).valid)
+        self.assertFalse(self.council(5, 5, effects=effects, external_review=dict(review, reviewer="council:5")).valid)
+        self.assertFalse(self.council(5, 5, effects=effects, external_review=dict(review, completed_at=31*86400+1)).valid)
+        for broken in (dict(review, anchor="audit:vote"), dict(review, extra=1), dict(review, completed_at="now"), "yes"):
+            with self.subTest(broken=broken), self.assertRaises(ValidationError):
+                self.council(5, 5, effects=effects, external_review=broken)
+
+    def test_raising_e_base_limits_needs_an_impact_assessment(self):
+        effects = ("increase-e-base-limits",)
+        assessment = dict(anchor="audit:impact", completed_at=31*86400)
+        self.assertFalse(self.council(5, 5, effects=effects).valid)
+        self.assertTrue(self.council(5, 4, effects=effects, impact_assessment=assessment).valid)
+        self.assertFalse(self.council(5, 5, effects=effects, impact_assessment=dict(assessment, completed_at=31*86400+1)).valid)
+        for broken in (dict(assessment, anchor=""), dict(assessment, anchor="audit:governor"), {}, True):
+            with self.subTest(broken=broken), self.assertRaises(ValidationError):
+                self.council(5, 5, effects=effects, impact_assessment=broken)
