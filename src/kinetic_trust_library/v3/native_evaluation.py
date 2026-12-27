@@ -33,7 +33,7 @@ from .soul import SoulGateState
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .human_eligibility import InstalledHumanEligibilityVerifier, HumanEligibilityResult
 from .trust_tier import ZONE_MASS_CEILING, software_trust_tier, tier_allows_action
-from .wire_precision import wire_bound, wire_floor
+from .wire_precision import wire_bound, wire_floor, wire_number
 from .native_envelope import declared_supervision_floor
 from ._source_outage import consult
 
@@ -73,6 +73,8 @@ class NativeEvaluationResult:
     normative_demand: NormativeDemandAssessment | None
     human: HumanEligibilityResult | None
     readiness_input_digests: tuple[str,str] | None
+    # The software reading at checked_at, which may be newer than the geometry.
+    live_reading_bytes: bytes | None
 
     def __init__(self,*args,**kwargs):
         raise TypeError("native evaluation results are derived by an installed verifier")
@@ -256,6 +258,7 @@ class InstalledNativeEvaluationVerifier:
         federation=None
         normative_demand=None
         human=None
+        live_reading=None
         def result(reason,supervision="silent_veto",expiry=None):
             readiness_input_digests=None
             if readiness is not None:
@@ -268,7 +271,8 @@ class InstalledNativeEvaluationVerifier:
                 ("tightened_constraints_bytes",constraints),("canonical_geometry_bytes",raw),
                 ("association",association),("readiness",readiness),("expires_at",expiry),("adjudication",adjudication),
                 ("adjudications",adjudications),("boundary",boundary),("repair",repair),("ambient",ambient),("federation",federation),
-                ("normative_demand",normative_demand),("human",human),("readiness_input_digests",readiness_input_digests)):
+                ("normative_demand",normative_demand),("human",human),("readiness_input_digests",readiness_input_digests),
+                ("live_reading_bytes",live_reading)):
                 object.__setattr__(value,name,member)
             return value
         if association.reason!=("RB_BOUND" if existing_association is None else "RB_CURRENT"):return result(association.reason)
@@ -462,8 +466,10 @@ class InstalledNativeEvaluationVerifier:
         if now>=expiry:return result("NATIVE_EVALUATION_EXPIRED")
         # The rest of the live reading depends on the gates above.
         if claims["ktp"].get("subject_kind") == "software_agent":
-            failure = software_failure or self._software_gate(
-                software, actual, claims["ktp"], now, projected["supervision"], federation)
+            if software_failure is None:
+                software_failure, live_reading = self._software_gate(
+                    software, actual, claims["ktp"], now, projected["supervision"], federation)
+            failure = software_failure
             if failure is not None:
                 return result(failure)
         policies=self.adjudication_verifiers if self.adjudication_verifier is None else (self.adjudication_verifier,)
@@ -531,16 +537,21 @@ class InstalledNativeEvaluationVerifier:
             return None, "SOFTWARE_CORE_BINDING"
 
     def _software_gate(self, reading, actual, proof, now, supervision, federation):
-        """Check the rest of a reading whose Soul gate is clear."""
+        """Check the rest of a reading whose Soul gate is clear.
+
+        Return ``(reason, reading bytes)``. The reading is given once it is
+        known to describe this operation, so a refusal can show its numbers.
+        """
+        live = None
         try:
             core, action_class = reading
             _, operation_digest, deployment_digest = self._software_scope(actual)
             deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
             standing = core.standing_assessment
             if type(standing) is not NativeStandingAssessment or not standing.resilience_history_verified:
-                return "SOFTWARE_HISTORY_REQUIRED"
+                return "SOFTWARE_HISTORY_REQUIRED", live
             if _admission(standing.federation) != _admission(federation):
-                return "SOFTWARE_ADMISSION_REQUIRED"
+                return "SOFTWARE_ADMISSION_REQUIRED", live
             demand = core.classified_demand
             if (standing.evaluated_at != now
                     or standing.operation_digest != operation_digest
@@ -552,11 +563,12 @@ class InstalledNativeEvaluationVerifier:
                     or demand.classification_profile_id != actual["classification_profile"]["id"]
                     or demand.classification_profile_digest != actual["classification_profile"]["digest"]
                     or wire_bound(demand.demand, up=True) != Decimal(str(actual["demand"]["value"]))):
-                return "SOFTWARE_CORE_BINDING"
+                return "SOFTWARE_CORE_BINDING", live
+            # KTP-CORE 6.7 checks capacity, then the margin, before the tier.
             capacity = core.capacity
-            if (capacity is None or capacity.relation != "below" or not capacity.capacity_known
-                    or proof["e_trust"] is None):
-                return "SOFTWARE_TIER_RESTRICTED"
+            live, relation, floor = _live_reading(core, _parse_jcs_object(deployment), now)
+            if relation != "within" or floor == "silent_veto" or proof["e_trust"] is None:
+                return "TRUST_INSUFFICIENT", live
             # The signed proof and the live reading must each open the tier.
             ceilings = {item["ceiling"]: item["value"] for item in proof["applicable_ceilings"]}
             tiers = (
@@ -566,16 +578,37 @@ class InstalledNativeEvaluationVerifier:
                                     generation=_parse_jcs_object(standing.authenticated_body_bytes)["generation"],
                                     zone_ceiling=dict(standing.base.ceilings).get(ZONE_MASS_CEILING)))
             if not all(tier_allows_action(tier, action_class) for tier in tiers):
-                return "SOFTWARE_TIER_RESTRICTED"
+                return "SOFTWARE_TIER_RESTRICTED", live
             # Conditions may have worsened since this geometry was evaluated.
-            floor = declared_supervision_floor(
-                _parse_jcs_object(deployment), demand=capacity.demand,
-                decision_capacity=capacity.decision_effective_trust, capacity_known=capacity.capacity_known)
             if _LEVELS.index(floor) > _LEVELS.index(supervision):
-                return "SOFTWARE_SUPERVISION_RAISED"
+                return "SOFTWARE_SUPERVISION_RAISED", live
         except (ValidationError, TypeError, ValueError, KeyError):
-            return "SOFTWARE_CORE_BINDING"
-        return None
+            return "SOFTWARE_CORE_BINDING", live
+        return None, live
+
+
+def _live_reading(core, deployment, now):
+    """Return the reading for the record, its capacity relation and its supervision floor.
+
+    ``capacity`` has the members and rounding of the geometry's own ``capacity``.
+    It is left out, with the risk, when a missing input leaves it unknown.
+    """
+    import rfc8785
+    if core.risk is None or core.capacity is None:
+        raise ValidationError("a clear software reading requires risk and capacity")
+    reading = dict(evaluated_at=now, undefined_inputs=[
+        dict(name=item.input, layer=item.layer, state=item.state) for item in core.risk.undefined_inputs])
+    capacity = core.capacity
+    if not capacity.capacity_known:
+        return rfc8785.dumps(reading), None, "silent_veto"
+    demand, trust = wire_bound(capacity.demand, up=True), wire_floor(capacity.measured_effective_trust)
+    relation = "zero" if trust == 0 else "over" if demand > trust else "within"
+    reading.update(
+        risk=wire_number(wire_bound(core.risk.measured_risk, up=True)),
+        capacity=dict(A=wire_number(demand), E=wire_number(trust), unit="urn:ktp:unit:action-risk-points",
+                      capacityKnown=True, relation=relation))
+    return rfc8785.dumps(reading), relation, declared_supervision_floor(
+        deployment, demand=demand, decision_capacity=trust, capacity_known=True)
 
 
 def _admission(federation):

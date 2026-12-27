@@ -508,7 +508,7 @@ class ReadinessTests(unittest.TestCase):
             environment.missing_factor = True
             try:
                 missing = evaluate()
-                self.assertEqual(missing.reason, "SOFTWARE_TIER_RESTRICTED")
+                self.assertEqual(missing.reason, "TRUST_INSUFFICIENT")
                 self.assertEqual(missing.supervision, "silent_veto")
             finally:
                 environment.missing_factor = False
@@ -605,7 +605,7 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(combined.expires_at,1006)
         environment.missing_factor = True
         missing_factor = whole()
-        self.assertEqual(missing_factor.reason, "SOFTWARE_TIER_RESTRICTED")
+        self.assertEqual(missing_factor.reason, "TRUST_INSUFFICIENT")
         self.assertEqual(missing_factor.supervision, "silent_veto")
         self.assertIsNone(missing_factor.expires_at)
         environment.missing_factor = False

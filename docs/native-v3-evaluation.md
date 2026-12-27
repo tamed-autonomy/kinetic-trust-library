@@ -91,9 +91,21 @@ the geometry's word for them. A signed geometry whose own A and E leave a margin
 at or below `m_veto` must report `silent_veto` (`DG_ORDER`); between `m_veto`
 and `m_allow` it must report at least `metacognitive` (`DG_CONSTRAINTS`). Which
 of the middle levels applies belongs to the geometry profile, so the evaluator
-checks only that minimum. It also projects the current Core reading: when that
-now requires stricter supervision than the geometry carries, the result is
-`SOFTWARE_SUPERVISION_RAISED` and a new geometry is needed.
+checks only that minimum. It also projects the current Core reading, in the order
+of KTP-CORE 6.7:
+
+- `TRUST_INSUFFICIENT`: the action no longer fits, the margin is at or below
+  `m_veto`, or an input is unknown.
+- `SOFTWARE_TIER_RESTRICTED`: the action fits, but the tier does not allow it.
+- `SOFTWARE_SUPERVISION_RAISED`: the reading requires stricter supervision than the
+  geometry carries, so a new geometry is needed.
+
+`NativeEvaluationResult.live_reading_bytes` holds the numbers behind that result:
+`evaluated_at`, `undefined_inputs` and, when capacity is known, `risk` and a
+`capacity` with the same members as the geometry's. Record it with every refusal.
+`canonical_geometry_bytes` is signed evidence from an earlier moment and can still
+show a pass. The value is `None` when a check stopped the evaluation before the
+reading was used.
 
 A software evidence profile may tighten the deployment's margins but not loosen
 or omit them. This is a Library reading of KTP-CORE Section 6.7, not published

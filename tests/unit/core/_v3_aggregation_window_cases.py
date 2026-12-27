@@ -64,7 +64,7 @@ def check_aggregation_windows(test, level, environment, operation_bytes, softwar
                     any(item.input == host and item.layer == "feed" for item in density.undefined_inputs)
                     for host in unavailable_hosts
                 ))
-                test.assertEqual(result.reason, "SOFTWARE_TIER_RESTRICTED")
+                test.assertEqual(result.reason, "TRUST_INSUFFICIENT")
                 test.assertEqual(result.supervision, "silent_veto")
                 test.assertIsNone(result.expires_at)
             else:
@@ -72,5 +72,5 @@ def check_aggregation_windows(test, level, environment, operation_bytes, softwar
                 test.assertTrue(core.capacity.capacity_known)
                 # The baseline request still exceeds the reduced measured capacity.
                 test.assertEqual(core.capacity.relation, "above")
-                test.assertEqual(result.reason, "SOFTWARE_TIER_RESTRICTED")
+                test.assertEqual(result.reason, "TRUST_INSUFFICIENT")
                 test.assertIsNone(result.expires_at)
