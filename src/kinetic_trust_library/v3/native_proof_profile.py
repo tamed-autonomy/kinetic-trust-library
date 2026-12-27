@@ -27,6 +27,13 @@ def native_schema_bundle() -> InstalledSchemaBundle:
     return InstalledSchemaBundle(tuple(rfc8785.dumps(s) for s in schemas), schemas[0]["$id"])
 
 
+# A verified instrument that gives no credit. "missing" with an authenticated body
+# means its accountable chain was not declared.
+_ENDED_BOND_REASONS = frozenset({
+    "expired", "for_cause_pending", "for_cause_rejected", "for_cause_sustained",
+    "unresolved_lapse", "misattestation", "over_hop_bound", "missing"})
+
+
 @dataclass(frozen=True, slots=True)
 class RootProofBinding:
     selection: AssessedRootSelection
@@ -95,11 +102,34 @@ class RootProofBinding:
                 if expected["kind"] not in ("external_attestation","sponsorship_bond"):return False
             return (ktp["root_instrument"] == expected and payload["exp"] <= expected["end_time"]
                     and (person or expected["kind"] != "sponsorship_bond" or ktp.get("sponsor") == expected["sponsor_id"]))
+        # The tagged "sponsored" case accepts a named sponsor when the receiver holds
+        # no bond. A bond it does hold must not contradict the claim.
+        sponsors = self.bonded_sponsors()
+        if not person and ktp.get("lineage") == "sponsored" and sponsors and ktp.get("sponsor") not in sponsors:
+            return False
         expected = {"kind":"none", "status":"none", "reason":self.no_credit_reason}
         actual = ktp["root_instrument"]
         if {k:v for k,v in actual.items() if k != "diagnostic_ref"} != expected:
             return False
         return _no_credit_ceiling_valid(ktp)
+
+    def bonded_sponsors(self) -> frozenset[str]:
+        """Return the sponsors that authentic bonds for this subject name.
+
+        A bond that ended gives no credit but still answers who is accountable.
+        A bond that failed validation answers nothing.
+        """
+        sponsors = set()
+        for candidate in self.selection.candidates:
+            if candidate.authenticated_body_bytes is None:
+                continue
+            projection = _parse_jcs_object(candidate.projection_bytes)
+            if projection["kind"] == "none" and projection["reason"] not in _ENDED_BOND_REASONS:
+                continue
+            body = _parse_jcs_object(candidate.authenticated_body_bytes)
+            if body.get("kind") == "sponsorship_bond":
+                sponsors.add(body["issuer"])
+        return frozenset(sponsors)
 
 
 __all__ = ["native_schema_bundle", "RootProofBinding"]

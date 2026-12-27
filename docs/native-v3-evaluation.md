@@ -156,6 +156,19 @@ signatures. Their envelope and unsafe public keys are test-only. They do not
 define a production instrument format or establish actual exposure, chain truth,
 current registries or inventory completeness.
 
+### Who the sponsor is
+
+A sponsored agent's proof names its sponsor. `NativeCoreClaimsSource` issues that
+claim only when the root selection holds an authentic bond for this agent, signed
+by that sponsor. The bond may have ended: an expired bond gives no root credit,
+and the 70 cap applies, but it still answers who is accountable. A bond that
+failed validation does not count.
+
+A receiving verifier may hold no bond. The tagged Trust Proof case `sponsored`
+accepts such a proof, so this Library does too, with the same 70 cap. If the
+receiver does hold an authentic bond for the agent, the claim must match it. No
+proof may name its own subject as the sponsor.
+
 ## Current readiness prerequisite
 
 `InstalledReadinessVerifier(deployment_profile_bytes, readiness_profile_bytes,

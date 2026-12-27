@@ -4,6 +4,7 @@ from importlib.util import find_spec
 import unittest
 from unittest import mock
 
+from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
 from kinetic_trust_library.v3.trust_tier import software_trust_tier, tier_allows_action
 
@@ -68,6 +69,80 @@ class InstalledAdminTests(unittest.TestCase):
         for changes in (dict(stress=0.1), dict(stress=0.1, live_stress=0), dict(live_stress=0.1), dict(ceiling=94), dict(ceiling=None), dict(generation=6)):
             with self.subTest(**changes):
                 self.assertEqual(self.evaluate(**changes), "SOFTWARE_TIER_RESTRICTED")
+
+
+@unittest.skipUnless(INSTALLED, "install v3-proofs")
+class SponsorTests(unittest.TestCase):
+    """KTP-IDENTITY, Sponsorship binding: the sponsor claim equals a validated bond's sponsor."""
+
+    SPONSOR = "agent:guarantor:7gen:acme:0001"
+
+    def sponsored(self):
+        from tests.unit.core._v3_native_fixture import NativeDeployment
+        installed = NativeDeployment(generation=2)
+        installed.bond(self.SPONSOR)
+        return installed
+
+    def ended(self, action):
+        """Sponsor whose bond is authentic but gives no credit now."""
+        from kinetic_trust_library.v3.root_lifecycle import RootLifecycleEvent
+        import hashlib
+        import rfc8785
+        installed = self.sponsored()
+        if action == "expired":
+            installed.instrument["end_time"] = 1000
+            return installed
+        bond = "sha256:" + hashlib.sha256(rfc8785.dumps(installed.instrument)).hexdigest()
+        installed.instrument_events = (RootLifecycleEvent(
+            "sha256:" + "1" * 64, bond, installed.operation["actor"], 950, action),)
+        return installed
+
+    def test_current_bond_establishes_the_sponsor(self):
+        self.assertEqual(self.sponsored().evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+
+    def test_ended_bond_still_names_the_sponsor_without_credit(self):
+        """The RFC's lapse state: accountable, no root credit, capped at 70."""
+        for action in ("expired", "withdraw_for_cause"):
+            with self.subTest(action=action):
+                installed = self.ended(action)
+                self.assertIsNone(installed.roots().selected)
+                self.assertEqual(installed.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+
+    def test_sponsor_without_a_matching_bond_is_refused(self):
+        def no_bond(installed):
+            installed.instrument = None
+        def another_sponsor(installed):
+            installed.sponsor = "person:nobody"
+        def bond_for_another_agent(installed):
+            installed.instrument["subject"] = "agent:sponsored:acme:other:0002"
+        for change in (no_bond, another_sponsor, bond_for_another_agent):
+            for start in (self.sponsored, lambda: self.ended("expired")):
+                with self.subTest(change=change.__name__), self.assertRaises(ValidationError):
+                    installed = start()
+                    change(installed)
+                    installed.evaluate()
+
+    def test_receiver_refuses_a_sponsor_that_its_bond_contradicts(self):
+        import json
+        import rfc8785
+        installed = self.ended("expired")
+        installed.evaluate()
+        claims = json.loads(installed.issued.payload_bytes)
+        receives = installed.proof_verifier(installed.roots()).root_verifier
+        self.assertTrue(receives(rfc8785.dumps(claims), 1000))
+        claims["ktp"]["sponsor"] = "person:nobody"
+        self.assertFalse(receives(rfc8785.dumps(claims), 1000))
+
+    def test_agent_cannot_sponsor_itself(self):
+        from kinetic_trust_library.v3.trust_proof_invariants import _invariants_hold
+        installed = self.sponsored()
+        installed.evaluate()
+        import json
+        claims = json.loads(installed.issued.payload_bytes)
+        facts = dict(expected_subject=claims["sub"], expected_zone=claims["ktp"]["zone"], required_ceilings={})
+        self.assertTrue(_invariants_hold(claims, **facts))
+        claims["ktp"]["sponsor"] = claims["sub"]
+        self.assertFalse(_invariants_hold(claims, **facts))
 
 
 if __name__ == "__main__":
