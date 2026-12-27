@@ -133,9 +133,10 @@ class BoundaryTests(unittest.TestCase):
         raw=rfc8785.dumps(p)
         class Soul:
             def query(self,*,required_frameworks,**kwargs):return tuple(AuthenticatedSoulResponse(name,"clear",b"modeled-clear") for name in required_frameworks)
+        from tests.unit.core._v3_declaration_fixture import modeled_factors
         class Environment:
-            def verify(self,*args,**kwargs):return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":{
-                name:dict(signals=dict.fromkeys(config["signals"],0),measured_stress=.4) for name,config in p["risk_factors"].items()}}),("body.hardware.bmc_reachable",))
+            def verify(self,*args,**kwargs):return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":
+                modeled_factors(p["risk_factors"],.4)}),("body.hardware.bmc_reachable",))
         class Standing:
             def verify(self,*args,**kwargs):return AuthenticatedStandingEvidence(original.standing.authenticated_body_bytes)
         class Demand:

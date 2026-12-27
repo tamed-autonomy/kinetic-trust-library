@@ -50,7 +50,7 @@ class CoreClaimsTests(unittest.TestCase):
         vectors=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-v1.json").read_text())
         profile,operation=vectors["deployment_profile"],vectors["operation"]
         operation={**operation,"actor":"agent:guarantor:7gen:optimized:a1b2c3d4"}
-        from tests.unit.core._v3_declaration_fixture import declare_bmc_labels
+        from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
         from tests.unit.core._v3_declaration_fixture import complete_core_declaration,fixture_boundary
         complete_core_declaration(profile,operation)
         raw=rfc8785.dumps(profile)
@@ -64,9 +64,8 @@ class CoreClaimsTests(unittest.TestCase):
         class Environment:
             absent=False
             def verify(self,*args,**kwargs):
-                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":{
-                    name:{"signals":{} if self.absent else dict.fromkeys(config["signals"],0),"measured_stress":0}
-                    for name,config in profile["risk_factors"].items()}}),("body.hardware.bmc_reachable",))
+                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":
+                    {} if self.absent else modeled_factors(profile["risk_factors"])}),("body.hardware.bmc_reachable",))
         environment_adapter=Environment()
         roots=select_assessed_roots((),context_bytes=rfc8785.dumps(dict(subject=operation["actor"],subject_profile="software",
             generation=7,lineage="guarantor",hop_bound=profile["external_root"]["hop_bound"],deployment_digest=_digest(profile,"sha256"))),

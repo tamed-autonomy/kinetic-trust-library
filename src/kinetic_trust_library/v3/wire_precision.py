@@ -37,6 +37,14 @@ def finite_or_floor(value: Fraction) -> Decimal:
         return wire_floor(value)
 
 
+def finite_or_ceiling(value: Fraction) -> Decimal:
+    """Keep exact stress where it terminates; otherwise round it up."""
+    try:
+        return finite_decimal(value)
+    except ValueError:
+        return wire_ceiling(value)
+
+
 def wire_number(value):
     """Return the JSON number whose canonical spelling is exactly this value."""
     if value is None:

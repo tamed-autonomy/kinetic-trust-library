@@ -31,7 +31,7 @@ class DemandClassificationTests(unittest.TestCase):
         vectors = json.loads(VECTORS.read_text())
         if nested:
             vectors["deployment_profile"]["enclosure"] = dict(reach=.5, attenuation_per_class_step=.5)
-        from tests.unit.core._v3_declaration_fixture import declare_bmc_labels
+        from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
         from tests.unit.core._v3_declaration_fixture import complete_core_declaration,fixture_boundary
         complete_core_declaration(vectors["deployment_profile"],vectors["operation"])
         from tests.unit.core._v3_declaration_fixture import rebind_valid_supplier
@@ -55,9 +55,8 @@ class DemandClassificationTests(unittest.TestCase):
         profile = vectors["deployment_profile"]
         class EnvironmentAdapter:
             def verify(self, *args, **kwargs):
-                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": {
-                    name: {"signals": dict.fromkeys(config["signals"], 0), "measured_stress": 0}
-                    for name, config in profile["risk_factors"].items()}}),("body.hardware.bmc_reachable",))
+                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":
+                    modeled_factors(profile["risk_factors"])}),("body.hardware.bmc_reachable",))
         environment_verifier = InstalledEnvironmentVerifier(raw_profile, EnvironmentAdapter(), "sha256")
         verified_environment = environment_verifier.evaluate(b"environment", actual_operation=vectors["operation"], evaluated_at=1030)
         other_environment = environment_verifier.evaluate(b"environment", actual_operation=vectors["operation"], evaluated_at=1031)

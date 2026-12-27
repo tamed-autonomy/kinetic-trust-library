@@ -12,10 +12,9 @@ class InstalledEnvironmentTests(unittest.TestCase):
         import rfc8785
         vectors = json.loads((Path(__file__).parents[3] / "spec/proposals/demand-supplier-v1.json").read_text())
         profile = vectors["deployment_profile"]
-        from tests.unit.core._v3_declaration_fixture import declare_bmc_labels
-        declare_bmc_labels(profile)
-        body = {"factors": {name: {"signals": dict.fromkeys(config["signals"], 0), "measured_stress": 0, "feed_undefined": []}
-                           for name, config in profile["risk_factors"].items()}}
+        from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
+        declare_sources(profile)
+        body = {"factors": modeled_factors(profile["risk_factors"])}
         class Adapter:
             dependencies=("body.hardware.bmc_reachable",)
             def verify(self, *args, **kwargs):

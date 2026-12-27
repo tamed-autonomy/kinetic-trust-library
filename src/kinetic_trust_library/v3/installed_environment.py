@@ -1,17 +1,20 @@
 """Installed authenticated environment evidence and factor-state boundary.
 
 The adapter establishes feed authenticity/currentness, signal population,
-independent redundancy, normalization and the exact installed factor aggregate.
-The Library enforces required signal coverage and never permits that aggregate
-to replace missing measurements. Operational provider failures propagate.
+independent redundancy and normalization. The Library enforces required signal
+coverage and calculates each factor's total from its
+signals. Operational provider failures propagate.
 """
 from dataclasses import dataclass
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
 from .risk import _FACTORS
+from .factor_aggregation import aggregate_factor
+from .wire_precision import finite_or_ceiling
 from .evidence_state import FactorEvidenceState, UndefinedInputState, assess_required_factor,_factor_state,canonical_undefined_inputs
 from .installed_ambient_repair import InstalledAmbientRepairVerifier,AmbientRepairAssessment
 from decimal import Decimal
+from fractions import Fraction
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .demand_supplier import _digest
 from .trust_proof_json import _parse_jcs_object
@@ -38,6 +41,15 @@ def read_aggregation_statistic(entry: dict, statistic: str = "value") -> Decimal
         return as_decimal(value, name=f"aggregation {statistic}")
     except ValidationError:
         return None
+
+
+def _checked_total(aggregation: dict, values: tuple, reported) -> Decimal:
+    """Calculate the total. A reported one may only confirm it."""
+    total = aggregate_factor(aggregation, values)
+    # The tolerance covers binary rounding by the reporter. It never changes the result.
+    if reported is not None and abs(Fraction(as_decimal(reported, name="reported total")) - total) > Fraction(1, 10**12):
+        raise ValidationError("a factor's reported total does not follow from its signals")
+    return finite_or_ceiling(total)
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,8 +137,11 @@ class InstalledEnvironmentVerifier:
                         or failure["layer"] != "feed"):
                     raise ValidationError("authenticated feed failure is invalid")
                 undefined.append(UndefinedInputState(**failure))
+            values = {signal: signals.get(signal) for signal in required}
+            stress = None if None in values.values() else _checked_total(
+                profile["risk_factors"][name]["aggregation"], tuple(values.values()), candidate.get("measured_stress"))
             factors.append(assess_required_factor(factor=name, required_signals=required,
-                populated_signals=signals, measured_stress=candidate.get("measured_stress"), feed_undefined=tuple(undefined)))
+                populated_signals=values, measured_stress=stress, feed_undefined=tuple(undefined)))
         ambient=None
         if self.ambient_verifier is not None:
             ambient=self.ambient_verifier.evaluate(actual_operation=operation,evaluated_at=evaluated_at,clock_healthy=True)
