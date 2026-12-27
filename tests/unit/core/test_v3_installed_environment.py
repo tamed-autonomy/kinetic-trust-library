@@ -14,6 +14,9 @@ class InstalledEnvironmentTests(unittest.TestCase):
         profile = vectors["deployment_profile"]
         from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
         declare_sources(profile)
+        profile["feeds"]["feed-01"].update(independence_group="primary",independence_evidence="urn:fixture:independence")
+        profile["feeds"]["feed-02"]=dict(populates=["world.security.anomaly_score"],independence_group="backup",
+            independence_evidence="urn:fixture:independence")
         body = {"factors": modeled_factors(profile["risk_factors"])}
         class Adapter:
             dependencies=("body.hardware.bmc_reachable",)

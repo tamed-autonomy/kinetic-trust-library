@@ -156,6 +156,13 @@ that names another method, or parameters its method does not define, is refused 
 it is installed. The environment adapter may still report `measured_stress`. It must
 then match the calculated total, and the calculated total is what counts.
 
+A signal counts as measured only while one of its declared `feeds` can populate it.
+A signal that no feed lists is unknown, never zero, and makes its factor
+unobservable. When the adapter reports a feed as failed, another feed can take over
+only if both the RFC's `independence_group` and `independence_evidence` are declared
+for it and its group differs from the failed one. A failure must name a declared
+feed.
+
 `NativeCoreContext` and `NativePersonClaimsSource` apply the same complete
 installation declaration check before proof production. A declaration alone
 still cannot replace the separately authenticated, current boundary assessment.

@@ -10,6 +10,7 @@ from pathlib import Path
 from kinetic_trust_library.errors import ValidationError
 
 FACTOR = "evidence_density"
+BACKUP = dict(independence_group="backup", independence_evidence="urn:fixture:independence")
 
 
 class AggregationTests(unittest.TestCase):
@@ -88,6 +89,41 @@ class InstalledTotalTests(unittest.TestCase):
             self.profile["risk_factors"][FACTOR]["aggregation"] = aggregation
             with self.subTest(aggregation=aggregation), self.assertRaisesRegex(ValidationError, "aggregation"):
                 validate_environment_declaration(self.profile)
+
+    def assertUnknown(self, signal):
+        factor = self.factor()
+        self.assertEqual((factor.state, factor.value, factor.decision_stress), ("unobservable", None, 1))
+        self.assertIn((signal, "signal"), [(entry.input, entry.layer) for entry in factor.undefined_inputs])
+
+    def test_a_signal_without_a_declared_feed_is_unknown(self):
+        """deployment-profile.md, Feeds: it reports unknown, not zero."""
+        feeds = self.profile["feeds"]
+        del feeds["feed-1"]
+        self.assertUnknown(self.signals[1])
+        self.profile["feeds"] = {}
+        self.assertUnknown(self.signals[0])
+        del self.profile["feeds"]
+        self.assertUnknown(self.signals[0])
+
+    def test_a_failed_feed_needs_a_declared_independent_backup(self):
+        self.assertEqual(self.factor().state, "observable")
+        self.body[FACTOR]["feed_undefined"] = [dict(input="feed-0", layer="feed", state="stale")]
+        self.assertUnknown(self.signals[0])
+        feeds = self.profile["feeds"]
+        feeds["feed-b"] = {"populates": [self.signals[0]]}
+        self.assertUnknown(self.signals[0])
+        feeds["feed-b"].update(BACKUP)
+        feeds["feed-0"].update(BACKUP)
+        self.assertUnknown(self.signals[0])
+        feeds["feed-0"]["independence_group"] = "primary"
+        factor = self.factor()
+        self.assertEqual((factor.state, factor.value), ("observable", 0))
+        self.assertEqual([entry.input for entry in factor.undefined_inputs], ["feed-0"])
+
+    def test_a_failure_must_name_a_declared_feed(self):
+        self.body[FACTOR]["feed_undefined"] = [dict(input="feed-typo", layer="feed", state="stale")]
+        with self.assertRaisesRegex(ValidationError, "undeclared feed"):
+            self.factor()
 
 
 if __name__ == "__main__":

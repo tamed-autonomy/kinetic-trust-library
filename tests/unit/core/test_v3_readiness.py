@@ -76,6 +76,8 @@ class ReadinessTests(unittest.TestCase):
         deployment.pop("envelope_thresholds")
         from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
         declare_sources(deployment)
+        from tests.unit.core._v3_aggregation_window_cases import declare_host_feeds
+        declare_host_feeds(deployment)
         deployment["standing_policy"]=dict(mode="history-with-scoped-readiness-v1",profile_id=profile["profile_id"],version=2,digest=digest(profile))
         from tests.unit.core._v3_human_fixture import human_fixture
         human_fixture_data=human_fixture(operation)

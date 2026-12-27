@@ -1,10 +1,16 @@
 """Explicit test-only augmentation of older draft component declarations.
 
-The retained proposal fixtures predate mandatory category declarations. These
-labels describe the modeled BMC predicate; production never fills defaults.
+The retained proposal fixtures predate mandatory category declarations, and they
+declare a feed for one of their six signals. These labels describe the modeled
+BMC predicate and these feeds the modeled sensors; production never fills defaults.
 """
 def declare_sources(profile):
     profile.setdefault('label_sets',{})['body.hardware.bmc_reachable']={'labels':['reachable','unreachable']}
+    feeds=profile.setdefault('feeds',{})
+    declared={signal for feed in feeds.values() for signal in feed['populates']}
+    for factor in profile['risk_factors'].values():
+        for signal in factor['signals']:
+            if signal not in declared:feeds['modeled-'+signal.replace('.','-').replace('_','-')]={'populates':[signal]}
     return profile
 
 

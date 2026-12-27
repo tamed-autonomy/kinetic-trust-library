@@ -2,7 +2,7 @@
 
 The adapter establishes feed authenticity/currentness, signal population,
 independent redundancy and normalization. The Library enforces required signal
-coverage and calculates each factor's total from its
+coverage against the declared feeds and calculates each factor's total from its
 signals. Operational provider failures propagate.
 """
 from dataclasses import dataclass
@@ -41,6 +41,21 @@ def read_aggregation_statistic(entry: dict, statistic: str = "value") -> Decimal
         return as_decimal(value, name=f"aggregation {statistic}")
     except ValidationError:
         return None
+
+
+def _has_current_feed(signal: str, feeds: dict, failed: set[str]) -> bool:
+    """Tell whether a declared feed can still populate the signal.
+
+    deployment-profile.md, Feeds: a signal with no sufficient declared current
+    population reports unknown, not zero. missing-evidence.md section 3: a feed
+    replaces a failed one only with separately declared independence.
+    """
+    populating = {name for name, feed in feeds.items() if signal in feed["populates"]}
+    lost = populating & failed
+    if not lost:
+        return bool(populating)
+    lost_groups = {feeds[name].get("independence_group") for name in lost}
+    return any(feeds[name].get("independence_group") not in {None, *lost_groups} for name in populating - failed)
 
 
 def _checked_total(aggregation: dict, values: tuple, reported) -> Decimal:
@@ -132,12 +147,16 @@ class InstalledEnvironmentVerifier:
             if (type(signals) is not dict or not set(signals) <= set(required) or type(failures) is not list):
                 raise ValidationError("authenticated factor signal population is invalid")
             undefined = []
+            feeds = profile.get("feeds", {})
             for failure in failures:
                 if (type(failure) is not dict or set(failure) != {"input", "layer", "state"}
                         or failure["layer"] != "feed"):
                     raise ValidationError("authenticated feed failure is invalid")
+                if failure["input"] not in feeds:
+                    raise ValidationError("authenticated feed failure names an undeclared feed")
                 undefined.append(UndefinedInputState(**failure))
-            values = {signal: signals.get(signal) for signal in required}
+            failed = {entry.input for entry in undefined}
+            values = {signal: signals.get(signal) if _has_current_feed(signal, feeds, failed) else None for signal in required}
             stress = None if None in values.values() else _checked_total(
                 profile["risk_factors"][name]["aggregation"], tuple(values.values()), candidate.get("measured_stress"))
             factors.append(assess_required_factor(factor=name, required_signals=required,
