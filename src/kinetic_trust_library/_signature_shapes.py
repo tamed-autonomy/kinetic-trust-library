@@ -1,4 +1,4 @@
-"""Provider-neutral ES256 and Ed25519 representation checks."""
+"""Provider-neutral ES256, Ed25519 and Ed448 representation checks."""
 
 _P256_ORDER = int(
     "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
@@ -46,6 +46,9 @@ _ED25519_SMALL_ORDER_ENCODINGS = frozenset(
 )
 
 
+_ED448_FIELD_PRIME = 2**448 - 2**224 - 1
+
+
 class _PublicKeyShapeError(Exception):
     """A provider-neutral public-key representation is structurally invalid."""
 
@@ -82,6 +85,20 @@ def validate_ed25519_public_key(public_key: bytes, /) -> None:
     if len(public_key) != 32:
         raise _PublicKeyShapeError("Ed25519 public key must contain exactly 32 bytes")
     _validate_ed25519_point_encoding(public_key, failure=_PublicKeyShapeError)
+
+
+def validate_ed448_public_key(public_key: bytes, /) -> None:
+    if type(public_key) is not bytes:
+        raise _PublicKeyShapeError("Ed448 public key must be exact immutable bytes")
+    if len(public_key) != 57:
+        raise _PublicKeyShapeError("Ed448 public key must contain exactly 57 bytes")
+    # The last byte holds only the sign of x (RFC 8032, 5.2.2).
+    y = int.from_bytes(public_key[:56], "little")
+    if public_key[56] & 0x7F or y >= _ED448_FIELD_PRIME:
+        raise _PublicKeyShapeError("Ed448 point encoding is noncanonical")
+    # The curve's four points of small order have y = 0, 1 or -1.
+    if y in (0, 1, _ED448_FIELD_PRIME - 1):
+        raise _PublicKeyShapeError("Ed448 point encoding has small order")
 
 
 def validate_ed25519_signature(signature: bytes, /) -> None:

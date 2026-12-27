@@ -207,7 +207,9 @@ checked-at time equal the current evaluation second. Authenticated key entries
 bind `kid`, `subject`, `zone_id`, `purpose`, `alg`, `kty`, `crv`, public JWK
 coordinates, `not_before`, `not_after`, and `revoked: false`. Assessor and decision
 purposes are respectively `ktp-readiness-attestation-v1` and
-`ktp-readiness-decision-v1`.
+`ktp-readiness-decision-v1`. An Ed25519 or Ed448 key with a non-canonical encoding
+or of small order is refused, because anyone could sign with it. The same check
+covers Trust Proof, trajectory and privacy keys.
 
 `InstalledReadinessDecisionVerifier(readiness_verifier, proof_verifier).verify`
 accepts complete canonical sidecar and attestation bytes, a derived
