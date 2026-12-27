@@ -1150,11 +1150,10 @@ a class shortage or outstanding class debt. Explicitly unknown declarations stay
 unknown. Pooled and class debt are separate views, never additive stock counts.
 This named reference composition is not a universal RFC formula or a claim that
 all 41 source cases pass. Recovery tiers and rule-repair amendments remain
-implementation work. The empty-backlog case also needs reconciliation:
-this reference leaves a positive declaration without qualifying demonstration
-unknown; it does not claim that the RFC universally requires startup denial or
-that an unmeasured declaration is measured throughput. A final approved policy
-can resolve that selection without changing the Core measurement boundary.
+implementation work. A zone or class with no backlog in its complete windows
+uses its declared capacity, as described above. The RFC does not settle this
+case, so this is Library's choice. It does not turn the declaration into measured
+throughput.
 
 `repair_recovery.project_recovery` now provides a pure exact recovery-tier
 projection. It requires the full declared trailing window to leave a tier, with
