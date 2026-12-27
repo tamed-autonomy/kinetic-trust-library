@@ -37,7 +37,7 @@ def history(*groups):
 
 class NativeDeployment:
     def __init__(self, *, edit=None, thresholds=dict(veto=0, assisted_floor=.05, metacognitive_floor=.1, allow=.2),
-                 federated=False, level=2, generation=7, requester=None):
+                 federated=False, level=2, generation=7, requester=None, human_level=None):
         import rfc8785
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -48,7 +48,7 @@ class NativeDeployment:
         self.lineage = "sponsored" if generation < 3 else "independent" if generation < 7 else "guarantor"
         family = "acme" if generation < 3 else f"{generation}gen"
         self.operation = dict(self.vectors["operation"], actor=f"agent:{self.lineage}:{family}:optimized:a1b2c3d4")
-        self.software_requesters = (self.operation["subject"],)
+        self.software_requesters = () if requester is not None else (self.operation["subject"],)
         if requester is not None:
             self.operation["subject"] = requester
         self.private = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
@@ -59,7 +59,8 @@ class NativeDeployment:
         self.deployment = complete_core_declaration(deepcopy(self.vectors["deployment_profile"]), self.operation)
         self._declare_readiness()
         from tests.unit.core._v3_human_fixture import human_fixture
-        self.human_evidence = human_fixture(self.operation, ZONE, level)
+        self.human_level = level if human_level is None else human_level
+        self.human_evidence = human_fixture(self.operation, ZONE, self.human_level)
         profile = self.human_evidence["profile"]
         self.deployment["human_policy"] = dict(
             mode="operation-eligibility-v1", profile_id=profile["profile_id"], version=profile["version"], digest=digest(profile))
@@ -115,6 +116,14 @@ class NativeDeployment:
             terminator=dict(kind="employer", reference="urn:fixture:employer"),
             inputs=dict(sponsor_e_base=80, stake_percentage=20))
 
+    def expire_delegation(self, expires_at):
+        """Shorten the modeled delegation and record it as the current one."""
+        import rfc8785
+        delegation = self.human_evidence["claims"]["delegations"][0]
+        delegation.update(expires_at=expires_at, version=2)
+        self.human_evidence["context"]["active_delegations"][delegation["delegation_id"]] = digest(delegation)
+        self.human_claims = rfc8785.dumps(self.human_evidence["claims"])
+
     def require_human_eligibility(self):
         """Install the eligibility check with modeled, currently qualifying evidence."""
         import rfc8785
@@ -126,7 +135,7 @@ class NativeDeployment:
                 return AuthenticatedHumanContext(*(rfc8785.dumps(modeled[n]) for n in ("request", "context")), b"fixture-human")
 
         self.human = InstalledHumanEligibilityVerifier(
-            self.raw, rfc8785.dumps(modeled["profile"]), Source(), self.level, ZONE, "service-recovery")
+            self.raw, rfc8785.dumps(modeled["profile"]), Source(), self.human_level, ZONE, "service-recovery")
         self.human_claims = rfc8785.dumps(modeled["claims"])
 
     # Installed readiness policy and evidence.
@@ -421,7 +430,8 @@ class NativeDeployment:
             InstalledGeometryVerifier(Reproduction(), verifier, "sha256"), NOW, 1006,
             boundary_verifier=InstalledBoundaryVerifier(self.raw, Boundary(), "sha256"),
             repair_verifier=self.zone.repair, ambient_verifier=self.zone.ambient,
-            federation_verifier=self.federation, software_source=Software())
+            federation_verifier=self.federation, software_source=Software(),
+            human_verifier=self.human, software_requesters=self.software_requesters)
         if change_policy is not None:
             policy = change_policy(policy)
         association = rfc8785.dumps(dict(
@@ -432,4 +442,4 @@ class NativeDeployment:
         return policy.verify(
             request_bytes, association, compact, decision_bytes=rfc8785.dumps(decide(compact)),
             attestation_bytes=attestation, invocation_evidence=b"fixture-invocation", now=NOW, clock_healthy=True,
-            geometry_body_bytes=body)
+            geometry_body_bytes=body, human_claims_bytes=self.human_claims)

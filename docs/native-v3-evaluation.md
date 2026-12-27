@@ -409,14 +409,34 @@ Registry authentication, meaningful independent assessment and review,
 correction propagation, lawful purpose/access and retention are source/product
 responsibilities; a digest cannot detect forbidden ranking hidden in criteria.
 
-`combine_human_origin(native_result, human_result, now=..., clock_healthy=...)`
-joins an independently authenticated human-origin prerequisite to the software
-executor's native evaluation. It requires the same current second, operation,
-principal/actor, deployment, level and zone, preserves native supervision and
-constraint bytes, and shortens expiry where needed. Failure only adds a veto;
-qualifications never add standing or capacity, and the agent still needs its
-own proof/readiness/grants. Selection of this composition must follow the
-authenticated principal type in the service, never an applicant-provided flag.
+`InstalledNativeEvaluationVerifier` runs this check inside every evaluation.
+KTP-ENFORCE, Enforcement Flow, denies a person's request when no human policy is
+installed. The evaluator therefore decides who made the request before it looks at
+the result:
+
+| Requester (`subject` of the operation) | What happens |
+|---|---|
+| The acting agent itself, or another canonical Agent URI | Software. No human policy is needed. |
+| An identity listed in `software_requesters` | Software. The deployment vouches for it. |
+| Anything else, `person:` included | A person. `human_verifier` and `human_claims_bytes` are required. |
+
+List a scheduler or a pipeline in `software_requesters` only after authenticating
+it. A `person:` identity is refused there. An unidentified requester counts as a
+person, because KTP-CORE 6.8 forbids an unknown input from leading to permission.
+
+| Reason | Meaning |
+|---|---|
+| `HUMAN_POLICY_REQUIRED` | A person asked and no human policy is installed. |
+| `HUMAN_CLAIMS_REQUIRED` | The caller sent no eligibility claims. |
+| `HUMAN_INELIGIBLE`, `HUMAN_INVALID`, `HUMAN_UNAVAILABLE` | The check did not establish eligibility. |
+| `HUMAN_EXECUTOR_ADAPTER_REQUIRED` | A person, not an agent, would act. See below. |
+
+Each of these stops the action. An eligible person adds a condition and nothing
+else: the result can expire sooner, but supervision and ceilings stay the same, and
+the agent still needs its own proof, readiness and grants. The software commit
+conditions carry digests of the eligibility decision and its context, never the
+personal records. `revalidate_existing` asks again with the same claims unless the
+caller sends newer ones.
 
 Direct human execution still requires the RFC's separately reviewed human
 authorization/capacity adapter. This Library does not synthesize software

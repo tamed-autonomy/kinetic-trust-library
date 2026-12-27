@@ -261,7 +261,7 @@ class EvidenceRefusalTests(unittest.TestCase):
         result = installed.evaluate()
         self.assertEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
         self.assertEqual(result.checks_not_installed, (
-            "adjudication", "federation", "normative_demand"))
+            "adjudication", "federation", "human_eligibility", "normative_demand"))
         self.assertNotIn("federation", self.installed(federated=True).evaluate().checks_not_installed)
 
     def test_readiness_decision_bounds_the_result(self):
@@ -309,6 +309,17 @@ class EvidenceRefusalTests(unittest.TestCase):
                 self.assertEqual(len(logged.records), 1)
                 self.assertNotIn("fixture outage", logged.output[0])
                 self.assertEqual((result.reason, result.supervision, result.expires_at), (reason, "silent_veto", None))
+
+    def test_human_eligibility_outage_gives_a_recorded_restrictive_result(self):
+        class Outage:
+            def resolve(self, **kwargs):
+                raise ConnectionError("fixture outage")
+        installed = self.installed(requester="person:alice")
+        installed.require_human_eligibility()
+        installed.human = replace(installed.human, adapter=Outage())
+        with self.assertLogs("kinetic_trust_library.v3", "WARNING"):
+            result = installed.evaluate()
+        self.assertEqual((result.reason, result.supervision), ("HUMAN_UNAVAILABLE", "silent_veto"))
 
     def test_optional_gate_outages_give_a_recorded_restrictive_result(self):
         from tests.unit.core import test_v3_adjudication, test_v3_installed_ambient, test_v3_installed_repair

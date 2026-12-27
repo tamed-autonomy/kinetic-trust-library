@@ -296,6 +296,10 @@ class InstalledSoftwareConsumptionVerifier:
             boundary_state=None if native_result.boundary is None else _parse_jcs_object(native_result.boundary.authenticated_state_bytes),
             repair_state=_parse_jcs_object(native_result.repair.authenticated_state_bytes),
             ambient_state=_parse_jcs_object(native_result.ambient.authenticated_state_bytes),
+            # Digests only: eligibility records are personal information.
+            human_eligibility=None if native_result.human is None else dict(
+                decision_digest=raw_digest(native_result.human.decision_body_bytes),
+                current_context_digest=raw_digest(native_result.human.authenticated_context_bytes)),
             adjudication_gates=gate_conditions,
             native_graph_revalidation_required=True,
             evidence_frame=_parse_jcs_object(e.frame_bytes),evidence_digest=body["evidence_digest"],expires_at=expiry))

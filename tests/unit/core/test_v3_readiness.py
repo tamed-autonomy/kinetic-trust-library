@@ -452,7 +452,7 @@ class ReadinessTests(unittest.TestCase):
         zone_input=zone.geometry_input(operation,1000)
         geometry["inputs"].append(zone_input)
         native=InstalledNativeEvaluationVerifier(av,dv,gv,1000,1006,boundary_verifier=bv,software_source=software,
-            repair_verifier=zone.repair,ambient_verifier=zone.ambient)
+            repair_verifier=zone.repair,ambient_verifier=zone.ambient,software_requesters=(operation["subject"],))
         from dataclasses import replace
         from tests.unit.core._v3_signed_core_cases import (
             check_capacity_cases, check_constraints, check_declaration_installation, check_prior_veto, check_proof_times, check_soul_cases, check_tier_cases,
@@ -484,6 +484,7 @@ class ReadinessTests(unittest.TestCase):
                 InstalledGeometryVerifier(FullGeometry(), association_verifier.proof_verifier, "sha384"),
                 1000, 1006, boundary_verifier=full_boundary,
                 repair_verifier=full_zone.repair, ambient_verifier=full_zone.ambient,
+                software_requesters=(operation["subject"],),
                 software_source=Software(full_deployment, full_boundary),
             )
 
@@ -552,11 +553,12 @@ class ReadinessTests(unittest.TestCase):
             unsupported_readiness=replace(dv.readiness_verifier,deployment_profile_bytes=rfc8785.dumps(unsupported_deployment))
             with self.subTest(optional=optional),self.assertRaisesRegex(ValidationError,"unsupported"):
                 replace(native,readiness_verifier=replace(dv,readiness_verifier=unsupported_readiness))
-        def whole(body=None,token=None,tokens=()):
+        def whole(body=None,token=None,tokens=(),human=None):
             return native.verify(actual_bytes,association_bytes,ordinary_compact,
                 decision_bytes=rfc8785.dumps(decision),attestation_bytes=rfc8785.dumps(attestation),
                 invocation_evidence=b"fixture-actual-invocation",now=1000,clock_healthy=True,
-                geometry_body_bytes=rfc8785.dumps(geometry if body is None else body),adjudication_token=token,adjudication_tokens=tokens)
+                geometry_body_bytes=rfc8785.dumps(geometry if body is None else body),adjudication_token=token,adjudication_tokens=tokens,
+                human_claims_bytes=human)
         def check_signed_core(selected, label):
             def evaluate(candidate=ordinary_compact):
                 association = dict(json.loads(association_bytes),
@@ -1258,44 +1260,44 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(whole().reason,"FEDERATION_BINDING")
         ordinary["ktp"]["applicable_ceilings"]=[entry for entry in ordinary["ktp"]["applicable_ceilings"] if not entry["ceiling"].startswith("federation_ingress.")]
         set_repair_ceiling(75);geometry["inputs"].remove(federation_term);native=no_norm
-        from kinetic_trust_library.v3.human_eligibility import InstalledHumanEligibilityVerifier,AuthenticatedHumanContext,combine_human_origin
+        from kinetic_trust_library.v3.human_eligibility import InstalledHumanEligibilityVerifier,AuthenticatedHumanContext
         class HumanSource:
-            def resolve(self,**kwargs):return AuthenticatedHumanContext(rfc8785.dumps(human_fixture_data["request"]),
-                rfc8785.dumps(human_fixture_data["context"]),b"fixture-authenticated-human-origin")
+            def resolve(self,*,checked_at,**kwargs):return AuthenticatedHumanContext(rfc8785.dumps(human_fixture_data["request"]),
+                rfc8785.dumps(dict(human_fixture_data["context"],checked_at=checked_at)),b"fixture-authenticated-human-origin")
         hv=InstalledHumanEligibilityVerifier(rfc8785.dumps(deployment),rfc8785.dumps(human_fixture_data["profile"]),HumanSource(),2,"zone:alpha","service-recovery")
-        def human_result():return hv.evaluate(rfc8785.dumps(human_fixture_data["claims"]),actual_operation=operation,evaluated_at=1000,clock_healthy=True)
-        joined=combine_human_origin(combined,human_result(),now=1000,clock_healthy=True)
-        self.assertEqual(joined.reason,"HUMAN_ORIGIN_PREREQUISITES_VALID")
+        # The same operation, now from a requester the deployment does not know as software.
+        def by_person():return whole(human=rfc8785.dumps(human_fixture_data["claims"]))
+        native=replace(no_norm,software_requesters=())
+        self.assertEqual(by_person().reason,"HUMAN_POLICY_REQUIRED")
+        native=replace(native,human_verifier=hv)
+        self.assertEqual(whole().reason,"HUMAN_CLAIMS_REQUIRED")
+        joined=by_person()
+        self.assertEqual(joined.reason,"NATIVE_PREREQUISITES_VALID")
+        self.assertEqual(joined.human.reason,"HUMAN_ELIGIBLE")
         self.assertEqual(joined.supervision,combined.supervision)
         self.assertEqual(joined.expires_at,combined.expires_at)
-        other_operation={**operation,"request_id":"other-human-invocation"}
-        human_fixture_data["request"]["request_id"]=other_operation["request_id"]
-        other_human=hv.evaluate(rfc8785.dumps(human_fixture_data["claims"]),actual_operation=other_operation,evaluated_at=1000,clock_healthy=True)
-        self.assertEqual(other_human.reason,"HUMAN_ELIGIBLE")
-        self.assertEqual(combine_human_origin(combined,other_human,now=1000,clock_healthy=True).reason,"HUMAN_CONTEXT_MISMATCH")
+        # Commit conditions name the person's evidence, and a later check asks again.
+        check_consumption(self,native,joined,operation,deployment,(reservation_verifier,reservation_state,state,boundary_state))
+        human_fixture_data["request"]["request_id"]="other-human-invocation"
+        self.assertEqual(by_person().reason,"HUMAN_INVALID")
         human_fixture_data["request"]["request_id"]=operation["request_id"]
         delegation=human_fixture_data["claims"]["delegations"][0]
         delegation.update(expires_at=1002,version=2)
         human_fixture_data["context"]["active_delegations"][delegation["delegation_id"]]=digest(delegation)
         human_fixture_data["context"]["state_epoch"]+=1
-        self.assertEqual(combine_human_origin(combined,human_result(),now=1000,clock_healthy=True).expires_at,1002)
+        self.assertEqual(by_person().expires_at,1002)
         delegation.update(expires_at=1150,version=3)
         human_fixture_data["context"]["active_delegations"][delegation["delegation_id"]]=digest(delegation)
         human_fixture_data["context"]["state_epoch"]+=1
         human_fixture_data["context"]["status"]="suspended"
-        self.assertEqual(combine_human_origin(combined,human_result(),now=1000,clock_healthy=True).supervision,"silent_veto")
+        self.assertEqual(by_person().supervision,"silent_veto")
         human_fixture_data["context"]["status"]="active"
-        self.assertEqual(combine_human_origin(combined,human_result(),now=1001,clock_healthy=True).reason,"HUMAN_UNAVAILABLE")
         state["status"]="revoked"
-        restricted=whole()
-        self.assertEqual(restricted.supervision,"silent_veto")
-        self.assertEqual(restricted.reason,"READINESS_INVALID")
         # H01/H08: a current human delegation cannot restore revoked software readiness.
-        eligible = human_result()
-        self.assertEqual(eligible.reason, "HUMAN_ELIGIBLE")
-        denied = combine_human_origin(restricted, eligible, now=1000, clock_healthy=True)
-        self.assertEqual((denied.reason, denied.supervision, denied.expires_at),
-                         ("READINESS_INVALID", "silent_veto", None))
+        restricted=by_person()
+        self.assertEqual(restricted.human.reason,"HUMAN_ELIGIBLE")
+        self.assertEqual((restricted.reason,restricted.supervision,restricted.expires_at),("READINESS_INVALID","silent_veto",None))
+        native=no_norm
         self.assertEqual(restricted.tightened_constraints_bytes,combined.tightened_constraints_bytes)
         state["status"]="active"
         calls=adapter.calls
@@ -1336,7 +1338,7 @@ class ReadinessTests(unittest.TestCase):
         carrier=InstalledGeometryCarrierIssuer(GeometrySource(),GeometrySigner(),cv,"EdDSA",carrier_key["kid"]).issue(now=1000,clock_healthy=True)
         protected_av=InstalledRequestAssociationVerifier(Invocation(),pv,Replay(),"sha256",True,AssociationGeometryCarrier(carrier.compact,cv))
         protected=InstalledNativeEvaluationVerifier(protected_av,dv,boundary_verifier=bv,software_source=software,
-            repair_verifier=zone.repair,ambient_verifier=zone.ambient)
+            repair_verifier=zone.repair,ambient_verifier=zone.ambient,software_requesters=(operation["subject"],))
         protected_result=protected.verify(actual_bytes,association_bytes,ordinary_compact,decision_bytes=rfc8785.dumps(decision),
             attestation_bytes=rfc8785.dumps(attestation),invocation_evidence=b"fixture-actual-invocation",now=1000,clock_healthy=True)
         self.assertEqual(protected_result.reason,"NATIVE_PREREQUISITES_VALID")

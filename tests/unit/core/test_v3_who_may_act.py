@@ -145,5 +145,74 @@ class SponsorTests(unittest.TestCase):
         self.assertFalse(_invariants_hold(claims, **facts))
 
 
+@unittest.skipUnless(INSTALLED, "install v3-proofs")
+class PersonRequestTests(unittest.TestCase):
+    """KTP-ENFORCE, Enforcement Flow: a missing human policy denies the affected request."""
+
+    def requested_by(self, requester="person:alice", *, installed=True, **options):
+        from tests.unit.core._v3_native_fixture import NativeDeployment
+        deployment = NativeDeployment(requester=requester, **options)
+        if installed:
+            deployment.require_human_eligibility()
+        return deployment
+
+    def test_person_request_without_a_policy_is_refused(self):
+        result = self.requested_by(installed=False).evaluate()
+        self.assertEqual((result.reason, result.supervision, result.expires_at), ("HUMAN_POLICY_REQUIRED", "silent_veto", None))
+        self.assertIn("human_eligibility", result.checks_not_installed)
+
+    def test_unidentified_requester_is_treated_as_a_person(self):
+        self.assertEqual(self.requested_by("urn:fixture:someone", installed=False).evaluate().reason, "HUMAN_POLICY_REQUIRED")
+
+    def test_software_requesters_need_no_human_policy(self):
+        actor = self.requested_by(installed=False).operation["actor"]
+        for requester in (actor, "agent:independent:4gen:acme:0002"):
+            with self.subTest(requester=requester):
+                self.assertEqual(self.requested_by(requester, installed=False).evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+        declared = self.requested_by("urn:fixture:scheduler", installed=False)
+        declared.software_requesters = ("urn:fixture:scheduler",)
+        self.assertEqual(declared.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+        declared.software_requesters = ("person:alice",)
+        with self.assertRaises(ValidationError):
+            declared.evaluate()
+
+    def test_eligible_person_shortens_but_never_extends_the_result(self):
+        deployment = self.requested_by()
+        result = deployment.evaluate()
+        self.assertEqual((result.reason, result.supervision), ("NATIVE_PREREQUISITES_VALID", "stable"))
+        self.assertEqual(result.human.reason, "HUMAN_ELIGIBLE")
+        without = self.requested_by("agent:independent:4gen:acme:0002", installed=False).evaluate()
+        self.assertEqual(result.expires_at, without.expires_at)
+        self.assertEqual(result.tightened_constraints_bytes, without.tightened_constraints_bytes)
+        deployment = self.requested_by()
+        deployment.expire_delegation(1002)
+        self.assertEqual(deployment.evaluate().expires_at, 1002)
+
+    def test_ineligible_or_unproven_person_is_refused(self):
+        def suspended(d): d.human_evidence["context"]["status"] = "suspended"
+        def revoked(d): d.human_evidence["context"]["active_delegations"] = {}
+        def another_request(d): d.human_evidence["request"]["request_id"] = "operation-2"
+        def direct_human(d): d.human_evidence["context"]["actor_type"] = "human"
+        def no_claims(d): d.human_claims = None
+        for change, reason in ((suspended, "HUMAN_INELIGIBLE"), (revoked, "HUMAN_INELIGIBLE"),
+                               (another_request, "HUMAN_INVALID"), (direct_human, "HUMAN_INVALID"),
+                               (no_claims, "HUMAN_CLAIMS_REQUIRED")):
+            with self.subTest(change=change.__name__):
+                deployment = self.requested_by()
+                change(deployment)
+                result = deployment.evaluate()
+                self.assertEqual((result.reason, result.supervision, result.expires_at), (reason, "silent_veto", None))
+
+    def test_policy_must_match_the_evaluator(self):
+        from dataclasses import replace
+        deployment = self.requested_by()
+        with self.assertRaisesRegex(ValidationError, "human eligibility policy differs"):
+            deployment.evaluate(change_policy=lambda policy: replace(
+                policy, human_verifier=replace(policy.human_verifier, receiving_zone="zone:other")))
+        # One declaration can bind a Basic human profile beside a Standard readiness profile.
+        with self.assertRaisesRegex(ValidationError, "human eligibility policy differs"):
+            self.requested_by(human_level=1).evaluate()
+
+
 if __name__ == "__main__":
     unittest.main()

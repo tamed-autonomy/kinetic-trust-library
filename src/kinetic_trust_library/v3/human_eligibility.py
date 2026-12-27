@@ -6,16 +6,11 @@ current complete active maps, grants/delegation and correction propagation.
 Unsigned decision bodies remain personal information, not authorization tokens.
 """
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
 from .trust_proof_json import _parse_jcs_object
 from .demand_operation import canonical_demand_operation_bytes
 from .deployment_declaration import validate_deployment_declaration
 from .root_lifecycle import _time
-
-if TYPE_CHECKING:
-    from .native_evaluation import NativeEvaluationResult
-
 
 class HumanContextUnavailable(Exception):
     pass
@@ -34,6 +29,7 @@ class HumanEligibilityResult:
     conformance_level: int
     checked_at: int
     operation_bytes: bytes
+    claims_bytes: bytes
     decision_body_bytes: bytes | None
     actual_request_bytes: bytes | None
     authenticated_context_bytes: bytes | None
@@ -81,7 +77,7 @@ class InstalledHumanEligibilityVerifier:
             raise ValidationError("human eligibility requires immutable claims and trusted time")
         operation_bytes=canonical_demand_operation_bytes(actual_operation)
         operation=_parse_jcs_object(operation_bytes)
-        values=dict(reason="HUMAN_UNAVAILABLE",conformance_level=self.conformance_level,checked_at=evaluated_at,operation_bytes=operation_bytes,decision_body_bytes=None,
+        values=dict(reason="HUMAN_UNAVAILABLE",conformance_level=self.conformance_level,checked_at=evaluated_at,operation_bytes=operation_bytes,claims_bytes=claims_bytes,decision_body_bytes=None,
             actual_request_bytes=None,authenticated_context_bytes=None,source_evidence_bytes=None,
             deployment_profile_digest=h.digest_bytes(self.deployment_profile_bytes,self.conformance_level),receiving_zone=self.receiving_zone,expires_at=None)
         def result():
@@ -124,55 +120,4 @@ class InstalledHumanEligibilityVerifier:
         return result()
 
 
-@dataclass(frozen=True, slots=True, init=False)
-class HumanOriginEvaluationResult:
-    reason: str
-    checked_at: int
-    native: "NativeEvaluationResult"
-    human: HumanEligibilityResult
-    supervision: str
-    tightened_constraints_bytes: bytes | None
-    expires_at: int | None
-
-    def __init__(self,*args,**kwargs):
-        raise TypeError("human-origin evaluation is derived from verified prerequisites")
-
-
-def combine_human_origin(native: "NativeEvaluationResult", human: HumanEligibilityResult, *, now: int, clock_healthy: bool) -> HumanOriginEvaluationResult:
-    """Add human-origin restriction; never transfer qualification or capacity.
-
-    Selection of this route must follow independently authenticated principal
-    type. This in-process binding is not a human JWT or wire authorization
-    format. Direct human execution needs its separately reviewed adapter.
-    """
-    import rfc8785
-    from .native_evaluation import NativeEvaluationResult
-    if type(native) is not NativeEvaluationResult or type(human) is not HumanEligibilityResult or not _time(now):
-        raise ValidationError("human origin requires derived native/eligibility results and trusted time")
-    def result(reason,supervision="silent_veto",expiry=None):
-        value=object.__new__(HumanOriginEvaluationResult)
-        for name,member in (("reason",reason),("checked_at",now),("native",native),("human",human),("supervision",supervision),
-            ("tightened_constraints_bytes",native.tightened_constraints_bytes),("expires_at",expiry)):
-            object.__setattr__(value,name,member)
-        return value
-    if clock_healthy is not True or native.checked_at!=now or human.checked_at!=now:
-        return result("HUMAN_UNAVAILABLE")
-    if native.reason!="NATIVE_PREREQUISITES_VALID":return result(native.reason)
-    if human.reason!="HUMAN_ELIGIBLE":return result(human.reason)
-    actual=_parse_jcs_object(native.association.canonical_request_bytes)
-    operation={k:v for k,v in actual.items() if k not in ("version","demand","classification_profile")}
-    body=_parse_jcs_object(human.decision_body_bytes)
-    if body["actor_type"]!="agent":return result("HUMAN_EXECUTOR_ADAPTER_REQUIRED")
-    readiness=native.readiness.readiness
-    claims=_parse_jcs_object(native.readiness.proof_verification.authenticated_payload_bytes)
-    if (rfc8785.dumps(operation)!=human.operation_bytes or body["principal_id"]!=actual["subject"] or body["actor_id"]!=actual["actor"]
-            or human.deployment_profile_digest!=readiness.deployment_profile_digest
-            or human.conformance_level!=readiness.conformance_level or human.receiving_zone!=claims["ktp"]["zone"]):
-        return result("HUMAN_CONTEXT_MISMATCH")
-    expiry=min(native.expires_at,human.expires_at)
-    if now>=expiry:return result("HUMAN_UNAVAILABLE")
-    return result("HUMAN_ORIGIN_PREREQUISITES_VALID",native.supervision,expiry)
-
-
-__all__=["InstalledHumanEligibilityVerifier","AuthenticatedHumanContext","HumanEligibilityResult","HumanContextUnavailable",
-    "combine_human_origin","HumanOriginEvaluationResult"]
+__all__=["InstalledHumanEligibilityVerifier","AuthenticatedHumanContext","HumanEligibilityResult","HumanContextUnavailable"]
