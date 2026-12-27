@@ -76,9 +76,11 @@ class NativeEvaluationResult:
 
     @property
     def checks_not_installed(self) -> tuple[str, ...]:
-        """Name the optional checks this deployment left out, whatever the result.
+        """Name the checks this deployment left out, whatever the result.
 
-        Their absence is permitted. It says nothing about whether they would pass.
+        Leaving out ``repair`` or ``ambient`` refuses every action. Each other
+        check is needed only by a deployment that declares or claims it. An
+        absent check says nothing about whether it would pass.
         """
         policy = self.verifier
         installed = dict(
@@ -272,19 +274,21 @@ class InstalledNativeEvaluationVerifier:
             elif _parse_jcs_object(self.association_verifier.proof_verifier.expected_context_bytes)["ring_depth"]>0:
                 return result("BOUNDARY_TOPOLOGY")
             if not boundary.allowed:return result(boundary.reason)
-        if self.repair_verifier is not None:
-            operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            repair=consult("repair",self.repair_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
-            if repair is None:return result("REPAIR_UNAVAILABLE")
-            if repair.zone_id!=self.readiness_verifier.readiness_verifier.receiving_zone:return result("REPAIR_ZONE")
-            if not repair.reentry_eligible:return result(repair.reason)
-            current_claims=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)
-            if repair.standing_ceiling is not None and Decimal(str(current_claims["ktp"]["e_base"]))>repair.standing_ceiling:
-                return result("REPAIR_STANDING")
-            if repair.standing_ceiling is not None:
-                declared=[item for item in current_claims["ktp"]["applicable_ceilings"] if item["ceiling"]=="repair_reentry"]
-                if len(declared)!=1 or Decimal(str(declared[0]["value"]))>repair.standing_ceiling:
-                    return result("REPAIR_CEILING")
+        # KTP-REPAIR (Standing) bars an actor with an unreconciled breach. Without both
+        # policies nobody asked, and KTP-CORE 6.8 keeps an unanswered input from permitting.
+        if self.repair_verifier is None or self.ambient_verifier is None:return result("REPAIR_POLICY_REQUIRED")
+        operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
+        repair=consult("repair",self.repair_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+        if repair is None:return result("REPAIR_UNAVAILABLE")
+        if repair.zone_id!=self.readiness_verifier.readiness_verifier.receiving_zone:return result("REPAIR_ZONE")
+        if not repair.reentry_eligible:return result(repair.reason)
+        current_claims=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)
+        if repair.standing_ceiling is not None and Decimal(str(current_claims["ktp"]["e_base"]))>repair.standing_ceiling:
+            return result("REPAIR_STANDING")
+        if repair.standing_ceiling is not None:
+            declared=[item for item in current_claims["ktp"]["applicable_ceilings"] if item["ceiling"]=="repair_reentry"]
+            if len(declared)!=1 or Decimal(str(declared[0]["value"]))>repair.standing_ceiling:
+                return result("REPAIR_CEILING")
         current_claims=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)
         admission_markers=[item for item in current_claims["ktp"]["applicable_ceilings"] if item["ceiling"].startswith(FEDERATION_CEILING_PREFIX)]
         if self.federation_verifier is None:
@@ -302,32 +306,31 @@ class InstalledNativeEvaluationVerifier:
                 if (bound>federation.exportable_base*federation.factor.applied_factor
                         or Fraction(str(current_claims["ktp"]["e_base"]))>bound):return result("FEDERATION_STANDING")
             except (ValueError,TypeError,ZeroDivisionError):return result("FEDERATION_STANDING")
-        if self.ambient_verifier is not None:
-            operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
-            ambient=consult("ambient",self.ambient_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
-            if ambient is None:return result("AMBIENT_UNAVAILABLE")
-            if boundary is not None and (ambient.zone_id!=boundary.zone_id or ambient.parent_zone!=boundary.enclosure_zone
-                    or ambient.topology_epoch!=boundary.topology_epoch):return result("AMBIENT_TOPOLOGY")
-            ingress=association.proof_verification.ingress_verification
-            if ingress is not None:
-                topology=_parse_jcs_object(ingress.authenticated_state_bytes)["topology"];rings=topology["rings"]
-                if (ambient.topology_epoch!=topology["epoch"] or ambient.zone_id!=rings[-1]["zone_id"]
-                        or ambient.parent_zone!=(None if len(rings)==1 else rings[-2]["zone_id"])):return result("AMBIENT_TOPOLOGY")
-            elif ambient.parent_zone is not None or _parse_jcs_object(self.association_verifier.proof_verifier.expected_context_bytes)["ring_depth"]>0:
-                return result("AMBIENT_TOPOLOGY")
-            if ambient.criticality_valid is False:return result("AMBIENT_PROFILE_INVALID")
-            if ambient.consequential_hosting_forbidden:return result("AMBIENT_HOSTING_FORBIDDEN")
-            if ambient.pressure_floor is None:return result("AMBIENT_INPUT_UNAVAILABLE")
-            current_claims=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)["ktp"]
-            deployment=_parse_jcs_object(self.ambient_verifier.deployment_profile_bytes)
-            try:
-                stresses={name:Fraction(str(current_claims["context"][name])) for name in _FACTORS}
-                local_r=sum((stresses[name]*Fraction(str(deployment["risk_factors"][name]["weight"])) for name in _FACTORS),Fraction(0))
-                if (any(not 0<=value<=1 for value in stresses.values()) or stresses["adversarial_pressure"]<Fraction(ambient.pressure_floor)
-                        or Fraction(str(current_claims["r"]))<local_r
-                        or Fraction(str(current_claims["e_trust"]))>Fraction(str(current_claims["e_base"]))*(1-local_r)):
-                    return result("AMBIENT_PRESSURE")
-            except (ValueError,KeyError,TypeError,ZeroDivisionError):return result("AMBIENT_PRESSURE")
+        operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
+        ambient=consult("ambient",self.ambient_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
+        if ambient is None:return result("AMBIENT_UNAVAILABLE")
+        if boundary is not None and (ambient.zone_id!=boundary.zone_id or ambient.parent_zone!=boundary.enclosure_zone
+                or ambient.topology_epoch!=boundary.topology_epoch):return result("AMBIENT_TOPOLOGY")
+        ingress=association.proof_verification.ingress_verification
+        if ingress is not None:
+            topology=_parse_jcs_object(ingress.authenticated_state_bytes)["topology"];rings=topology["rings"]
+            if (ambient.topology_epoch!=topology["epoch"] or ambient.zone_id!=rings[-1]["zone_id"]
+                    or ambient.parent_zone!=(None if len(rings)==1 else rings[-2]["zone_id"])):return result("AMBIENT_TOPOLOGY")
+        elif ambient.parent_zone is not None or _parse_jcs_object(self.association_verifier.proof_verifier.expected_context_bytes)["ring_depth"]>0:
+            return result("AMBIENT_TOPOLOGY")
+        if ambient.criticality_valid is False:return result("AMBIENT_PROFILE_INVALID")
+        if ambient.consequential_hosting_forbidden:return result("AMBIENT_HOSTING_FORBIDDEN")
+        if ambient.pressure_floor is None:return result("AMBIENT_INPUT_UNAVAILABLE")
+        current_claims=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)["ktp"]
+        deployment=_parse_jcs_object(self.ambient_verifier.deployment_profile_bytes)
+        try:
+            stresses={name:Fraction(str(current_claims["context"][name])) for name in _FACTORS}
+            local_r=sum((stresses[name]*Fraction(str(deployment["risk_factors"][name]["weight"])) for name in _FACTORS),Fraction(0))
+            if (any(not 0<=value<=1 for value in stresses.values()) or stresses["adversarial_pressure"]<Fraction(ambient.pressure_floor)
+                    or Fraction(str(current_claims["r"]))<local_r
+                    or Fraction(str(current_claims["e_trust"]))>Fraction(str(current_claims["e_base"]))*(1-local_r)):
+                return result("AMBIENT_PRESSURE")
+        except (ValueError,KeyError,TypeError,ZeroDivisionError):return result("AMBIENT_PRESSURE")
         if self.association_verifier.crosses_trust_boundary:
             binding=association.carrier_binding
             if binding is None or binding.verified_at!=now or geometry_body_bytes is not None:
@@ -372,7 +375,8 @@ class InstalledNativeEvaluationVerifier:
             if (len(entries)!=1 or entries[0].get("value")!=federation.geometry_value()
                     or not {federation.profile_digest,federation.frame_digest}<=set(entries[0]["evidence_digests"])):
                 return result("FEDERATION_BINDING")
-        if ambient is not None:
+        # A geometry that already stops ends before its later inputs. Let it name its own stop.
+        if body["result"]["supervision"]!="silent_veto":
             entries=[item for item in body["inputs"] if item["name"]=="ambient_repair" and item["layer"]=="term"]
             if (len(entries)!=1 or entries[0].get("value")!=ambient.geometry_value()
                     or not {ambient.profile_digest,ambient.frame_digest}<=set(entries[0]["evidence_digests"])):
@@ -412,14 +416,13 @@ class InstalledNativeEvaluationVerifier:
         readiness=self.readiness_verifier.verify(decision_bytes,attestation_bytes,association,
             evaluated_at=now,clock_healthy=clock_healthy)
         if not readiness.valid:return result(readiness.reason)
-        if repair is not None and repair.readiness_after is not None:
+        if repair.readiness_after is not None:
             attestation=_parse_jcs_object(readiness.readiness.attestation_bytes)
             if attestation["assessed_at"]<=repair.readiness_after:return result("REPAIR_READINESS_STALE")
         claims=_parse_jcs_object(readiness.proof_verification.authenticated_payload_bytes)
         expiry=min(expiry,readiness.expires_at,claims["exp"])
         if boundary is not None:expiry=min(expiry,boundary.expires_at)
-        if repair is not None:expiry=min(expiry,repair.expires_at)
-        if ambient is not None:expiry=min(expiry,ambient.expires_at)
+        expiry=min(expiry,repair.expires_at,ambient.expires_at)
         if federation is not None:expiry=min(expiry,federation.expires_at)
         if now>=expiry:return result("NATIVE_EVALUATION_EXPIRED")
         # The rest of the live reading depends on the gates above.

@@ -260,9 +260,20 @@ of other evidence cannot hide a veto.
 
 ### Checks that were not installed
 
-Adjudication, ambient breach, federation, normative demand, readiness threshold
-and repair policies are optional. `NativeEvaluationResult.checks_not_installed`
-names each one the deployment left out, including on a valid result.
+Every deployment installs a repair policy and an ambient breach policy. The
+repair policy finds breaches nobody has reconciled. The ambient policy measures
+the zone's breaches against its repair capacity. If either is missing, the
+evaluator refuses every action with `REPAIR_POLICY_REQUIRED`: nobody asked
+whether a breach is open, and KTP-CORE 6.8 does not let an unanswered input
+permit. A live Soul stop and a refused boundary are still reported first.
+
+A Level 2 readiness decision verifier needs a 2-of-3 threshold policy and a
+Level 3 verifier needs 3-of-5 and hybrid signatures. Construction fails without
+them.
+
+Adjudication, boundary, federation and normative demand policies depend on what
+the deployment declares. `NativeEvaluationResult.checks_not_installed` names each
+policy the deployment left out, including on a valid result.
 `PersonStandingAssessment.identity_ceiling_applied` and
 `TrajectoryVerificationResult.continuity_checked` report the same kind of gap.
 Record them with the decision; an absent check is not a passed one.
@@ -933,14 +944,12 @@ standing evidence. Core/claims reject asymmetric selection, foreign invocation,
 zone mismatch or support that expires before the proof. The assessment remains
 available at `NativeStandingAssessment.repair`.
 
-The native request facade can select the same deployment's repair verifier.
+The native request facade requires the same deployment's repair verifier.
 It checks current re-entry status before geometry/readiness, requires both
 numerical standing compliance and the declared applicable repair ceiling in
 the accepted proof, and requires a fresh readiness assessment strictly after
 the latest reconciliation anchor time. The result retains the assessment as
-`NativeEvaluationResult.repair` and cannot outlive it. Final public composition
-must install all applicable policies; omission of an optional component from a
-partial fixture is not a complete repair conformance claim.
+`NativeEvaluationResult.repair` and cannot outlive it.
 
 This path implements record closure, the re-entry cost and current
 readiness/standing enforcement. Ambient breach/capacity/criticality and rule-repair

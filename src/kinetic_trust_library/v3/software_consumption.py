@@ -112,7 +112,7 @@ class InstalledSoftwareConsumptionVerifier:
             raise ValidationError("software consumption requires exact current native management/authority and installed declaration bindings")
         nv=cv.native_verifier
         if (cv.relational_commit_verifier is not None or cv.reissue_verifier is not None
-                or any(getattr(nv,n) is not None for n in ("repair_verifier","ambient_verifier","federation_verifier","normative_demand_verifier"))):
+                or any(getattr(nv,n) is not None for n in ("federation_verifier","normative_demand_verifier"))):
             raise ValidationError("this software adapter does not bind the complete artifacts of supplemental native prerequisite families")
 
     def evaluate(self,decision_bytes,native_result,*,actual_operation,evaluated_at,clock_healthy,previous_assessment=None):
@@ -294,6 +294,8 @@ class InstalledSoftwareConsumptionVerifier:
             readiness_state=_parse_jcs_object(native_result.readiness.readiness.authenticated_state_bytes),
             readiness_keys_digest=raw_digest(native_result.readiness.readiness.trusted_keys_bytes),
             boundary_state=None if native_result.boundary is None else _parse_jcs_object(native_result.boundary.authenticated_state_bytes),
+            repair_state=_parse_jcs_object(native_result.repair.authenticated_state_bytes),
+            ambient_state=_parse_jcs_object(native_result.ambient.authenticated_state_bytes),
             adjudication_gates=gate_conditions,
             native_graph_revalidation_required=True,
             evidence_frame=_parse_jcs_object(e.frame_bytes),evidence_digest=body["evidence_digest"],expires_at=expiry))

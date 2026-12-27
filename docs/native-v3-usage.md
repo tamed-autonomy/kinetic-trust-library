@@ -193,6 +193,11 @@ It accepts only `ktp-software-substrate-decision-v1` and
 A kinematic capacity veto requires `policyCode: KINETIC_CAPACITY_EXCEEDED`.
 Issuance preflight and consumption use the same policy-code check.
 
+The consumer binds the complete current repair and ambient evidence that the
+native evaluator used. `commit_conditions_bytes` carries both, so Service can
+recheck them in its transaction. It still refuses a native evaluator with a
+federation or normative demand policy, whose evidence it does not bind.
+
 The private installed evidence profile now requires:
 
 - `observation_time_resolution_ms: 1000`: this adapter selects whole-second

@@ -56,7 +56,9 @@ def check_consumption(test,native,combined,operation,deployment,checkpoint_input
     good=evaluate()
     test.assertTrue(good.verified,good.reason);test.assertTrue(good.conditional_consumption,good.reason);test.assertFalse(good.action_permitted)
     test.assertEqual(good.expires_at,1001);test.assertEqual(good.native_constraints_bytes,combined.tightened_constraints_bytes)
-    test.assertIsNotNone(good.commit_conditions_bytes)
+    conditions=json.loads(good.commit_conditions_bytes)
+    for name in ("repair","ambient"):
+        test.assertEqual(conditions[name+"_state"],json.loads(getattr(combined,name).authenticated_state_bytes))
     test.assertEqual(str(good.restriction_projection.margin),"0.1")
     if not gates and not carrier:
         from tests.unit.core.test_v3_tagged_software import check_signed_cases
