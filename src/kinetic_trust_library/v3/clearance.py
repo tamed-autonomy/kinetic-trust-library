@@ -7,6 +7,7 @@ Service still owns complete authorization, custody, atomic fencing and effects.
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
 from .native_evaluation import InstalledNativeEvaluationVerifier,NativeEvaluationResult
+from .hand_back import _instant
 from .hand_back_template import InstalledHandBackTemplateVerifier,HandBackTemplateAssessment
 from .non_clearance import InstalledNonClearanceVerifier,NonClearanceAssessment
 from .lease import LeaseProjection,project_lease
@@ -202,6 +203,12 @@ class InstalledClearanceVerifier:
             non_clearance=self.non_clearance_verifier.evaluate(rfc8785.dumps(dict(kind=stop["kind"],hand_back=_parse_jcs_object(source.hand_back_bytes))),
                 actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
             if not non_clearance.valid:return result("CLEARANCE_HAND_BACK_INVALID",hand_back_required=True)
+            # hand-back 4.3: a Soul stop is closed by the authority that owns it,
+            # never offered for contest. An older registered stop is another stop.
+            vetoed=(native_result.reason=="SOVEREIGNTY_CONSTRAINT"
+                or native_result.reason=="RB_GATE" and native_result.association.proof_reason=="TP_VETO")
+            if vetoed and stop["reason"]!="exceeded_soul" and _instant(stop["issued_at"])==evaluated_at:
+                return result("CLEARANCE_SOVEREIGN_STOP",hand_back_required=True)
             return result(non_clearance.reason,non_clearance.kind,min(s["expires_at"],non_clearance.expires_at))
         if source.hand_back_bytes is not None:raise ValidationError("clearance Source returned orphan current hand-back bytes")
         np=_parse_jcs_object(self.non_clearance_verifier.profile_bytes)

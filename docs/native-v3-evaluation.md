@@ -1738,6 +1738,9 @@ would otherwise be stable. Known adverse state resolves through the independentl
 verified non-Clear path when its actual hand-back is available; otherwise an
 explicit `.hand_back_required` obligation remains and no valid clearance variant
 is constructed. Routine lease expiry uses only the validated Expired/reissue path.
+When this evaluation ended in a Soul veto, a stop issued at the same time must say
+`exceeded_soul`, which only its authority can close. Any other reason is
+`CLEARANCE_SOVEREIGN_STOP`. A stop registered earlier keeps its own reason.
 
 `ClearanceAssessment.conditional_clear` is a prerequisite projection, not an
 execution permit; `.action_permitted` remains false for every variant. Service

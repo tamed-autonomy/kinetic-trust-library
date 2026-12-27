@@ -38,6 +38,14 @@ def check_soul_stop(test,native,operation,deployment,actual_bytes,association_by
     test.assertEqual(calls,[])
     bad=Preparation();bad.contest=True
     with test.assertRaises(ValidationError):replace(resolver,preparation_source=bad).evaluate(failed,actual_operation=operation,evaluated_at=1000,clock_healthy=True)
+    mislabelled=Preparation()
+    mislabelled.contest=True;mislabelled.prepare(cause_bytes=b"")
+    wire=cf["wire"];wire["reason"]=cf["hand_back_state"]["reason"]="policy_violation"
+    cf["hand_back_state"].update(stop_origin="system",sovereign_authority=None)
+    cf["state"]["adverse_stop"].update(reason="policy_violation",hand_back_digest=_digest(wire,"sha256"))
+    cf["records"]["hand_back"]=rfc8785.dumps(wire)
+    refused=cf["verifier"].evaluate(failed,actual_operation=operation,evaluated_at=1000,clock_healthy=True)
+    test.assertEqual((refused.valid,refused.reason),(False,"CLEARANCE_SOVEREIGN_STOP"))
     cf["state"]["adverse_stop"]=None;cf["records"]["hand_back"]=None
     resolved=resolver.evaluate(failed,actual_operation=operation,evaluated_at=1000,clock_healthy=True)
     test.assertEqual(resolved.clearance.kind,"Exceeded");test.assertFalse(resolved.action_permitted)
