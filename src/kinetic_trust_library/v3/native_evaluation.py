@@ -36,10 +36,16 @@ from .native_envelope import declared_supervision_floor
 from ._source_outage import consult
 
 _LEVELS=("stable","metacognitive","assisted","regulated","silent_veto")
+_SOUL_STOPS=("SOVEREIGNTY_CONSTRAINT","SOVEREIGNTY_UNDETERMINED")
 
 
 class SoftwareEvaluationSource(Protocol):
-    """Resolve installed Core assessments and the trusted class of this operation."""
+    """Resolve installed Core assessments and the trusted class of this operation.
+
+    The evaluator asks once, before every other substantive gate. Query Soul even
+    when other evidence is missing: ``project_classified_native_core`` returns a
+    Soul stop without needing standing, demand or environment evidence.
+    """
 
     def assess(self, operation_bytes: bytes, *, evaluated_at: int) -> tuple[NativeCoreProjection, str]:
         ...
@@ -244,6 +250,13 @@ class InstalledNativeEvaluationVerifier:
             return value
         if association.reason!=("RB_BOUND" if existing_association is None else "RB_CURRENT"):return result(association.reason)
         actual=_parse_jcs_object(association.canonical_request_bytes)
+        # KTP-CORE 6.7: Soul is the first substantive gate once the request is bound.
+        # Only an established stop returns here. A reading that could not be used
+        # may have failed because of a gate below, which must name its own reason.
+        software=software_failure=None
+        if _parse_jcs_object(association.proof_verification.authenticated_payload_bytes)["ktp"].get("subject_kind")=="software_agent":
+            software,software_failure=self._read_software(actual,now)
+            if software_failure in _SOUL_STOPS:return result(software_failure)
         if self.boundary_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
             boundary=consult("boundary",self.boundary_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
@@ -409,10 +422,10 @@ class InstalledNativeEvaluationVerifier:
         if ambient is not None:expiry=min(expiry,ambient.expires_at)
         if federation is not None:expiry=min(expiry,federation.expires_at)
         if now>=expiry:return result("NATIVE_EVALUATION_EXPIRED")
-        # The current Soul reading precedes every other gate, so a missing
-        # approval cannot hide a veto that arrived after the proof was issued.
+        # The rest of the live reading depends on the gates above.
         if claims["ktp"].get("subject_kind") == "software_agent":
-            failure = self._software_gate(actual, claims["ktp"], now, projected["supervision"], federation)
+            failure = software_failure or self._software_gate(
+                software, actual, claims["ktp"], now, projected["supervision"], federation)
             if failure is not None:
                 return result(failure)
         policies=self.adjudication_verifiers if self.adjudication_verifier is None else (self.adjudication_verifier,)
@@ -432,32 +445,49 @@ class InstalledNativeEvaluationVerifier:
 
 
 
-    def _software_gate(self, actual, proof, now, supervision, federation):
+    def _software_scope(self, actual):
+        """Return the operation bytes with the digests that live evidence must carry."""
+        operation = {key: value for key, value in actual.items()
+                     if key not in ("version", "demand", "classification_profile")}
+        algorithm = self.association_verifier.algorithm
+        deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
+        return (canonical_demand_operation_bytes(operation), digest_demand_operation(operation, algorithm=algorithm),
+                _digest(_parse_jcs_object(deployment), algorithm))
+
+    def _read_software(self, actual, now):
+        """Consult the live source once and check its Soul reading.
+
+        Return ``(reading, None)`` when Soul is clear, else ``(None, reason)``.
+        """
         if self.software_source is None:
-            return "SOFTWARE_HISTORY_REQUIRED"
+            return None, "SOFTWARE_HISTORY_REQUIRED"
         try:
-            operation = {key: value for key, value in actual.items()
-                         if key not in ("version", "demand", "classification_profile")}
-            operation_bytes = canonical_demand_operation_bytes(operation)
-            assessed = consult("software", self.software_source.assess, operation_bytes, evaluated_at=now)
-            if assessed is None:
-                return "SOFTWARE_SOURCE_UNAVAILABLE"
-            core, action_class = assessed
+            operation_bytes, operation_digest, deployment_digest = self._software_scope(actual)
+            reading = consult("software", self.software_source.assess, operation_bytes, evaluated_at=now)
+            if reading is None:
+                return None, "SOFTWARE_SOURCE_UNAVAILABLE"
+            core, _ = reading
             if type(core) is not NativeCoreProjection:
-                return "SOFTWARE_HISTORY_REQUIRED"
-            algorithm = self.association_verifier.algorithm
+                return None, "SOFTWARE_HISTORY_REQUIRED"
+            if core.soul.state is SoulGateState.CLEAR:
+                return reading, None
+            soul = core.soul_assessment
+            if (type(soul) is not NativeSoulAssessment
+                    or soul.operation_digest != operation_digest
+                    or soul.deployment_digest != deployment_digest
+                    or soul.evaluated_at != now):
+                return None, "SOFTWARE_CORE_BINDING"
+            return None, ("SOVEREIGNTY_CONSTRAINT" if core.soul.state is SoulGateState.VETO
+                          else "SOVEREIGNTY_UNDETERMINED")
+        except (ValidationError, TypeError, ValueError, KeyError):
+            return None, "SOFTWARE_CORE_BINDING"
+
+    def _software_gate(self, reading, actual, proof, now, supervision, federation):
+        """Check the rest of a reading whose Soul gate is clear."""
+        try:
+            core, action_class = reading
+            _, operation_digest, deployment_digest = self._software_scope(actual)
             deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
-            operation_digest = digest_demand_operation(operation, algorithm=algorithm)
-            deployment_digest = _digest(_parse_jcs_object(deployment), algorithm)
-            if core.soul.state is not SoulGateState.CLEAR:
-                soul = core.soul_assessment
-                if (type(soul) is not NativeSoulAssessment
-                        or soul.operation_digest != operation_digest
-                        or soul.deployment_digest != deployment_digest
-                        or soul.evaluated_at != now):
-                    return "SOFTWARE_CORE_BINDING"
-                return ("SOVEREIGNTY_CONSTRAINT" if core.soul.state is SoulGateState.VETO
-                        else "SOVEREIGNTY_UNDETERMINED")
             standing = core.standing_assessment
             if type(standing) is not NativeStandingAssessment or not standing.resilience_history_verified:
                 return "SOFTWARE_HISTORY_REQUIRED"

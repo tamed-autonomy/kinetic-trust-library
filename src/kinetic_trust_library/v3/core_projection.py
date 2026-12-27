@@ -175,7 +175,9 @@ def project_classified_native_core(
                 or boundary.operation_digest!=operation_digest or boundary.evaluated_at!=context.evaluated_at
                 or boundary.expires_at<=context.evaluated_at):
             raise ValidationError("declared boundary requires current bound assessment")
-        if not boundary.allowed:raise ValidationError("native Core boundary denied: "+boundary.reason)
+        # Soul is the first substantive gate, so a denial must not hide its stop.
+        soul_stops=type(soul) is NativeSoulAssessment and soul.gate.state is not SoulGateState.CLEAR
+        if not boundary.allowed and not soul_stops:raise ValidationError("native Core boundary denied: "+boundary.reason)
         if context.enclosure_profile_bytes is not None and _parse_jcs_object(context.enclosure_profile_bytes)["depth"]>0:
             if boundary.enclosing_deployment_profile_bytes is None:
                 raise ValidationError("nested boundary requires enclosing resources")

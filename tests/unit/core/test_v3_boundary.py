@@ -89,6 +89,32 @@ class BoundaryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValidationError,"boundary"):
             project_classified_native_core(None,standing=None,environment=None,context=context,demand=None)
 
+    def test_core_reports_a_soul_stop_before_a_boundary_denial(self):
+        """A denied boundary must not hide a current Soul stop from the evaluator."""
+        import rfc8785
+        from kinetic_trust_library.v3.core_projection import NativeCoreContext,project_classified_native_core
+        from kinetic_trust_library.v3.installed_soul import AuthenticatedSoulResponse,InstalledSoulVerifier
+        from tests.unit.core.test_v3_deployment_declaration import fixture
+        v,p,op,state,calls,vectors=self.fixture(base_profile=fixture())
+        state["subject_class"]="person"
+        denied=v.evaluate(actual_operation=op,evaluated_at=1030,clock_healthy=True)
+        self.assertFalse(denied.allowed)
+        raw=rfc8785.dumps(p);context=NativeCoreContext(raw,rfc8785.dumps(op),1030,"sha256")
+        def project(answer,*,at=1030):
+            class Soul:
+                def query(self,*,required_frameworks,**kwargs):
+                    return tuple(AuthenticatedSoulResponse(name,answer,b"modeled") for name in required_frameworks)
+            soul=InstalledSoulVerifier(raw,Soul(),"sha256").evaluate(actual_operation=op,evaluated_at=at)
+            return project_classified_native_core(soul,standing=None,environment=None,context=context,demand=None,boundary=denied)
+        for answer,gate in (("veto","veto"),("unanswered","undetermined")):
+            with self.subTest(soul=answer):
+                core=project(answer)
+                self.assertEqual(core.soul.state,gate)
+                self.assertIsNone(core.capacity)
+                self.assertIs(core.boundary_assessment,denied)
+        with self.assertRaisesRegex(ValidationError,"BOUNDARY_SUBJECT"):project("clear")
+        with self.assertRaisesRegex(ValidationError,"another Core context"):project("veto",at=1029)
+
     def test_allowed_core_and_claims_retain_boundary_and_expiry(self):
         import rfc8785
         from tests.unit.core.test_v3_egress import fixture

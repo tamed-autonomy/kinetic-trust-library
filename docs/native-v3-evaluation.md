@@ -247,9 +247,16 @@ the retained proof result names `TP_INVARIANT` with `ROOT_UNAVAILABLE`, or
 outage of its own registry source as `CLEARANCE_SOURCE_UNAVAILABLE`; an error
 from another hand-back source still reaches the caller and permits nothing.
 
-The live Soul reading precedes the adjudication gates, so a veto that arrives
-after issuance is reported as `SOVEREIGNTY_CONSTRAINT` and never hidden behind
-`ADJ_GATE_UNSATISFIED`.
+The live Soul reading is the first gate after request binding. A veto that
+arrives after issuance is reported as `SOVEREIGNTY_CONSTRAINT`, and an unanswered
+Soul query as `SOVEREIGNTY_UNDETERMINED`, whichever later gate would also stop
+the action. The evaluator consults `software_source` once, at that point, and
+checks the rest of the same reading after readiness. If the source cannot supply
+a usable reading, the evaluator does not know the Soul state: the result is still
+`silent_veto`, with the reason of the first later gate that stops, or a
+`SOFTWARE_*` reason. Query Soul first in the source and return
+`project_classified_native_core` at once when it is not clear, so that an outage
+of other evidence cannot hide a veto.
 
 ### Checks that were not installed
 

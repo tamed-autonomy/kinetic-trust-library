@@ -131,6 +131,131 @@ class EvidenceRefusalTests(unittest.TestCase):
         result = installed.evaluate(change_policy=gate)
         self.assertEqual((result.reason, result.supervision), ("SOVEREIGNTY_CONSTRAINT", "silent_veto"))
 
+    def test_live_soul_stop_is_reported_before_every_other_gate(self):
+        """KTP-CORE 6.7: Soul is the first substantive gate after request binding."""
+        import rfc8785
+        from kinetic_trust_library.v3.threshold_assurance import InstalledThresholdPolicy
+        from tests.unit.core import test_v3_adjudication, test_v3_installed_ambient, test_v3_installed_repair
+
+        class Outage:
+            def fail(self, *args, **kwargs):
+                raise ConnectionError("fixture outage")
+            resolve = verify = reproduce = fetch = fail
+
+        def boundary(policy, source):
+            return replace(policy, boundary_verifier=replace(policy.boundary_verifier, context_source=source))
+
+        def denied(policy):
+            original = policy.boundary_verifier.context_source
+
+            class Denied:
+                def resolve(self, **kwargs):
+                    answer = original.resolve(**kwargs)
+                    return replace(answer, state_bytes=rfc8785.dumps(
+                        dict(json.loads(answer.state_bytes), subject_class="person")))
+            return boundary(policy, Denied())
+
+        def readiness(policy, **changes):
+            return replace(policy, readiness_verifier=replace(policy.readiness_verifier, **changes))
+
+        def gate(name, module, *scope):
+            def install(policy):
+                verifier = module.fixture(installed.operation, installed.deployment, *scope)[0]
+                return replace(policy, **{name: replace(verifier, context_source=Outage())})
+            return install
+
+        def adjudication(policy):
+            verifier = test_v3_adjudication.fixture(installed.operation, installed.deployment)["verifier"]
+            return replace(policy, adjudication_verifier=replace(verifier, context_source=Outage()))
+
+        cases = {
+            "BOUNDARY_UNAVAILABLE": lambda p: boundary(p, Outage()),
+            "BOUNDARY_SUBJECT": denied,
+            "REPAIR_UNAVAILABLE": gate("repair_verifier", test_v3_installed_repair),
+            "FEDERATION_UNAVAILABLE": lambda p: replace(p, federation_verifier=replace(
+                p.federation_verifier, context_source=Outage())),
+            "FEDERATION_POLICY_REQUIRED": lambda p: replace(p, federation_verifier=None),
+            "AMBIENT_UNAVAILABLE": gate("ambient_verifier", test_v3_installed_ambient, 1000, "zone:alpha", None),
+            "DG_CONTEXT": lambda p: replace(p, local_evaluated_at=1001),
+            "DG_REPRODUCTION_UNAVAILABLE": lambda p: replace(p, local_geometry_verifier=replace(
+                p.local_geometry_verifier, reproduction_adapter=Outage())),
+            "READINESS_UNAVAILABLE": lambda p: readiness(p, readiness_verifier=replace(
+                p.readiness_verifier.readiness_verifier, adapter=Outage())),
+            "READINESS_THRESHOLD_UNVERIFIED": lambda p: readiness(
+                p, threshold_policy=InstalledThresholdPolicy("threshold:a", ("a", "b", "c"), 2, Outage())),
+            "ADJ_UNAVAILABLE": adjudication,
+        }
+        for masked, change in cases.items():
+            installed = self.installed(federated=masked.startswith("FEDERATION"))
+            for live, reason in (("clear", masked), ("veto", "SOVEREIGNTY_CONSTRAINT"),
+                                 ("unanswered", "SOVEREIGNTY_UNDETERMINED")):
+                installed.live_soul = live
+                with self.subTest(gate=masked, soul=live):
+                    result = installed.evaluate(change_policy=change)
+                    self.assertEqual((result.reason, result.supervision, result.expires_at),
+                                     (reason, "silent_veto", None))
+
+    def test_live_soul_stop_is_reported_before_a_geometry_that_already_stops(self):
+        installed = self.installed()
+        installed.prior = "silent_veto"
+        self.assertEqual(installed.evaluate().reason, "NATIVE_EVALUATION_RESTRICTED")
+        installed.live_soul = "veto"
+        self.assertEqual(installed.evaluate().reason, "SOVEREIGNTY_CONSTRAINT")
+
+    def test_request_binding_still_precedes_the_live_soul_reading(self):
+        installed = self.installed()
+        installed.live_soul = "veto"
+        consulted = []
+        original = installed.core
+
+        def core(*, live=False):
+            consulted.append(live)
+            return original(live=live)
+        installed.core = core
+
+        class Replayed:
+            def reserve(self, **kwargs):
+                return "RB_REPLAY"
+        result = installed.evaluate(change_policy=lambda p: replace(p, association_verifier=replace(
+            p.association_verifier, replay_adapter=Replayed())))
+        self.assertEqual(result.reason, "RB_REPLAY")
+        self.assertNotIn(True, consulted)
+        installed.live_soul = None
+        self.assertEqual(installed.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+        self.assertEqual(consulted.count(True), 1, "one reading must serve the Soul gate and the later checks")
+
+    def test_unusable_live_reading_does_not_replace_another_gate_reason(self):
+        """Without an established Soul stop, a refused reading keeps its later place."""
+        installed = self.installed()
+
+        class Refused:
+            def assess(self, operation_bytes, **kwargs):
+                raise ValidationError("native Core boundary denied: BOUNDARY_SUBJECT")
+
+        class Unavailable:
+            def resolve(self, **kwargs):
+                raise ConnectionError("fixture outage")
+        refuse = lambda policy: replace(policy, software_source=Refused())
+        both = lambda policy: replace(refuse(policy), boundary_verifier=replace(
+            policy.boundary_verifier, context_source=Unavailable()))
+        self.assertEqual(installed.evaluate(change_policy=refuse).reason, "SOFTWARE_CORE_BINDING")
+        self.assertEqual(installed.evaluate(change_policy=both).reason, "BOUNDARY_UNAVAILABLE")
+
+    def test_live_soul_stop_must_belong_to_this_evaluation(self):
+        installed = self.installed()
+        installed.live_soul = "veto"
+        original = installed.core
+        for name, value in (("operation_digest", "sha256:" + "0" * 64), ("deployment_digest", "sha256:" + "0" * 64),
+                            ("evaluated_at", 999)):
+            def core(*, live=False):
+                values = original(live=live)
+                if live:
+                    object.__setattr__(values[0].soul_assessment, name, value)
+                return values
+            installed.core = core
+            with self.subTest(field=name):
+                self.assertEqual(installed.evaluate().reason, "SOFTWARE_CORE_BINDING")
+
     def test_valid_result_names_every_check_that_was_not_installed(self):
         installed = self.installed()
         result = installed.evaluate()
