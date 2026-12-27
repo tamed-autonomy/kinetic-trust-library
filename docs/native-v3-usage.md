@@ -52,10 +52,11 @@ an `Authenticated…` type does not authenticate it.
 `InstalledManagementVerifier`, `InstalledAuthoritySeparationVerifier`, registered
 hand-back/template/non-clearance verifiers and actual provider interfaces are
 installed before these composed paths. The software consumer requires current
-management and structural authority checks. Its initial adapter explicitly
-rejects relational/reissue, repair, ambient, federation and normative-demand
-prerequisite combinations until their complete original-artifact bindings are
-selected and implemented.
+management and structural authority checks. It binds the current repair and
+ambient state that every evaluation needs. Its initial adapter still explicitly
+rejects relational/reissue, federation and normative-demand prerequisite
+combinations until their complete original-artifact bindings are selected and
+implemented.
 Protected native carriage includes its complete signed geometry carrier in the
 required software prerequisite order; a local-only order cannot downgrade it.
 Selected adjudication gates pin exact ordered policy identities and bind every
