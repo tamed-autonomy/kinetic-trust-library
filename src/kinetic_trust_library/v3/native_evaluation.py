@@ -30,8 +30,8 @@ from .installed_standing import NativeStandingAssessment
 from .installed_soul import NativeSoulAssessment
 from .soul import SoulGateState
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
-from .trust_tier import classify_trust_tier, tier_allows_action
-from .wire_precision import wire_bound
+from .trust_tier import ZONE_MASS_CEILING, software_trust_tier, tier_allows_action
+from .wire_precision import wire_bound, wire_floor
 from .native_envelope import declared_supervision_floor
 from ._source_outage import consult
 
@@ -509,10 +509,18 @@ class InstalledNativeEvaluationVerifier:
                     or wire_bound(demand.demand, up=True) != Decimal(str(actual["demand"]["value"]))):
                 return "SOFTWARE_CORE_BINDING"
             capacity = core.capacity
-            if (capacity is None or capacity.relation != "below"
-                    or not capacity.passes_tier_check(action_class)
-                    or proof["e_trust"] is None
-                    or not tier_allows_action(classify_trust_tier(proof["e_trust"]), action_class)):
+            if (capacity is None or capacity.relation != "below" or not capacity.capacity_known
+                    or proof["e_trust"] is None):
+                return "SOFTWARE_TIER_RESTRICTED"
+            # The signed proof and the live reading must each open the tier.
+            ceilings = {item["ceiling"]: item["value"] for item in proof["applicable_ceilings"]}
+            tiers = (
+                software_trust_tier(proof["e_trust"], risk=proof["r"], generation=proof["generation"],
+                                    zone_ceiling=ceilings.get(ZONE_MASS_CEILING)),
+                software_trust_tier(wire_floor(capacity.measured_effective_trust), risk=wire_bound(core.risk.measured_risk, up=True),
+                                    generation=_parse_jcs_object(standing.authenticated_body_bytes)["generation"],
+                                    zone_ceiling=dict(standing.base.ceilings).get(ZONE_MASS_CEILING)))
+            if not all(tier_allows_action(tier, action_class) for tier in tiers):
                 return "SOFTWARE_TIER_RESTRICTED"
             # Conditions may have worsened since this geometry was evaluated.
             floor = declared_supervision_floor(

@@ -1,0 +1,74 @@
+"""Who may use Admin, who may sponsor, and who may ask an agent to act."""
+from decimal import Decimal
+from importlib.util import find_spec
+import unittest
+from unittest import mock
+
+from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
+from kinetic_trust_library.v3.trust_tier import software_trust_tier, tier_allows_action
+
+INSTALLED = all(find_spec(n) for n in ("rfc8785", "jsonschema", "cryptography"))
+
+
+class AdminConditionTests(unittest.TestCase):
+    """KTP-ENFORCE 5.1.1: a score of 85 is one of four conditions."""
+
+    GOOD = dict(risk="0.09", generation=7, zone_ceiling=95)
+
+    def test_software_needs_every_admin_condition(self):
+        self.assertEqual(software_trust_tier(85, **self.GOOD), "admin")
+        for name, value in (("risk", "0.10"), ("risk", "0.2"), ("risk", None), ("generation", 6),
+                            ("zone_ceiling", "94.9"), ("zone_ceiling", None)):
+            with self.subTest(condition=name, value=value):
+                self.assertEqual(software_trust_tier(90, **dict(self.GOOD, **{name: value})), "operator")
+
+    def test_conditions_do_not_change_lower_tiers(self):
+        unmet = dict(risk=None, generation=0, zone_ceiling=None)
+        for score, tier in ((84, "operator"), (72, "operator"), (58, "analyst"), (22, "observer"), (21, "hibernation")):
+            self.assertEqual(software_trust_tier(score, **unmet), tier)
+
+    def test_reading_credentials_needs_admin(self):
+        """The RFC lists credentials under a class that no tier text permits below Admin."""
+        for tier in ("analyst", "operator"):
+            self.assertFalse(tier_allows_action(tier, "Read (sensitive)"))
+        self.assertTrue(tier_allows_action("admin", "Read (sensitive)"))
+
+    def test_person_needs_stable_conditions_but_no_lineage(self):
+        def check(**risk):
+            return assess_person_tier_and_capacity(
+                effective_trust=90, operational_e=99, action_risk=95, action_class="Admin (infra)", **risk)
+        self.assertIsNone(check(zone_risk="0.09").veto_reason)
+        self.assertEqual(check(zone_risk="0.10").veto_reason, "TIER_RESTRICTION")
+        self.assertEqual(check().veto_reason, "TIER_RESTRICTION")
+
+
+@unittest.skipUnless(INSTALLED, "install v3-proofs")
+class InstalledAdminTests(unittest.TestCase):
+    def evaluate(self, *, stress=0, live_stress=None, ceiling=95, generation=7):
+        from kinetic_trust_library.v3.software_por import SoftwareResilience
+        from tests.unit.core._v3_native_fixture import NativeDeployment
+        installed = NativeDeployment(generation=generation)
+        installed.attest()
+        installed.stress = dict.fromkeys(installed.deployment["risk_factors"], stress)
+        if live_stress is not None:
+            installed.live_stress = dict.fromkeys(installed.stress, live_stress)
+        installed.additional_ceilings = {} if ceiling is None else {"zone_mass": ceiling}
+        installed.action_class = "Admin (infra)"
+        # Admin takes millions of recorded acts. Model their score, not each act.
+        extensive = SoftwareResilience(Decimal(10**7 - 1), Decimal(70), Decimal("0.95"))
+        with mock.patch("kinetic_trust_library.v3.installed_standing.score_software_resilience", return_value=extensive):
+            result = installed.evaluate()
+        self.assertGreaterEqual(float(installed.core_trust(result)), 85)
+        return result.reason
+
+    def test_admin_action_with_every_condition(self):
+        self.assertEqual(self.evaluate(), "NATIVE_PREREQUISITES_VALID")
+
+    def test_admin_action_is_refused_when_one_condition_fails(self):
+        for changes in (dict(stress=0.1), dict(stress=0.1, live_stress=0), dict(live_stress=0.1), dict(ceiling=94), dict(ceiling=None), dict(generation=6)):
+            with self.subTest(**changes):
+                self.assertEqual(self.evaluate(**changes), "SOFTWARE_TIER_RESTRICTED")
+
+
+if __name__ == "__main__":
+    unittest.main()
