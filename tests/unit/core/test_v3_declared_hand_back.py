@@ -40,6 +40,7 @@ class DeclaredHandBackTests(unittest.TestCase):
                 replace(verifier, deployment_profile_bytes=rfc8785.dumps(deployment))
 
     def test_decision_review_schedule(self):
+        import rfc8785
         from tests.unit.core.test_v3_installed_decision_review import fixture
         verifier = fixture()[0]
         profile = json.loads(verifier.profile_bytes)
@@ -52,6 +53,11 @@ class DeclaredHandBackTests(unittest.TestCase):
         self.assert_differs(lambda: declare(triggers=[*matching["triggers"], "another-outcome"]))
         self.assert_differs(lambda: declare(uniform_approval_threshold=matching["uniform_approval_threshold"] - 1))
         self.assert_differs(lambda: declare(sampling_rate=(1 + rate) / 2))
+        # The deployment schema lets a single uniform approval be a finding.
+        self.assert_differs(lambda: declare(uniform_approval_threshold=1))
+        strictest = dict(profile, uniform_approval_threshold=1)
+        verifier = replace(verifier, profile_bytes=rfc8785.dumps(strictest))
+        declare(uniform_approval_threshold=1)
 
     def test_class_floor_and_acknowledgment_ceiling(self):
         from tests.unit.core.test_v3_hand_back import fixture
