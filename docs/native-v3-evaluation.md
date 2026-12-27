@@ -1546,7 +1546,9 @@ failure recording; this verifier performs none of those effects.
 
 An installed hand-back, bootstrap, hysteresis, delivery, mint-stop or
 decision-review policy claims the capability, so the deployment profile must
-have a `hand_back` section and construction fails without it. Each policy may be
+have a complete `hand_back` section that meets the pinned deployment schema.
+Construction fails without it, including when the missing or malformed part is
+one the policy does not use. Other sections may stay sparse. Each policy may be
 stricter than the declared class terms, window, ledger owner, default endpoint
 and review schedule, never looser. The recipient and its capacity binding must be
 the declared ones. Declared ledger retention is not compared, because the

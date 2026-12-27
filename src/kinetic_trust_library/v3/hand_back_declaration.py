@@ -3,26 +3,27 @@
 Hand-back section 7 places the reissue minimum, escalation cap, window, ledger
 owner, acknowledgment ceiling, default endpoint, recipients and decision-review
 schedule in the deployment profile. An implementation that claims the capability
-must declare them, so installing a policy without that section fails. A policy
-may be stricter than its declaration, never looser. The declared ledger retention
-is not compared here: the specification does not say whether it is a floor or a
+must declare them, so installing a policy without that complete section fails,
+even when the policy itself does not use the missing part. A policy may be
+stricter than its declaration, never looser. The declared ledger retention is
+not compared here: the specification does not say whether it is a floor or a
 limit.
 """
 from fractions import Fraction
 
 from kinetic_trust_library.errors import ValidationError
+from .deployment_declaration import validate_hand_back_declaration
 
 
 def check_declared_hand_back(deployment, *, classes=None, window_seconds=None, ledger_owner=None,
                              default_endpoint=None, decision_review=None):
-    """Compare only the settings this policy selects.
+    """Require the complete declaration, then compare the settings this policy selects.
 
     ``classes`` maps each consequence class to any of ``minimum_reissue_seconds``,
     ``ack_sla_seconds`` and ``escalation_cap``.
     """
-    declared = deployment.get("hand_back")
-    if declared is None:
-        raise ValidationError("an installed hand-back policy requires the deployment's hand_back declaration")
+    validate_hand_back_declaration(deployment)
+    declared = deployment["hand_back"]
     for kind, selected in (classes or {}).items():
         terms = declared["classes"][kind.lower()]
         if (selected.get("minimum_reissue_seconds", terms["reissue_min_seconds"]) < terms["reissue_min_seconds"]

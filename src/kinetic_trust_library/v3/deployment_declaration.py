@@ -68,22 +68,33 @@ def required_label_signals(profile):
                      if signals[s][1] in ('enum','bool') or s in required)
 
 
+def _check_section(profile,name):
+    """Hold one declared section to the pinned deployment schema."""
+    from jsonschema import Draft202012Validator
+    schema=_resources()[0].schema
+    component={'$defs':schema['$defs'],**schema['properties'][name]}
+    if not Draft202012Validator(component).is_valid(profile[name]):
+        raise ValidationError('invalid deployment '+name+' declaration')
+
+
+def validate_hand_back_declaration(profile):
+    """Validate the complete hand-back section of a deployment sparse elsewhere."""
+    if 'hand_back' not in profile:
+        raise ValidationError("an installed hand-back policy requires the deployment's hand_back declaration")
+    _check_section(profile,'hand_back')
+
+
 def validate_environment_declaration(profile):
     """Validate the environmental component without asserting full installation.
 
     Other components can inspect a sparse declaration, but the production
     native evaluator requires validate_deployment_declaration as well.
     """
-    validator,_,_,_=_resources()
-    schema=validator.schema
-    from jsonschema import Draft202012Validator
     for name in ('risk_factors','feeds','normalization','label_sets','aliases'):
         if name not in profile:
             if name=='risk_factors':raise ValidationError('five declared Risk Factors are required')
             continue
-        component={'$defs':schema['$defs'],**schema['properties'][name]}
-        if not Draft202012Validator(component).is_valid(profile[name]):
-            raise ValidationError('invalid deployment '+name+' declaration')
+        _check_section(profile,name)
     weights=[f['weight'] for f in profile['risk_factors'].values()]
     if sum((Fraction(str(w)) for w in weights),Fraction(0))!=1:
         raise ValidationError('deployment Risk Factor weights must sum exactly to one')

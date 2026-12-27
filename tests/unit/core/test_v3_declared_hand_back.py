@@ -39,6 +39,83 @@ class DeclaredHandBackTests(unittest.TestCase):
             with self.subTest(policy=name), self.assertRaisesRegex(ValidationError, "hand_back declaration"):
                 replace(verifier, deployment_profile_bytes=rfc8785.dumps(deployment))
 
+    def policies(self):
+        """Pair each installed policy with a function that installs it on another deployment."""
+        from tests.unit.core import (test_v3_bootstrap_hand_back, test_v3_hand_back, test_v3_hand_back_template,
+                                     test_v3_installed_decision_review, test_v3_installed_delivery,
+                                     test_v3_installed_hysteresis, test_v3_mint_stop)
+        for name, verifier in dict(
+                hand_back=test_v3_hand_back.fixture()[0], bootstrap=test_v3_bootstrap_hand_back.fixture()["v"],
+                hysteresis=test_v3_installed_hysteresis.fixture()[0],
+                decision_review=test_v3_installed_decision_review.fixture()[0]).items():
+            yield name, verifier, lambda raw, v=verifier: replace(v, deployment_profile_bytes=raw)
+        for name, verifier in dict(
+                template=test_v3_hand_back_template.fixture()[0], delivery=test_v3_installed_delivery.fixture()[0],
+                mint_stop=test_v3_mint_stop.fixture()["v"]).items():
+            yield name, verifier.hand_back_verifier, lambda raw, v=verifier: replace(
+                v, hand_back_verifier=replace(v.hand_back_verifier, deployment_profile_bytes=raw))
+
+    def test_every_policy_requires_a_complete_and_valid_declaration(self):
+        """No policy may rely on a section that the deployment schema rejects."""
+        import rfc8785
+        def omit(*path):
+            def change(section):
+                for name in path[:-1]:
+                    section = section[name]
+                del section[path[-1]]
+            return change
+
+        def assign(value, *path):
+            def change(section):
+                for name in path[:-1]:
+                    section = section[name]
+                section[path[-1]] = value
+            return change
+        invalid = {
+            **{"omitted " + name: omit(name) for name in DECLARED},
+            **{"omitted ledger " + name: omit("ledger", name) for name in DECLARED["ledger"]},
+            **{"omitted review " + name: omit("decision_review", name) for name in DECLARED["decision_review"]},
+            **{"omitted class " + name: omit("classes", name) for name in DECLARED["classes"]},
+            **{"omitted term " + name: omit("classes", "relational", name) for name in TERMS},
+            "omitted capacity binding": omit("recipients", 0, "capacity_binding"),
+            "empty endpoint": assign("", "default_endpoint"),
+            "no recipient": assign([], "recipients"),
+            "zero reissue minimum": assign(0, "classes", "coordination", "reissue_min_seconds"),
+            "text term": assign("60", "classes", "logistics", "ack_sla_seconds"),
+            "boolean term": assign(True, "classes", "logistics", "escalation_cap"),
+            "zero sampling rate": assign(0, "decision_review", "sampling_rate"),
+            "no trigger": assign([], "decision_review", "triggers"),
+            "zero retention": assign(0, "ledger", "retention_days"),
+            "null ledger": assign(None, "ledger"),
+            "unexpected field": assign("value", "undeclared"),
+            "unexpected ledger field": assign("value", "ledger", "undeclared"),
+            "unexpected class": assign(dict(TERMS), "classes", "other"),
+        }
+        for policy, verifier, install in self.policies():
+            deployment = json.loads(verifier.deployment_profile_bytes)
+            install(rfc8785.dumps(deployment))
+            for case, change in invalid.items():
+                changed = deepcopy(deployment)
+                change(changed["hand_back"])
+                with self.subTest(policy=policy, case=case), self.assertRaisesRegex(
+                        ValidationError, "invalid deployment hand_back declaration"):
+                    install(rfc8785.dumps(changed))
+            for case, section in (("list", []), ("text", "declared"), ("empty", {})):
+                with self.subTest(policy=policy, case=case), self.assertRaisesRegex(
+                        ValidationError, "invalid deployment hand_back declaration"):
+                    install(rfc8785.dumps(dict(deployment, hand_back=section)))
+
+    def test_only_the_hand_back_section_must_be_complete(self):
+        """A component may still be installed on a deployment that is sparse elsewhere."""
+        import rfc8785
+        for policy, verifier, install in self.policies():
+            deployment = json.loads(verifier.deployment_profile_bytes)
+            section = dict(deployment["hand_back"], hostile_facing_surfaces=["surface:public"])
+            section["classes"] = dict(section["classes"], logistics=dict(
+                section["classes"]["logistics"], reissue_min_seconds=0))
+            with self.subTest(policy=policy):
+                install(rfc8785.dumps(dict(id=deployment.get("id", "deployment:sparse"), hand_back=section)))
+
     def test_decision_review_schedule(self):
         import rfc8785
         from tests.unit.core.test_v3_installed_decision_review import fixture
