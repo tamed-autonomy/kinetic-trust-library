@@ -119,6 +119,44 @@ def _lineage(generation):
     return "sponsored" if generation<3 else "independent" if generation<7 else "guarantor"
 
 
+# KTP-IDENTITY 8.6: minimum days in each generation before the next step. The RFC
+# publishes no minimum beyond generation 7, so no later step can be shown to hold.
+_MINIMUM_DAYS=(90,90,365,180,180,180,2555)
+
+
+def _advancement_profile(raw):
+    """Parse the resilience floors that a deployment MUST declare."""
+    if type(raw) is not bytes:raise ValidationError("advancement floors must be immutable installed bytes")
+    p=_parse_jcs_object(raw)
+    floors=p.get("minimum_resilience")
+    if (set(p)!={"id","version","formula","minimum_resilience"} or type(p["id"]) is not str or not p["id"]
+            or not _time(p["version"]) or p["version"]==0 or p["formula"]!="generation-advancement-v1"
+            or type(floors) is not list or len(floors)!=len(_MINIMUM_DAYS)):
+        raise ValidationError("invalid installed advancement floors")
+    return tuple(as_decimal(floor,name="minimum resilience",minimum=0) for floor in floors)
+
+
+def _check_advancement(record,previous,evidence,floors):
+    """Require the time, resilience and survival conditions; all three MUST hold."""
+    from . import _trajectory_reference as t
+    leaving=previous["current_state"]["generation"]
+    if leaving>=len(_MINIMUM_DAYS):
+        raise t.InvalidRecord("the RFC publishes no minimum time for this generation step")
+    if (floors is None or type(evidence) is not dict
+            or set(evidence)!={"generation","started_at","resilience_score","critical_violations"}
+            or evidence["generation"]!=leaving):
+        raise t.InvalidRecord("authenticated evidence for this generation step is unavailable")
+    started=_seconds(evidence["started_at"])
+    if previous["sequence"]==0 and previous["migration_checkpoint"] is None and started<_seconds(previous["timestamp"]):
+        raise t.InvalidRecord("generation cannot begin before the first record")
+    if _seconds(record["timestamp"])-started<_MINIMUM_DAYS[leaving]*86400:
+        raise t.InvalidRecord("generation step precedes its minimum time")
+    if as_decimal(evidence["resilience_score"],name="resilience score",minimum=0)<floors[leaving]:
+        raise t.InvalidRecord("generation step is below the declared resilience floor")
+    if type(evidence["critical_violations"]) is not int or evidence["critical_violations"]!=0:
+        raise t.InvalidRecord("a CRITICAL violation in this generation bars the step")
+
+
 def _check_continuity(record,previous,limits):
     """Apply KTP-IDENTITY continuity to one adjacent pair of signed records."""
     from . import _trajectory_reference as t
@@ -148,11 +186,14 @@ class InstalledTrajectoryVerifier:
     sponsorship_repair_verifier: InstalledSponsorshipRepairVerifier | None = None
     federated_sponsorship_verifier: InstalledFederatedSponsorshipVerifier | None = None
     continuity_profile_bytes: bytes | None = None
+    # Without the declared floors no record may move an agent up a generation.
+    advancement_profile_bytes: bytes | None = None
 
     def __post_init__(self):
         if type(self.expected_context_bytes) is not bytes or not callable(getattr(self.adapter,"resolve",None)):
             raise ValidationError("installed trajectory verifier is invalid")
         if self.continuity_profile_bytes is not None:_continuity_profile(self.continuity_profile_bytes)
+        if self.advancement_profile_bytes is not None:_advancement_profile(self.advancement_profile_bytes)
         expected=_parse_jcs_object(self.expected_context_bytes);_expected(expected)
         if "sponsorship_repair_profile_digest" in expected:
             verifier=self.sponsorship_repair_verifier
@@ -196,7 +237,7 @@ class InstalledTrajectoryVerifier:
         try:
             state=_parse_jcs_object(source.state_bytes)
             expected=_parse_jcs_object(self.expected_context_bytes)
-            if (set(state)!={"checked_at","context","head","predecessor","predecessor_context","migration"}
+            if (set(state)-{"advancement"}!={"checked_at","context","head","predecessor","predecessor_context","migration"}
                     or not _time(state["checked_at"]) or state["checked_at"]!=now
                     or t.canonical(state["context"])!=self.expected_context_bytes):
                 return result()
@@ -210,6 +251,10 @@ class InstalledTrajectoryVerifier:
                 if (previous is not None or state["predecessor_context"] is not None
                         or record["previous_hash"] is not None or record["previous_state"] is not None):
                     raise t.InvalidRecord("genesis has a predecessor")
+                # KTP-IDENTITY A.1. Only an approved migration carries a history over.
+                if (record["action"]["action_type"]!="GENESIS"
+                        or record["migration_checkpoint"] is None and record["current_state"]["generation"]!=0):
+                    raise t.InvalidRecord("genesis must declare GENESIS and start at generation 0")
             else:
                 if type(previous) is not dict or type(state["predecessor_context"]) is not dict:
                     raise t.InvalidRecord("accepted predecessor is unavailable")
@@ -223,8 +268,15 @@ class InstalledTrajectoryVerifier:
                     raise t.InvalidRecord("trajectory continuity failed")
             limits=None if self.continuity_profile_bytes is None else _continuity_profile(self.continuity_profile_bytes)
             _check_continuity(record,previous,limits)
+            if previous is not None and record["current_state"]["generation"]!=previous["current_state"]["generation"]:
+                floors=None if self.advancement_profile_bytes is None else _advancement_profile(self.advancement_profile_bytes)
+                _check_advancement(record,previous,state.get("advancement"),floors)
             birth=record if record["sequence"]==0 else previous if previous["sequence"]==0 else None
             sponsorship_selected=self.sponsorship_repair_verifier is not None or self.federated_sponsorship_verifier is not None
+            if not sponsorship_selected and birth is not None and birth["migration_checkpoint"] is None:
+                # KTP-IDENTITY: a genesis transaction requires a Sponsorship Bond.
+                values["reason"]="TRAJECTORY_SPONSORSHIP_REQUIRED"
+                return result()
             if sponsorship_selected and birth is not None and birth["migration_checkpoint"] is None:
                 binding=source.genesis_sponsorship
                 if (type(binding) is not AuthenticatedGenesisSponsorship or binding.record_hash!=birth["record_hash"]

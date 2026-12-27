@@ -295,15 +295,17 @@ Record them with the decision; an absent check is not a passed one.
 
 `InstalledTrajectoryVerifier(expected_context_bytes, adapter)` verifies native
 `ktp-trajectory-v3` records against independently authenticated chain state.
-The immutable expected context contains exactly `trusted_level`,
+The immutable expected context contains `trusted_level`,
 `trusted_profile_digest`, `expected_agent`, `expected_zone`, `expected_chain`
-and `minimum_record_format: "ktp-trajectory-v3"`. The adapter's
+and `minimum_record_format: "ktp-trajectory-v3"`. It also names the digest of the
+installed sponsorship policy that checks a first record. The adapter's
 `resolve(expected_context_bytes=..., checked_at=...)` receives no candidate.
 It returns `AuthenticatedTrajectoryContext(state_bytes, trusted_keys_bytes,
 evidence_bytes)` with canonical state and independently authenticated key data.
 
 State contains exactly `checked_at`, `context`, `head`, `predecessor`,
-`predecessor_context` and `migration`. The current context and check second must
+`predecessor_context` and `migration`, plus `advancement` when the agent moves up
+a generation. The current context and check second must
 match the installed expectation. `head` is the independently authenticated
 complete final-head binding from the RFC, including final record hash and
 commit intent. The resolver must verify the actual required commitment protocol,
@@ -329,6 +331,46 @@ Supply them as `continuity_profile_bytes`, an immutable object with `id`,
 a list of `{from, to, seconds}`. A location change that is not listed is refused.
 Without the profile, `continuity_checked` is false on an otherwise verified
 result: the limits were not checked. This profile is a Library format.
+
+### Moving up a generation
+
+KTP-IDENTITY 8.6 sets three conditions for each step, and all three must hold: a
+minimum time, a resilience floor and no CRITICAL violation in the current
+generation. A pair of records cannot show them, so the resolver adds `advancement`
+to its state for such a record:
+
+| Member | Meaning |
+|---|---|
+| `generation` | The generation being left |
+| `started_at` | When that generation began, as a record timestamp |
+| `resilience_score` | The agent's current Resilience Score |
+| `critical_violations` | Count in this generation. Must be 0. |
+
+| Step | Minimum days |
+|---|---|
+| 0 to 1, 1 to 2 | 90 each |
+| 2 to 3 | 365 |
+| 3 to 4, 4 to 5, 5 to 6 | 180 each |
+| 6 to 7 | 2,555 |
+
+The floor is the deployment's to declare. Supply `advancement_profile_bytes` with
+`id`, `version`, `formula: "generation-advancement-v1"` and `minimum_resilience`,
+seven numbers for steps 0 to 6. Zero is a valid floor. The RFC has no schema field
+for it, so this profile is a Library format. Without the profile, without the
+evidence, or beyond generation 7, the step is `TRAJECTORY_INVALID`.
+
+A verified step does not settle the agent's new identifier. From generation 3 the
+Agent URI contains the generation, while a chain keeps one agent. The RFC does not
+say how the two fit together. A proof for the new generation under the old URI is
+refused, so in practice an agent stays at generation 2 until the RFC answers.
+
+### The first record
+
+A first record must use action type `GENESIS`. Unless it is an approved migration, it
+must also start at generation 0 and have a checked Sponsorship Bond. Without an
+installed sponsorship policy the result is `TRAJECTORY_SPONSORSHIP_REQUIRED`.
+
+### Activated migrations
 
 For an activated migrated genesis, `migration` contains exactly `token`,
 `checkpoint_digest`, `approved_state` and `activated_at`. The token is the full

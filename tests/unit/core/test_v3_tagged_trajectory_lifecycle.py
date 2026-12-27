@@ -17,8 +17,9 @@ import unittest
 
 from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library.v3.trajectory import (
-    AuthenticatedTrajectoryContext, InstalledTrajectoryVerifier, TrajectoryStateUnavailable,
+    AuthenticatedGenesisSponsorship, AuthenticatedTrajectoryContext, InstalledTrajectoryVerifier, TrajectoryStateUnavailable,
 )
+from tests.unit.core._v3_genesis_bond import genesis_bond
 
 
 _SPEC = Path(__file__).parents[3] / "spec/proposals"
@@ -41,6 +42,10 @@ class Chain:
             trusted_profile_digest=t.digest({"test": "installed profile"}, level),
             minimum_record_format=t.VERSION,
         )
+        # An ordinary first record needs a sponsor. The tagged cases do not discuss it.
+        self.sponsorship, self.bond, self.bond_context, selected = genesis_bond(
+            self.genesis, now=_NOW, algorithm="sha384" if level == 3 else "sha256")
+        self.context["sponsorship_repair_profile_digest"] = selected
         self.keys = {}
         self.signers = {}
         for role, purpose, subject in (
@@ -52,11 +57,14 @@ class Chain:
         self.state = dict(checked_at=_NOW, context=deepcopy(self.context), head=None,
                           predecessor=None, predecessor_context=None, migration=None)
         self.unavailable = False
-        self.verifier = InstalledTrajectoryVerifier(t.canonical(self.context), self)
+        self.verifier = self.install(t.canonical(self.context))
         for record in (self.genesis, self.next):
             record.update(conformance_level=level, evaluation_profile_digest=self.context["trusted_profile_digest"])
         self.seal(self.genesis)
         self.select(self.genesis)
+
+    def install(self, context_bytes):
+        return InstalledTrajectoryVerifier(context_bytes, self, sponsorship_repair_verifier=self.sponsorship)
 
     def add_key(self, kid, purpose, subject, curve):
         from cryptography.hazmat.primitives.asymmetric import ec, ed25519, ed448
@@ -134,8 +142,11 @@ class Chain:
     def resolve(self, *, expected_context_bytes, checked_at):
         if self.unavailable:
             raise TrajectoryStateUnavailable()
+        born = self.state["predecessor"] or self.state["head"]
         return AuthenticatedTrajectoryContext(
             self.t.canonical(self.state), self.t.canonical(self.keys), b"modeled registry snapshot",
+            None if born is None or self.bond is None else AuthenticatedGenesisSponsorship(
+                born.get("record_hash"), self.bond, self.bond_context),
         )
 
     def verify(self, record=None, *, healthy=True):
@@ -175,7 +186,6 @@ class AdjacentContinuityTests(unittest.TestCase):
 
     def test_generation_and_lineage_must_follow_from_the_predecessor(self):
         for limits in (None, self.LIMITS):
-            self.check("TRAJECTORY_VERIFIED", limits=limits, generation=1)
             for state in (dict(generation=7, lineage="guarantor"), dict(generation=2),
                           dict(generation=1, lineage="independent")):
                 self.check("TRAJECTORY_INVALID", limits=limits, **state)
@@ -242,7 +252,7 @@ class TaggedTrajectoryLifecycleTests(unittest.TestCase):
         self.assertNotEqual(replacement["record_hash"], first.record_hash)
         self.assert_invalid(chain.verify(replacement))
         # A fresh verifier resolving the original head must reach the same result.
-        chain.verifier = InstalledTrajectoryVerifier(chain.verifier.expected_context_bytes, chain)
+        chain.verifier = chain.install(chain.verifier.expected_context_bytes)
         self.assert_invalid(chain.verify(replacement))
         chain.select(replacement)
         self.assertEqual(chain.verify(replacement).reason, "TRAJECTORY_VERIFIED")
@@ -295,7 +305,7 @@ class TaggedTrajectoryLifecycleTests(unittest.TestCase):
         chain.state["context"]["minimum_record_format"] = "ktp-trajectory-v2"
         self.assertEqual(chain.verify().reason, "TRAJECTORY_UNAVAILABLE")
         with self.assertRaises(ValidationError):
-            InstalledTrajectoryVerifier(chain.t.canonical(chain.state["context"]), chain)
+            chain.install(chain.t.canonical(chain.state["context"]))
 
     def test_T11_T12_approval_and_independent_revalidation(self):
         chain = Chain()
@@ -363,7 +373,7 @@ class TaggedTrajectoryLifecycleTests(unittest.TestCase):
         for replay in _GIVEN["T16"]["replayCases"]:
             with self.subTest(replay=replay):
                 if replay == "process-restart":
-                    chain.verifier = InstalledTrajectoryVerifier(chain.verifier.expected_context_bytes, chain)
+                    chain.verifier = chain.install(chain.verifier.expected_context_bytes)
                 chain.migrate({**checkpoint, **changes[replay]}, kid="rotated" if replay == "resigned-checkpoint" else "migration")
                 self.assertNotEqual(chain.genesis["migration_checkpoint"], pinned)
                 chain.state["migration"]["checkpoint_digest"] = pinned
@@ -460,7 +470,7 @@ class TaggedTrajectoryLifecycleTests(unittest.TestCase):
         chain.next.update(conformance_level=2, evaluation_profile_digest=upgraded["trusted_profile_digest"])
         chain.continue_chain()
         chain.state["context"] = upgraded
-        chain.verifier = InstalledTrajectoryVerifier(chain.t.canonical(upgraded), chain)
+        chain.verifier = chain.install(chain.t.canonical(upgraded))
         self.assertEqual(chain.verify(chain.next).reason, "TRAJECTORY_VERIFIED")
         chain.state["migration"]["activated_at"] = "2026-09-06T12:00:59Z"
         self.assert_invalid(chain.verify(chain.next))
