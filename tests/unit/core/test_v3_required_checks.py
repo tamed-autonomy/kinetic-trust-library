@@ -1,8 +1,10 @@
-"""Checks a deployment cannot leave out."""
+"""Checks a deployment cannot leave out: breach state, repair capacity and 2-of-3 signing."""
 from dataclasses import replace
 from importlib.util import find_spec
 import json
 import unittest
+
+from kinetic_trust_library.errors import ValidationError
 
 
 @unittest.skipUnless(all(find_spec(n) for n in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs")
@@ -47,6 +49,18 @@ class RequiredCheckTests(unittest.TestCase):
         installed = self.installed()
         installed.live_breach = dict(fixture()[1]["breaches"][0], record_facts=None)
         self.assertEqual(installed.evaluate().reason, "REPAIR_UNRECONCILED")
+
+    def test_standard_requires_threshold_signing(self):
+        """KTP-CRYPTO Level 2: threshold signatures are REQUIRED, at least 2-of-3."""
+        installed = self.installed()
+        installed.evaluate()
+        with self.assertRaisesRegex(ValidationError, "2-of-3 threshold"):
+            replace(installed.policy.readiness_verifier, threshold_policy=None)
+
+    def test_basic_accepts_one_oracle_signature(self):
+        result = self.installed(level=1).evaluate()
+        self.assertEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
+        self.assertEqual(result.readiness.verified_signature_scope, "classical_artifacts")
 
 
 if __name__ == "__main__":

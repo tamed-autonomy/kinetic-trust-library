@@ -392,8 +392,9 @@ return valid software prerequisites with this Library revision.
 
 ## Standard threshold participation evidence
 
-Install an `InstalledThresholdPolicy` on the Level 2 readiness decision
-verifier to require threshold evidence for that path. The policy pins a named
+A Level 2 readiness decision verifier requires an `InstalledThresholdPolicy`.
+Construction fails without one, because KTP-CRYPTO requires threshold signatures
+for Trust Proof issuance at Standard. The policy pins a named
 profile, membership and signer minimum. Standard requires at least two
 signers and three enrolled members. Its trusted provider verifies
 participation under independently installed keys and returns evidence for the
@@ -401,8 +402,8 @@ exact request, compact proof, readiness attestation and decision digests at
 the current evaluation time. Library checks binding, freshness and distinct
 installed members, then caps the result's expiry by that evidence.
 
-A policy without an authenticated participation result fails closed. A
-readiness verifier with no threshold policy reports classical artifact
+A policy without an authenticated participation result fails closed. Only a
+Level 1 verifier may omit the policy; it reports classical artifact
 verification. The threshold source is the integration boundary for a reviewed
 threshold implementation. A modeled source establishes Library behavior and
 needs an interoperable provider run before supporting a Standard claim.

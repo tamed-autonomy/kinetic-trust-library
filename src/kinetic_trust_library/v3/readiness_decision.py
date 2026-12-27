@@ -69,6 +69,9 @@ class InstalledReadinessDecisionVerifier:
             or self.threshold_policy is None
         ):
             raise ValidationError("Level 3 readiness requires installed hybrid and 3-of-5 threshold policies")
+        # KTP-CRYPTO, Level 2: threshold signatures are REQUIRED for Trust Proof issuance.
+        if level == 2 and self.threshold_policy is None:
+            raise ValidationError("Level 2 readiness requires an installed 2-of-3 threshold policy")
         context=_parse_jcs_object(self.proof_verifier.expected_context_bytes)
         if context["zone"]!=self.readiness_verifier.receiving_zone or context["subject_kind"]!="software_agent":
             raise ValidationError("readiness and ordinary proof scope/subject class differ")
