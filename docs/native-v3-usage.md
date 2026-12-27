@@ -482,6 +482,10 @@ require separate operational evidence.
 
 ## Live proof keys and rotation
 
+An Oracle signing key may be valid for at most two years (731 days). A proof signed
+with a longer-lived key is refused as `TP_TIME`, and a trajectory attestation as
+`TRAJECTORY_INVALID`. Agent keys have no such limit: they follow the agent.
+
 An installed proof verifier can take a `key_source` and an empty static key
 object. The source returns `AuthenticatedProofKeys` for the requested issuer,
 zone, and evaluation time. Include old and new verification keys during an

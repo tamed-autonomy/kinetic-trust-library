@@ -29,7 +29,7 @@ class TrajectoryTests(unittest.TestCase):
                     key=dict(kid=role+"-strong-test",subject="agent-test" if role=="agent" else "oracle-test",zone_id="zone-test",
                         purpose=t.AGENT_TYPE if role=="agent" else t.ORACLE_TYPE,alg="ES384" if kind=="ES384" else "EdDSA",
                         kty="EC" if kind=="ES384" else "OKP",crv="P-384" if kind=="ES384" else kind,
-                        revoked=False,not_before=0,not_after=2000000000)
+                        revoked=False,not_before=1780000000,not_after=1840000000)
                     if kind=="ES384":
                         numbers=public.public_numbers();key.update(x=t.b64(numbers.x.to_bytes(48,"big")),y=t.b64(numbers.y.to_bytes(48,"big")))
                     else:key["x"]=t.b64(public.public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw))
@@ -82,7 +82,7 @@ class TrajectoryTests(unittest.TestCase):
                         purpose=binding["purpose"], alg=binding["algorithm"],
                         kty="OKP", crv="Ed25519",
                         x=t.b64(public.public_bytes(Encoding.Raw, PublicFormat.Raw)),
-                        revoked=False, not_before=0, not_after=2000000000,
+                        revoked=False, not_before=1780000000, not_after=1840000000,
                     )
                 state = dict(checked_at=now, context=context, head=expected["final_head_binding"],
                              predecessor=previous, predecessor_context=previous_context, migration=None)
@@ -119,7 +119,7 @@ class TrajectoryTests(unittest.TestCase):
             binding=cases[0][role+"_binding"]
             keys[binding["key_id"]]=dict(kid=binding["key_id"],subject=binding["subject"],zone_id=binding["zone_id"],purpose=binding["purpose"],
                 alg="EdDSA",kty="OKP",crv="Ed25519",x=t.b64(private[role].public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)),
-                revoked=False,not_before=0,not_after=2000000000)
+                revoked=False,not_before=1780000000,not_after=1840000000)
         def sign(payload,role):
             kid=cases[0][role+"_binding"]["key_id"]
             message=(t.b64(t.canonical(dict(alg="EdDSA",kid=kid,typ=keys[kid]["purpose"])))+"."+t.b64(t.canonical(payload))).encode()

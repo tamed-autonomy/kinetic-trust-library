@@ -10,6 +10,9 @@ from collections.abc import Mapping
 
 
 _MAX_SAFE_INTEGER = 2**53 - 1
+# KTP-CRYPTO, Oracle Signing Keys: at most two years. The longest two calendar
+# years have 731 days.
+MAX_ORACLE_KEY_SECONDS = 731 * 86400
 
 
 def _safe_time(value: object) -> bool:
@@ -24,7 +27,7 @@ def trust_proof_time_valid(
     key_not_before: int,
     key_not_after: int,
 ) -> bool:
-    """Check v3 NumericDates, ten-second lifetime, clock and key interval.
+    """Check v3 NumericDates, ten-second lifetime, clock, key interval and key life.
 
     Caller supplies authenticated clock and key binding. This predicate does
     not parse or verify a JWS and must not be used as an authorization gate.
@@ -43,7 +46,8 @@ def trust_proof_time_valid(
     ):
         return False
     return (
-        0 < expires_at - issued_at <= 10
+        key_not_after - key_not_before <= MAX_ORACLE_KEY_SECONDS
+        and 0 < expires_at - issued_at <= 10
         and issued_at <= now < expires_at
         and key_not_before <= issued_at
         and expires_at <= key_not_after
