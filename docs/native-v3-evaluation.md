@@ -1048,9 +1048,17 @@ re-establishes, but does not demonstrate durable throughput. Hard-record times
 advance even for an interval-excluded record. Same-repairer records at the same
 instant require distinct authenticated `anchor_order` values when the interval
 matters; record hashes do not supply event order. Duplicate anchors and omitted
-window intervals fail validation. No backlogged demonstration leaves a positive
-declaration empirically unbounded/unknown in this reference policy; explicit
-zero or no accountable roots still establishes zero.
+window intervals fail validation. Explicit zero or no accountable roots
+establishes zero.
+
+A zone that never had a breach has complete windows and no backlog, so its
+records demonstrate nothing yet. KTP-REPAIR, Declared Repair Capacity, does not
+say what such a zone may use. This Library uses the declared capacity until the
+zone's own records show less. `demonstrated_capacity` stays `None`, so a reader
+can tell a declared rate from a proven one. This is a Library choice, not a
+requirement of the RFC, and it can change when the RFC settles the question. A
+zone that declares no capacity, or supplies no window, still has unknown
+capacity.
 
 `reference_criticality_valid` evaluates the informative reference condition
 `K > 1/(1-sqrt(g))` by exact rational comparison, avoiding rounded square roots.

@@ -55,6 +55,23 @@ class RepairCapacityTests(unittest.TestCase):
         self.assertEqual(project_repair_capacity(declared_capacity=0,windows=()).effective_capacity,0)
         self.assertEqual(project_repair_capacity(declared_capacity=4,windows=(),accountable_roots=0).effective_capacity,0)
 
+    def test_zone_without_backlog_uses_its_declared_capacity(self):
+        """Library choice: the RFC does not say what bounds a zone that never had a breach."""
+        from kinetic_trust_library.v3.repair_capacity import project_capacity_by_class
+        calm=tuple(RepairCapacityWindow(n,n+1,False,()) for n in range(3))
+        for declared,effective in ((4,4),(0,0),(None,None)):
+            with self.subTest(declared=declared):
+                pooled=project_repair_capacity(declared_capacity=declared,windows=calm)
+                self.assertIsNone(pooled.demonstrated_capacity)
+                self.assertEqual(pooled.effective_capacity,effective)
+                by_class=dict(project_capacity_by_class(pooled,declared_by_class={"only":declared},
+                    classes_by_window=({},)*3,backlog_by_window=({"only":False},)*3))["only"]
+                self.assertIsNone(by_class.demonstrated_capacity)
+                self.assertEqual(by_class.effective_capacity,effective)
+        self.assertEqual(project_repair_capacity(declared_capacity=4,windows=calm,accountable_roots=0).effective_capacity,0)
+        failed=calm[:2]+(RepairCapacityWindow(2,3,True,()),)
+        self.assertEqual(project_repair_capacity(declared_capacity=4,windows=failed).effective_capacity,0)
+
     def test_intervals_are_contiguous_and_record_anchors_unique(self):
         first=RepairCapacityWindow(0,1,True,(record(1,".4"),))
         second=RepairCapacityWindow(2,3,True,(record(2,"2.4"),))

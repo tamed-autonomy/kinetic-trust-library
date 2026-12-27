@@ -3,6 +3,13 @@
 The source owns complete windows, sustained-backlog classification, accountable
 roots, current anchors and repairer history. Excluding a record from durable
 throughput never unanchors it or removes its effect on stock/re-entry.
+
+KTP-REPAIR 5.3 takes the lesser of the declared capacity and the records anchored
+while the breach stock was above zero. It does not say what a zone may use when
+its complete recovery window held no backlog, as in a zone that never had a
+breach. This Library then uses the declared capacity. ``demonstrated_capacity``
+stays None, so the result shows that nothing has borne the declaration out yet.
+Without a declaration, or without any window, the capacity is unknown.
 """
 from dataclasses import dataclass
 from fractions import Fraction
@@ -39,6 +46,12 @@ class RepairCapacityProjection:
     anchored_record_counts: tuple[int,...]
     latest_hard_times: tuple[tuple[str,Fraction],...]
     eligible_record_anchors: tuple[tuple[str,...],...]
+
+
+def _effective(declared,demonstrated,*,roots,windows):
+    if roots==0 or declared==0:return Fraction(0)
+    if declared is None or not windows:return None
+    return declared if demonstrated is None else min(declared,demonstrated)
 
 
 def project_repair_capacity(*,declared_capacity,windows,repairer_interval=0,prior_hard_times=(),accountable_roots=1):
@@ -86,8 +99,7 @@ def project_repair_capacity(*,declared_capacity,windows,repairer_interval=0,prio
         eligible_anchors.append(tuple(qualified))
         if window.backlog_positive:backlogged.append(eligible)
     demonstrated=None if not backlogged else Fraction(sum(backlogged),len(backlogged))
-    effective=(Fraction(0) if accountable_roots==0 or declared==0 else
-               None if declared is None or demonstrated is None else min(declared,demonstrated))
+    effective=_effective(declared,demonstrated,roots=accountable_roots,windows=windows)
     return RepairCapacityProjection(effective,demonstrated,declared,tuple(eligible_counts),tuple(anchored_counts),tuple(sorted(hard_times.items())),tuple(eligible_anchors))
 
 
@@ -117,8 +129,7 @@ def project_capacity_by_class(pooled,*,declared_by_class,classes_by_window,backl
         declared=None if raw is None else ratio(raw,name="declared class capacity")
         samples=[count for count,backlog in zip(counts[name],backlog_by_window) if backlog[name]]
         demonstrated=None if not samples else Fraction(sum(samples),len(samples))
-        effective=(Fraction(0) if accountable_roots==0 or declared==0 else
-                   None if declared is None or demonstrated is None else min(declared,demonstrated))
+        effective=_effective(declared,demonstrated,roots=accountable_roots,windows=backlog_by_window)
         results.append((name,ClassRepairCapacityProjection(declared,demonstrated,effective,tuple(counts[name]))))
     return tuple(results)
 
