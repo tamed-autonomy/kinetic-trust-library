@@ -211,7 +211,9 @@ purposes are respectively `ktp-readiness-attestation-v1` and
 or of small order is refused, because anyone could sign with it. The same check
 covers Trust Proof, trajectory and privacy keys.
 
-`InstalledReadinessDecisionVerifier(readiness_verifier, proof_verifier).verify`
+`InstalledReadinessDecisionVerifier(readiness_verifier, proof_verifier,
+threshold_policy=None)` cannot be built at Level 2 or 3 without a
+`threshold_policy`; Level 1 needs none. Its `verify` method
 accepts complete canonical sidecar and attestation bytes, a derived
 `RequestAssociationResult`, and current time/clock health. It requires
 `RB_BOUND`, freshly queries readiness again, re-verifies the exact ordinary
@@ -223,16 +225,18 @@ before protected effects, and apply their declared safe transition on lost
 conditions. No cached positive readiness result can replace the live query.
 
 The standalone assessment verifier supports the reference's classical strength
-checks, including P-384/Ed448 for Level 3. Sidecar composition currently rejects
-Level 3 because the ordinary proof verifier does not yet establish that
-cryptographic profile. Threshold, hybrid, key-custody and broader conformance
-requirements remain separate implementation gates.
+checks, including P-384/Ed448 for Level 3. At Level 3 the sidecar also needs an
+ordinary proof verifier with an installed hybrid signature source, and its
+threshold policy is 3-of-5. Key custody and broader conformance requirements
+remain the deployment's.
 
 ## Combined native evaluation
 
 `InstalledNativeEvaluationVerifier(association_verifier, readiness_verifier,
 local_geometry_verifier=None, local_evaluated_at=None,
-local_profile_expires_at=None)` composes the paths above. Association, readiness
+local_profile_expires_at=None, repair_verifier=None, ambient_verifier=None, ...)`
+composes the paths above. Always install `repair_verifier` and `ambient_verifier`:
+without both, every action is refused as `REPAIR_POLICY_REQUIRED`. Association, readiness
 and local geometry must use the same installed ordinary proof verifier. Local
 use requires an independently installed geometry verifier, trusted evaluation
 time and profile-expiry ceiling. Protected use consumes the exact signed carrier
@@ -318,8 +322,8 @@ It returns `AuthenticatedTrajectoryContext(state_bytes, trusted_keys_bytes,
 evidence_bytes)` with canonical state and independently authenticated key data.
 
 State contains exactly `checked_at`, `context`, `head`, `predecessor`,
-`predecessor_context` and `migration`, plus `advancement` when the agent moves up
-a generation. The current context and check second must
+`predecessor_context` and `migration`, plus `predecessor_rules` from the third
+record on and `advancement` when the agent moves up a generation. The current context and check second must
 match the installed expectation. `head` is the independently authenticated
 complete final-head binding from the RFC, including final record hash and
 commit intent. The resolver must verify the actual required commitment protocol,
@@ -335,6 +339,13 @@ event timestamps. Key metadata uses the shared purpose-bound JWK projection
 described above. Signing validity is checked at the event/Oracle times; history
 does not expire simply because the signing key later reaches its validity end.
 Current revocation and evidence admissibility remain resolver obligations.
+
+A pair of records shows the birth and the generation step of those two records only.
+From the third record on, the resolver must therefore add `predecessor_rules` to its
+state: the `verification_rules` value that a verified result gave for the predecessor.
+Store it with each accepted head. If it is missing, or names an older rule set, the
+result is `TRAJECTORY_HISTORY_REQUIRED`. Verify the chain again from its first record
+to repair that. This member is a Library format.
 
 Every record's lineage stage must derive from its generation, and a generation
 may not fall or rise by more than one between adjacent records. KTP-IDENTITY also
@@ -356,9 +367,10 @@ to its state for such a record:
 | Member | Meaning |
 |---|---|
 | `generation` | The generation being left |
-| `started_at` | When that generation began, as a record timestamp |
-| `resilience_score` | The agent's current Resilience Score |
-| `critical_violations` | Count in this generation. Must be 0. |
+| `started_at` | When that generation began, as a record timestamp. Never after the predecessor. Generation 0 begins with an ordinary first record. |
+| `as_of` | The timestamp of the record that makes the step |
+| `resilience_score` | The agent's Resilience Score at `as_of`, not at the time of this check |
+| `critical_violations` | Count from `started_at` to `as_of`. Must be 0. |
 
 | Step | Minimum days |
 |---|---|
@@ -369,14 +381,18 @@ to its state for such a record:
 
 The floor is the deployment's to declare. Supply `advancement_profile_bytes` with
 `id`, `version`, `formula: "generation-advancement-v1"` and `minimum_resilience`,
-seven numbers for steps 0 to 6. Zero is a valid floor. The RFC has no schema field
+seven numbers for steps 0 to 6. Name its digest as `advancement_profile_digest` in
+the approved context, as for the sponsorship profiles. The two must match. Zero is a
+valid floor. The RFC has no schema field
 for it, so this profile is a Library format. Without the profile, without the
 evidence, or beyond generation 7, the step is `TRAJECTORY_INVALID`.
 
 A verified step does not settle the agent's new identifier. From generation 3 the
 Agent URI contains the generation, while a chain keeps one agent. The RFC does not
-say how the two fit together. A proof for the new generation under the old URI is
-refused, so in practice an agent stays at generation 2 until the RFC answers.
+say how the two fit together. This verifier checks the record alone, so the record of
+such a step can be `TRAJECTORY_VERIFIED`. The Trust Proof checks then refuse a proof
+that claims the new generation under the old URI. In practice an agent therefore
+stays at generation 2 until the RFC answers.
 
 ### The first record
 
@@ -472,12 +488,14 @@ the result:
 
 | Requester (`subject` of the operation) | What happens |
 |---|---|
-| The acting agent itself, or another canonical Agent URI | Software. No human policy is needed. |
+| The acting agent itself | Software, because its own proof says so. No human policy is needed. |
 | An identity listed in `software_requesters` | Software. The deployment vouches for it. |
 | Anything else, `person:` included | A person. `human_verifier` and `human_claims_bytes` are required. |
 
-List a scheduler or a pipeline in `software_requesters` only after authenticating
-it. A `person:` identity is refused there. An unidentified requester counts as a
+List a scheduler, a pipeline or another agent in `software_requesters` only after
+authenticating it. KTP-CORE asks for an authenticated principal type, "not a
+request label", so the form of an Agent URI is not enough. A `person:` identity is
+refused there. An unidentified requester counts as a
 person, because KTP-CORE 6.8 forbids an unknown input from leading to permission.
 
 | Reason | Meaning |
@@ -492,7 +510,13 @@ else: the result can expire sooner, but supervision and ceilings stay the same, 
 the agent still needs its own proof, readiness and grants. The software commit
 conditions carry digests of the eligibility decision and its context, never the
 personal records. `revalidate_existing` asks again with the same claims unless the
-caller sends newer ones.
+caller sends newer ones. `InstalledSoftwareCheckpointVerifier.evaluate` and
+`InstalledConsequentialReleaseVerifier.evaluate` accept the same
+`human_claims_bytes`, for a delegation or a record that was replaced.
+
+This replaces `combine_human_origin` and `HumanOriginEvaluationResult`, which are
+removed. They let a caller skip the check. Install the policy as `human_verifier`,
+send the claims with `verify`, and read the outcome from `result.human`.
 
 Direct human execution still requires the RFC's separately reviewed human
 authorization/capacity adapter. This Library does not synthesize software
@@ -1149,16 +1173,23 @@ matters; record hashes do not supply event order. Duplicate anchors and omitted
 window intervals fail validation. Explicit zero or no accountable roots
 establishes zero.
 
-A zone that never had a breach has complete windows and no backlog, so its
-records demonstrate nothing yet. KTP-REPAIR, Declared Repair Capacity, does not
-say what such a zone may use. This Library uses the declared capacity until the
-zone's own records show less. `demonstrated_capacity` stays `None`, so a reader
-can tell a declared rate from a proven one. This is a Library choice, not a
-requirement of the RFC, and it can change when the RFC settles the question. A
-zone that declares no capacity, or supplies no window, still has unknown
-capacity. So has a zone with a breach open now: pass the authenticated open stock
-as `open_stock`, and per class as `open_stock_by_class`. Only a stated zero lets
-the declaration stand; a missing value leaves the capacity unknown.
+When none of the supplied windows held a backlog, the zone's records demonstrate
+nothing. KTP-REPAIR, Declared Repair Capacity, does not say what such a zone may
+use. This Library uses the declared capacity while no breach is open.
+`demonstrated_capacity` stays `None`, so a reader can tell a declared rate from a
+proven one. This is a Library choice, not a requirement of the RFC, and it can
+change when the RFC settles the question.
+
+The rule looks only at the declared recovery windows. It covers a new zone, and
+also a zone that repaired an earlier backlog and then stayed quiet for all of
+them: its declaration counts again, even if it once demonstrated less. A zone that
+knows its rate to be lower must lower its declaration.
+
+A zone that declares no capacity, or supplies no window, still has unknown
+capacity. So has a zone with a breach open now. `open_stock`, and per class
+`open_stock_by_class`, is the authenticated stock after current arrivals and
+anchored closures, not only what earlier windows carried over. Only a stated zero
+lets the declaration stand; a missing value leaves the capacity unknown.
 
 `reference_criticality_valid` evaluates the informative reference condition
 `K > 1/(1-sqrt(g))` by exact rational comparison, avoiding rounded square roots.
@@ -1242,8 +1273,8 @@ unknown. Pooled and class debt are separate views, never additive stock counts.
 This named reference composition is not a universal RFC formula or a claim that
 all 41 source cases pass. Recovery tiers and rule-repair amendments remain
 implementation work. A zone or class with no backlog in its complete windows and
-no carried stock uses its declared capacity, as described above. The RFC does not settle this
-case, so this is Library's choice. It does not turn the declaration into measured
+no open breach uses its declared capacity, as described above. The RFC does not settle this
+case, so this is a Library choice. It does not turn the declaration into measured
 throughput.
 
 `repair_recovery.project_recovery` now provides a pure exact recovery-tier
@@ -1306,12 +1337,16 @@ well as the charter's own approval threshold:
 | Classified effect | Condition |
 |---|---|
 | `reduce-transparency`, `reduce-governor-accountability` | At least 90% of the council approves |
-| `change-dispute-process` | `external_review`: `reviewer`, `proposal_digest`, `anchor`, `completed_at`. The reviewer is not on the council. |
+| `change-dispute-process` | `external_review`: `reviewer`, `proposal_digest`, `anchor`, `completed_at`. The reviewer is in `external_reviewers`. |
 | `increase-e-base-limits` | `impact_assessment`: `proposal_digest`, `anchor`, `completed_at` |
 
 Each record must name the proposal that was voted on and have an audit anchor of
 its own. The RFC does not say when the review must be complete. The Library asks for
-both records by the time of the vote. An unmet condition gives `AMENDMENT_INVALID`, not
+both records before the vote. A record completed in the same second as the vote does
+not count, because their order is unknown. The caller passes `external_reviewers`,
+the reviewers it has established as external. Nobody on the council may be listed.
+Without this list no review counts: a person off the council can still be an insider.
+An unmet condition gives `AMENDMENT_INVALID`, not
 `AMENDMENT_VOID`, and the old rule stands. The trusted provider still classifies
 the effect, so a change mislabelled `ordinary-change` is not detected here.
 An open rule yields an obligation rather than an invented automatic action
@@ -1653,10 +1688,8 @@ subject itself, including on sovereign refusal. System/principal stops require
 an independent contest route, excluding agent, measurers, operator and affiliates.
 Sovereign Soul refusal requires the actual authority/protocol closure; an
 undetermined route names its consulted registry without inventing an authority.
-Clearance applies the same rule to a stop registered at the second of the
-evaluation. A live or signed Soul veto must carry the closure, and an unanswered
-Soul query must carry the undetermined route; any other recourse gives
-`CLEARANCE_SOVEREIGN_STOP`.
+Clearance applies the same rule to the evaluation that issued the stop, as
+"Conditional Clear construction" below describes.
 Actual custody, registration, independence and authority resolution remain Source
 facts, not inferred from a syntactically valid address or reference.
 
@@ -1771,9 +1804,34 @@ would otherwise be stable. Known adverse state resolves through the independentl
 verified non-Clear path when its actual hand-back is available; otherwise an
 explicit `.hand_back_required` obligation remains and no valid clearance variant
 is constructed. Routine lease expiry uses only the validated Expired/reissue path.
-When this evaluation ended in a Soul veto, a stop issued at the same time must say
-`exceeded_soul`, which only its authority can close. Any other reason is
-`CLEARANCE_SOVEREIGN_STOP`. A stop registered earlier keeps its own reason.
+
+A registered stop must say which evaluation issued it. The clearance state carries
+this as `stop_evaluation` beside `adverse_stop`, and only then:
+
+| Member | Value |
+|---|---|
+| `proof_digest` | Digest of the complete Trust Proof of that evaluation |
+| `evaluated_at` | Its time in seconds, not after the stop's `issued_at` |
+| `soul_stop` | `"veto"`, `"undetermined"`, or null when Soul did not end it |
+| `soul_authorities` | Each authority that vetoed. Empty unless `soul_stop` is `"veto"`. |
+
+`originating_evaluation` in `v3.clearance` builds this value. Every stop resolver
+also puts it in `cause_bytes`, so a preparation Source only copies it to the registry.
+Use null when no evaluation issued the stop, for example when a principal revoked it.
+The result is `CLEARANCE_STOP_EVALUATION` if the member is missing or malformed, or
+names this evaluation but disagrees with it.
+
+After a veto, only an authority that vetoed may close the stop. After an unanswered
+Soul question, the stop must carry the undetermined route. Where Soul did not end the
+evaluation, no sovereign may close it. Anything else is `CLEARANCE_SOVEREIGN_STOP`,
+also in later evaluations. An unrelated stop keeps its own recourse, even one issued
+in the same second.
+
+The clearance profile may hold `soul_authority_bindings`, a map from the URI a veto
+names to the sovereign registered in the template. An authority that is not in the map
+matches only its own name. `InstalledNativeSoulStopResolver` needs the map and must
+hold the same one. The native result must be about the actual operation, else the
+result is `CLEARANCE_NATIVE_BINDING`. These members are a Library format.
 
 `ClearanceAssessment.conditional_clear` is a prerequisite projection, not an
 execution permit; `.action_permitted` remains false for every variant. Service

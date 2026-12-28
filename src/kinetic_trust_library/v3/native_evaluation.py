@@ -7,7 +7,6 @@ all current source state with protected effects. No legacy format is selected.
 from dataclasses import dataclass
 from typing import Protocol
 from decimal import Decimal
-from kinetic_trust_library.agent_identity import validate_agent_uri
 from kinetic_trust_library.errors import ValidationError
 from .request_association import InstalledRequestAssociationVerifier,RequestAssociationResult
 from .readiness_decision import InstalledReadinessDecisionVerifier,ReadinessDecisionResult
@@ -36,6 +35,7 @@ from .trust_tier import ZONE_MASS_CEILING, software_trust_tier, tier_allows_acti
 from .wire_precision import wire_bound, wire_floor, wire_number
 from .native_envelope import declared_supervision_floor
 from ._source_outage import consult
+from .execution_observation import _name
 
 _LEVELS=("stable","metacognitive","assisted","regulated","silent_veto")
 _SOUL_STOPS=("SOVEREIGNTY_CONSTRAINT","SOVEREIGNTY_UNDETERMINED")
@@ -75,6 +75,8 @@ class NativeEvaluationResult:
     readiness_input_digests: tuple[str,str] | None
     # The software reading at checked_at, which may be newer than the geometry.
     live_reading_bytes: bytes | None
+    # Who answered a live Soul veto. Empty when no veto named its authority.
+    soul_authorities: tuple[str, ...]
 
     def __init__(self,*args,**kwargs):
         raise TypeError("native evaluation results are derived by an installed verifier")
@@ -116,7 +118,7 @@ class InstalledNativeEvaluationVerifier:
     software_source: SoftwareEvaluationSource | None = None
     # A person's request needs this policy. Without it the request is refused.
     human_verifier: InstalledHumanEligibilityVerifier | None = None
-    # Exact authenticated requesters, other than agents, that are software.
+    # Exact authenticated requesters, other than the acting agent, that are software.
     software_requesters: tuple[str, ...] = ()
 
     def __post_init__(self):
@@ -259,6 +261,7 @@ class InstalledNativeEvaluationVerifier:
         normative_demand=None
         human=None
         live_reading=None
+        soul_authorities=()
         def result(reason,supervision="silent_veto",expiry=None):
             readiness_input_digests=None
             if readiness is not None:
@@ -272,7 +275,7 @@ class InstalledNativeEvaluationVerifier:
                 ("association",association),("readiness",readiness),("expires_at",expiry),("adjudication",adjudication),
                 ("adjudications",adjudications),("boundary",boundary),("repair",repair),("ambient",ambient),("federation",federation),
                 ("normative_demand",normative_demand),("human",human),("readiness_input_digests",readiness_input_digests),
-                ("live_reading_bytes",live_reading)):
+                ("live_reading_bytes",live_reading),("soul_authorities",soul_authorities)):
                 object.__setattr__(value,name,member)
             return value
         if association.reason!=("RB_BOUND" if existing_association is None else "RB_CURRENT"):return result(association.reason)
@@ -283,7 +286,9 @@ class InstalledNativeEvaluationVerifier:
         software=software_failure=None
         if _parse_jcs_object(association.proof_verification.authenticated_payload_bytes)["ktp"].get("subject_kind")=="software_agent":
             software,software_failure=self._read_software(actual,now)
-            if software_failure in _SOUL_STOPS:return result(software_failure)
+            if software_failure in _SOUL_STOPS:
+                soul_authorities=_vetoing_authorities(software)
+                return result(software_failure)
         if self.boundary_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
             boundary=consult("boundary",self.boundary_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
@@ -489,15 +494,13 @@ class InstalledNativeEvaluationVerifier:
 
 
     def _software_requested(self, actual):
-        """Tell whether software made this request. An unidentified requester did not."""
-        requester = actual["subject"]
-        if requester == actual["actor"] or requester in self.software_requesters:
-            return True
-        try:
-            validate_agent_uri(requester)
-        except ValidationError:
-            return False
-        return True
+        """Tell whether software made this request. An unidentified requester did not.
+
+        KTP-CORE asks for an authenticated principal type, "not a request label",
+        so an Agent URI alone does not make its holder software. The acting agent
+        is software because its own proof says so.
+        """
+        return actual["subject"] == actual["actor"] or actual["subject"] in self.software_requesters
 
     def _software_scope(self, actual):
         """Return the operation bytes with the digests that live evidence must carry."""
@@ -511,7 +514,8 @@ class InstalledNativeEvaluationVerifier:
     def _read_software(self, actual, now):
         """Consult the live source once and check its Soul reading.
 
-        Return ``(reading, None)`` when Soul is clear, else ``(None, reason)``.
+        Return ``(reading, None)`` when Soul is clear, ``(Soul assessment, reason)``
+        when Soul stops the action, else ``(None, reason)``.
         """
         if self.software_source is None:
             return None, "SOFTWARE_HISTORY_REQUIRED"
@@ -531,7 +535,7 @@ class InstalledNativeEvaluationVerifier:
                     or soul.deployment_digest != deployment_digest
                     or soul.evaluated_at != now):
                 return None, "SOFTWARE_CORE_BINDING"
-            return None, ("SOVEREIGNTY_CONSTRAINT" if core.soul.state is SoulGateState.VETO
+            return soul, ("SOVEREIGNTY_CONSTRAINT" if core.soul.state is SoulGateState.VETO
                           else "SOVEREIGNTY_UNDETERMINED")
         except (ValidationError, TypeError, ValueError, KeyError):
             return None, "SOFTWARE_CORE_BINDING"
@@ -609,6 +613,13 @@ def _live_reading(core, deployment, now):
                       capacityKnown=True, relation=relation))
     return rfc8785.dumps(reading), relation, declared_supervision_floor(
         deployment, demand=demand, decision_capacity=trust, capacity_known=True)
+
+
+def _vetoing_authorities(soul):
+    """Name each authority whose signed answer was a veto."""
+    named = (_parse_jcs_object(response.proof_claim_bytes).get("authority") for response in soul.responses
+             if response.state == "veto" and response.proof_claim_bytes is not None)
+    return tuple(sorted({name for name in named if _name(name)}))
 
 
 def _admission(federation):

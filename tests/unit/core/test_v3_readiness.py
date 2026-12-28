@@ -786,12 +786,13 @@ class ReadinessTests(unittest.TestCase):
         cf["state"]["lease"]["revoked"]=False
         cf["state"]["adverse_stop"]=dict(id="stop:1",kind="Exceeded",reason=cf["wire"]["reason"],
             issued_at=cf["wire"]["issued_at"],hand_back_digest=digest(cf["wire"]))
+        cf["state"]["stop_evaluation"]=None
         self.assertTrue(clearance().hand_back_required)
         cf["records"]["hand_back"]=rfc8785.dumps(cf["wire"])
         stopped=clearance()
         self.assertTrue(stopped.valid);self.assertEqual(stopped.kind,"Exceeded");self.assertFalse(stopped.conditional_clear)
         self.assertEqual(stopped.non_clearance.hand_back.delivery_state,"parked")
-        cf["state"]["adverse_stop"]=None;cf["records"]["hand_back"]=None
+        cf["state"]["adverse_stop"]=None;cf["state"].pop("stop_evaluation",None);cf["records"]["hand_back"]=None
         cf["template_state"]["registration_status"]="withdrawn"
         self.assertEqual(clearance().reason,"CLEARANCE_TEMPLATE_UNAVAILABLE")
         cf["template_state"]["registration_status"]="registered"
@@ -941,6 +942,7 @@ class ReadinessTests(unittest.TestCase):
                 ready_stop_cf["hand_back_state"].update(reason=wire["reason"],stop_origin="system")
                 ready_stop_cf["state"]["adverse_stop"]=dict(id="audit:readiness-stop",kind="Exceeded",reason=wire["reason"],
                     issued_at=wire["issued_at"],hand_back_digest=digest(wire))
+                ready_stop_cf["state"]["stop_evaluation"]=json.loads(kwargs["cause_bytes"])["stop_evaluation"]
                 ready_stop_cf["records"]["hand_back"]=rfc8785.dumps(wire)
                 return PreparedNativeStop(kwargs["cause_bytes"],"audit:readiness-stop",rfc8785.dumps(wire),b"modeled original readiness failure stop")
         ready_resolver=InstalledNativeReadinessStopResolver(ready_stop_cf["verifier"],rfc8785.dumps(ready_stop_policy),ReadyStopPreparation())
@@ -985,6 +987,7 @@ class ReadinessTests(unittest.TestCase):
                 gate_cf["hand_back_state"].update(reason=wire["reason"],stop_origin="system")
                 gate_cf["state"]["adverse_stop"]=dict(id="audit:native-stop",kind="Exceeded",reason=wire["reason"],
                     issued_at=wire["issued_at"],hand_back_digest=digest(wire))
+                gate_cf["state"]["stop_evaluation"]=json.loads(kwargs["cause_bytes"])["stop_evaluation"]
                 gate_cf["records"]["hand_back"]=rfc8785.dumps(wire)
                 return PreparedNativeStop(kwargs["cause_bytes"],"audit:native-stop",rfc8785.dumps(wire),b"modeled appended exact cause and sealed current stop")
         resolver=InstalledNativeAdjudicationStopResolver(gate_cf["verifier"],rfc8785.dumps(stop_policy),StopPreparation())
@@ -997,7 +1000,7 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(prepared[0]["template_bytes"],resolved.template.template_bytes)
         with self.assertRaises(ValidationError):resolver.evaluate(favorable,actual_operation=operation,evaluated_at=1000,clock_healthy=True)
         self.assertEqual(len(prepared),1)
-        gate_cf["state"]["adverse_stop"]=None;gate_cf["records"]["hand_back"]=None
+        gate_cf["state"]["adverse_stop"]=None;gate_cf["state"].pop("stop_evaluation",None);gate_cf["records"]["hand_back"]=None
         class UnregisteredPreparation:
             def prepare(self,**kwargs):return PreparedNativeStop(kwargs["cause_bytes"],"audit:missing",rfc8785.dumps(gate_cf["wire"]),b"no current stop record")
         with self.assertRaises(ValidationError):replace(resolver,preparation_source=UnregisteredPreparation()).evaluate(
@@ -1018,7 +1021,7 @@ class ReadinessTests(unittest.TestCase):
         with self.assertRaises(ValidationError):replace(resolver,preparation_source=ChangedGrantPreparation()).evaluate(
             absent,actual_operation=operation,evaluated_at=1000,clock_healthy=True)
         gate_cf["state"]["lease"]["revoked"]=False
-        gate_cf["state"]["adverse_stop"]=None;gate_cf["records"]["hand_back"]=None
+        gate_cf["state"]["adverse_stop"]=None;gate_cf["state"].pop("stop_evaluation",None);gate_cf["records"]["hand_back"]=None
         adjudication["payload"]["favorable"]=False
         self.assertEqual(whole(token=adjudication["sign"]()).reason,"ADJ_GATE_UNSATISFIED")
         adjudication["payload"]["favorable"]=True

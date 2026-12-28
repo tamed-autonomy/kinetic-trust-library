@@ -24,6 +24,7 @@ def check_capacity_stop(test,native,whole,geometry,operation,deployment):
                     wire=cf["wire"];wire["reason"]="exceeded_permit_condition" if self.wrong_reason else json.loads(kwargs["cause_bytes"])["reason"]
                     cf["hand_back_state"].update(reason=wire["reason"],stop_origin="system")
                     cf["state"]["adverse_stop"]=dict(id="audit:capacity-stop",kind="Exceeded",reason=wire["reason"],issued_at=wire["issued_at"],hand_back_digest=_digest(wire,"sha256"))
+                    cf["state"]["stop_evaluation"]=json.loads(kwargs["cause_bytes"])["stop_evaluation"]
                     cf["records"]["hand_back"]=rfc8785.dumps(wire)
                     return PreparedNativeStop(kwargs["cause_bytes"],"audit:capacity-stop",rfc8785.dumps(wire),b"modeled actual capacity stop with original return path")
             resolver=InstalledNativeCapacityStopResolver(cf["verifier"],rfc8785.dumps(p),Preparation())
@@ -33,7 +34,7 @@ def check_capacity_stop(test,native,whole,geometry,operation,deployment):
                 bad=Preparation();bad.wrong_reason=True
                 with test.assertRaises(ValidationError):replace(resolver,preparation_source=bad).evaluate(
                     failed,actual_operation=operation,evaluated_at=1000,clock_healthy=True)
-                cf["state"]["adverse_stop"]=None;cf["records"]["hand_back"]=None
+                cf["state"]["adverse_stop"]=None;cf["state"].pop("stop_evaluation",None);cf["records"]["hand_back"]=None
             result=resolver.evaluate(
                 failed,actual_operation=operation,evaluated_at=1000,clock_healthy=True)
             with test.subTest(capacity=capacity,known=known):

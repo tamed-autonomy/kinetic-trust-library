@@ -10,7 +10,7 @@ from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
 from .risk import _FACTORS
 from .factor_aggregation import aggregate_factor
-from .wire_precision import finite_or_ceiling
+from .wire_precision import WIRE_DECIMAL_PLACES, finite_or_ceiling, wire_ceiling, wire_floor
 from .evidence_state import FactorEvidenceState, UndefinedInputState, assess_required_factor,_factor_state,canonical_undefined_inputs
 from .installed_ambient_repair import InstalledAmbientRepairVerifier,AmbientRepairAssessment
 from decimal import Decimal
@@ -54,10 +54,14 @@ def _has_current_feed(signal: str, feeds: dict, failed: set[str]) -> bool:
     lost = populating & failed
     if not lost:
         return bool(populating)
-    lost_groups = {feeds[name].get("independence_group") for name in lost}
+    def group(name):
+        # A blank name declares nothing.
+        declared = feeds[name].get("independence_group")
+        return declared if type(declared) is str and declared.strip() else None
+    lost_groups = {group(name) for name in lost}
     if None in lost_groups:
         return False
-    return any(feeds[name].get("independence_group") not in {None, *lost_groups} for name in populating - failed)
+    return any(group(name) not in {None, *lost_groups} for name in populating - failed)
 
 
 def _checked_total(aggregation: dict, values: tuple, candidate: dict) -> Decimal:
@@ -65,8 +69,10 @@ def _checked_total(aggregation: dict, values: tuple, candidate: dict) -> Decimal
     total = aggregate_factor(aggregation, values)
     if "measured_stress" in candidate:
         reported = as_decimal(candidate["measured_stress"], name="reported total")
-        # The tolerance covers binary rounding by the reporter. It never changes the result.
-        if abs(Fraction(reported) - total) > Fraction(1, 10**12):
+        # Compared at the wire precision, which absorbs binary rounding by the
+        # reporter. A total that lies between two such numbers may round either way.
+        rounded = wire_floor(Fraction(reported) + Fraction(1, 2 * 10**WIRE_DECIMAL_PLACES))
+        if not 0 <= reported <= 1 or rounded not in (wire_floor(total), wire_ceiling(total)):
             raise ValidationError("a factor's reported total does not follow from its signals")
     return finite_or_ceiling(total)
 
@@ -78,7 +84,7 @@ def _feed_failures(candidate: dict, feeds: dict) -> tuple[UndefinedInputState, .
         raise ValidationError("authenticated factor signal population is invalid")
     for failure in failures:
         if (type(failure) is not dict or set(failure) != {"input", "layer", "state"}
-                or failure["layer"] != "feed"):
+                or failure["layer"] != "feed" or type(failure["input"]) is not str):
             raise ValidationError("authenticated feed failure is invalid")
         if failure["input"] not in feeds:
             raise ValidationError("authenticated feed failure names an undeclared feed")
@@ -154,13 +160,15 @@ class InstalledEnvironmentVerifier:
         supplied = body.get("factors")
         if set(body) != {"factors"} or type(supplied) is not dict or not set(supplied) <= set(_FACTORS):
             raise ValidationError("authenticated environment factor population is invalid")
-        feeds, failures = profile.get("feeds", {}), {}
+        feeds, reported = profile.get("feeds", {}), {}
         for name, candidate in supplied.items():
             if type(candidate) is not dict or not set(candidate) <= {"signals", "measured_stress", "feed_undefined"}:
                 raise ValidationError("authenticated factor fields are invalid")
-            failures[name] = _feed_failures(candidate, feeds)
-        # A feed that failed for one factor failed for every signal it populates.
-        failed = {failure.input for reported in failures.values() for failure in reported}
+            reported[name] = _feed_failures(candidate, feeds)
+        # A feed that failed for one factor failed for every signal it populates,
+        # so every factor that reads such a signal records the failure.
+        failures = canonical_undefined_inputs(tuple(failure for own in reported.values() for failure in own))
+        failed = {failure.input for failure in failures}
         factors = []
         for name in _FACTORS:
             required = tuple(profile["risk_factors"][name]["signals"])
@@ -172,7 +180,9 @@ class InstalledEnvironmentVerifier:
             stress = None if None in values.values() else _checked_total(
                 profile["risk_factors"][name]["aggregation"], tuple(values.values()), candidate)
             factors.append(assess_required_factor(factor=name, required_signals=required,
-                populated_signals=values, measured_stress=stress, feed_undefined=failures.get(name, ())))
+                populated_signals=values, measured_stress=stress, feed_undefined=tuple(
+                    failure for failure in failures if failure in reported.get(name, ())
+                    or not set(feeds[failure.input]["populates"]).isdisjoint(required))))
         ambient=None
         if self.ambient_verifier is not None:
             ambient=self.ambient_verifier.evaluate(actual_operation=operation,evaluated_at=evaluated_at,clock_healthy=True)

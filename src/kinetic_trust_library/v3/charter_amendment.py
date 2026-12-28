@@ -31,8 +31,9 @@ def _inventory(values):
 
 
 def _completed_before_vote(record,name,members,anchors):
-    """Check one optional piece of evidence; say whether it covers this proposal and was complete by the vote.
+    """Check one optional piece of evidence; say whether it covers this proposal and was complete before the vote.
 
+    Two events in the same second have no known order, so that second is too late.
     ``anchors`` holds the records already used by other evidence. This adds its own.
     """
     evidence=record.get(name)
@@ -42,7 +43,7 @@ def _completed_before_vote(record,name,members,anchors):
             or not _time(evidence["completed_at"]) or evidence["anchor"] in anchors):
         raise ValidationError("amendment evidence requires its own original record")
     anchors.add(evidence["anchor"])
-    return evidence["proposal_digest"]==record["proposal_digest"] and evidence["completed_at"]<=record["voted_at"]
+    return evidence["proposal_digest"]==record["proposal_digest"] and evidence["completed_at"]<record["voted_at"]
 
 
 @dataclass(frozen=True,slots=True,init=False)
@@ -62,7 +63,7 @@ class ForwardAmendmentAssessment:
 
 def assess_forward_amendment(record,*,evaluation_started_at,council_members,measurement_sources,
         expected_rule_id,expected_from_version,notice_minimum_seconds,ratification_minimum_seconds,
-        approval_numerator,approval_denominator):
+        approval_numerator,approval_denominator,external_reviewers=()):
     """Check record floors and select a version without retrospective rewriting.
 
     Equal coarse timestamps supply no causal order: the result has no selected
@@ -72,10 +73,12 @@ def assess_forward_amendment(record,*,evaluation_started_at,council_members,meas
 
     A record may add external_review and impact_assessment. The RFC requires
     them for some effects; here each must name this proposal, have its own
-    record and be complete by the vote.
+    record and be complete before the vote. external_reviewers lists the
+    reviewers the caller has established as external. A review by anyone else
+    does not count, since a person off the council may still be an insider.
     """
-    members=_inventory(council_members);sources=_inventory(measurement_sources)
-    if (not members or not _time(evaluation_started_at) or not _name(expected_rule_id)
+    members=_inventory(council_members);sources=_inventory(measurement_sources);outside=_inventory(external_reviewers)
+    if (not members or members&outside or not _time(evaluation_started_at) or not _name(expected_rule_id)
             or not _time(notice_minimum_seconds) or notice_minimum_seconds<30*86400
             or not _time(ratification_minimum_seconds) or ratification_minimum_seconds<14*86400
             or not _time(approval_numerator) or not _time(approval_denominator) or approval_denominator==0
@@ -103,7 +106,7 @@ def assess_forward_amendment(record,*,evaluation_started_at,council_members,meas
         measurement_ids.add(m["id"]);anchors.add(m["anchor"])
         measurement_sources_valid=measurement_sources_valid and m["source"] in sources
     anchors|={record["vote_anchor"],record["governor_anchor"]}
-    reviewed=_completed_before_vote(record,"external_review",{"reviewer"},anchors) and record["external_review"]["reviewer"] not in members
+    reviewed=_completed_before_vote(record,"external_review",{"reviewer"},anchors) and record["external_review"]["reviewer"] in outside
     assessed=_completed_before_vote(record,"impact_assessment",set(),anchors)
     constraints=((not effects&NINETY_PERCENT_EFFECTS or len(approvers)*10>=len(members)*9)
         and (EXTERNAL_REVIEW_EFFECT not in effects or reviewed)
