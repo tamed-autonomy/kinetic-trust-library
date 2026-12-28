@@ -9,7 +9,8 @@ NOT_AN_EVALUATION = object()
 @unittest.skipUnless(all(find_spec(name) for name in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs")
 class SoulHandBackTests(unittest.TestCase):
     def clear(self, *, soul="clear", live_soul=None, declared_capacity=4, reason, origin, issued_at=None, authority="community:a",
-              bindings=None, change_evaluation=None, stop_evaluation=None, omit_evaluation=False, other_operation=False):
+              bindings=None, change_evaluation=None, stop_evaluation=None, omit_evaluation=False, other_operation=False,
+              kind="Exceeded"):
         """Check one registered stop. Its originating evaluation is this one, unless the test says otherwise."""
         import rfc8785
         from kinetic_trust_library.v3.clearance import originating_evaluation
@@ -35,8 +36,10 @@ class SoulHandBackTests(unittest.TestCase):
         if type(route) is list:
             route = next(item for item in route if item["authority"] == authority)
         wire["recourse"] = {name: route[name] for name in ("kind", "ref")}
-        registry["state"]["adverse_stop"] = dict(id="audit:stop", kind="Exceeded", reason=reason, issued_at=wire["issued_at"],
+        registry["state"]["adverse_stop"] = dict(id="audit:stop", kind=kind, reason=reason, issued_at=wire["issued_at"],
                                                  hand_back_digest=_digest(wire, "sha256"))
+        if kind == "Revoked":
+            registry["state"]["adverse_stop"]["authority"] = dict(claimant=registry["state"]["principal"], formation=None)
         if not omit_evaluation:
             this = originating_evaluation(result, algorithm="sha256")
             stated = dict(this, **(change_evaluation or {})) if stop_evaluation is None else stop_evaluation
@@ -51,7 +54,7 @@ class SoulHandBackTests(unittest.TestCase):
 
     def accepted(self, **changes):
         _, clearance = self.clear(**changes)
-        self.assertEqual((clearance.valid, clearance.kind), (True, "Exceeded"))
+        self.assertEqual((clearance.valid, clearance.kind), (True, changes.get("kind", "Exceeded")))
         self.assertFalse(clearance.action_permitted)
 
     def test_a_live_veto_cannot_be_handed_back_as_a_contestable_policy_stop(self):
@@ -91,12 +94,44 @@ class SoulHandBackTests(unittest.TestCase):
 
     EARLIER = dict(proof_digest="sha256:" + "c" * 64, evaluated_at=999, soul_stop=None, soul_authorities=[])
     POLICY = dict(reason="policy_violation", origin="system")
+    REVOKED = dict(kind="Revoked", reason="revoked_by_principal", origin="principal")
 
     def test_another_stop_keeps_its_own_recourse_even_in_the_same_second(self):
         for issued_at in ("1970-01-01T00:16:39Z", None):
-            for origin in (self.EARLIER, NOT_AN_EVALUATION):
+            for origin, stop in ((self.EARLIER, self.POLICY), (NOT_AN_EVALUATION, self.REVOKED)):
                 with self.subTest(issued_at=issued_at, origin=origin):
-                    self.accepted(live_soul="veto", issued_at=issued_at, stop_evaluation=origin, **self.POLICY)
+                    self.accepted(live_soul="veto", issued_at=issued_at, stop_evaluation=origin, **stop)
+
+    def test_only_a_revocation_may_say_that_no_evaluation_issued_it(self):
+        """hand-back 3: Exceeded is the result of an evaluation, Revoked the act of a principal."""
+        for live_soul in ("veto", None):
+            for issued_at in ("1970-01-01T00:16:39Z", None):
+                with self.subTest(live_soul=live_soul, issued_at=issued_at):
+                    self.refused("CLEARANCE_STOP_EVALUATION", live_soul=live_soul, issued_at=issued_at,
+                                 stop_evaluation=NOT_AN_EVALUATION, **self.POLICY)
+
+    def test_the_registry_cannot_deny_the_soul_claim_of_the_same_proof(self):
+        """The proof carries its answer in every second, so an earlier stop over it had the same one."""
+        earlier = dict(evaluated_at=999)
+        authority = ["urn:ktp:authority:fixture"]
+        for soul, wrong in (("veto", (None, [])), ("veto", ("undetermined", [])), ("veto", ("veto", ["urn:ktp:authority:other"])),
+                            ("unanswered", (None, [])), ("unanswered", ("veto", authority))):
+            with self.subTest(soul=soul, wrong=wrong):
+                self.refused("CLEARANCE_STOP_EVALUATION", soul=soul, issued_at="1970-01-01T00:16:39Z",
+                             change_evaluation=dict(earlier, soul_stop=wrong[0], soul_authorities=wrong[1]), **self.POLICY)
+        self.accepted(soul="veto", issued_at="1970-01-01T00:16:39Z", change_evaluation=earlier, reason="exceeded_soul", origin="sovereign")
+        self.accepted(soul="unanswered", issued_at="1970-01-01T00:16:39Z", change_evaluation=earlier,
+                      reason="policy_violation", origin="undetermined")
+        # A stop over another proof keeps its own recourse, whatever this one carries.
+        for soul in ("veto", "unanswered"):
+            for issued_at, evaluated_at in (("1970-01-01T00:16:39Z", 999), (None, 1000)):
+                self.accepted(soul=soul, issued_at=issued_at, stop_evaluation=dict(self.EARLIER, evaluated_at=evaluated_at), **self.POLICY)
+        # A clear claim settles nothing: the live answer may have differed a second ago.
+        for live_soul in ("veto", None):
+            self.accepted(live_soul=live_soul, issued_at="1970-01-01T00:16:39Z",
+                          change_evaluation=dict(earlier, soul_stop=None, soul_authorities=[]), **self.POLICY)
+            self.accepted(live_soul=live_soul, issued_at="1970-01-01T00:16:39Z", reason="exceeded_soul", origin="sovereign",
+                          change_evaluation=dict(earlier, soul_stop="veto", soul_authorities=authority))
 
     def test_a_mislabelled_soul_stop_stays_refused_in_later_evaluations(self):
         veto = dict(self.EARLIER, soul_stop="veto", soul_authorities=["urn:ktp:authority:fixture"])

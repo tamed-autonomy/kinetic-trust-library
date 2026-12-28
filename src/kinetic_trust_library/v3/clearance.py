@@ -52,6 +52,16 @@ def _authority_bindings(bindings):
     return bindings
 
 
+def _signed_soul_stop(native_result):
+    """Return how the Soul claim inside this proof ends every evaluation of it, if it does."""
+    verified=native_result.association.proof_verification
+    raw=None if verified is None else verified.authenticated_payload_bytes
+    if raw is None:return None,()
+    claims=_parse_jcs_object(raw)["ktp"];soul=claims.get("soul")
+    if soul is None:return "undetermined",()
+    return ("veto",(soul["authority"],)) if soul["soul"]==1 else (None,())
+
+
 def originating_evaluation(native_result,*,algorithm):
     """Identify this evaluation and say whether Soul ended it.
 
@@ -63,10 +73,8 @@ def originating_evaluation(native_result,*,algorithm):
     if native_result.reason=="SOVEREIGNTY_CONSTRAINT":stop,authorities="veto",native_result.soul_authorities
     elif native_result.reason=="SOVEREIGNTY_UNDETERMINED":stop="undetermined"
     elif native_result.reason=="RB_GATE" and association.proof_reason in ("TP_VETO","TP_UNDETERMINED"):
-        soul=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)["ktp"].get("soul")
-        if association.proof_reason=="TP_VETO":stop,authorities="veto",(soul["authority"],)
         # Unknown capacity also leaves the gate undetermined, with a clear Soul claim.
-        elif soul is None:stop="undetermined"
+        stop,authorities=_signed_soul_stop(native_result)
     return dict(proof_digest=digest_complete_proof(association.compact_proof,algorithm=algorithm),
         evaluated_at=native_result.checked_at,soul_stop=stop,soul_authorities=list(authorities))
 
@@ -81,7 +89,11 @@ def _states_its_evaluation(stated,issued_at,native_result,algorithm):
         return False
     try:this=originating_evaluation(native_result,algorithm=algorithm)
     except ValidationError:return True  # This proof cannot be named, so no stop can name it.
-    return any(stated[k]!=this[k] for k in ("proof_digest","evaluated_at")) or stated==this
+    if stated["proof_digest"]!=this["proof_digest"]:return True
+    if stated["evaluated_at"]==this["evaluated_at"]:return stated==this
+    # The live answer may change between two evaluations of a proof. Its signed one cannot.
+    stop,authorities=_signed_soul_stop(native_result)
+    return stop is None or (stated["soul_stop"],stated["soul_authorities"])==(stop,list(authorities))
 
 
 def _recourse_fits(stated,wire,hand_back_state,bindings):
@@ -269,8 +281,10 @@ class InstalledClearanceVerifier:
                 actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
             if not non_clearance.valid:return result("CLEARANCE_HAND_BACK_INVALID",hand_back_required=True)
             if _requested_operation(native_result)!=op_bytes:return result("CLEARANCE_NATIVE_BINDING",hand_back_required=True)
-            # Null says that no evaluation issued this stop, such as a revocation.
+            # Null says that no evaluation issued this stop. Only a revocation can say so:
+            # hand-back 3 defines Exceeded as the result of one.
             stated=s.get("stop_evaluation",False)
+            if stated is None and stop["kind"]!="Revoked":return result("CLEARANCE_STOP_EVALUATION",hand_back_required=True)
             if stated is not None:
                 if not _states_its_evaluation(stated,_instant(stop["issued_at"]),native_result,hb.algorithm):
                     return result("CLEARANCE_STOP_EVALUATION",hand_back_required=True)

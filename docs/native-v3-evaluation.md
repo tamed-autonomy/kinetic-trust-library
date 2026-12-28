@@ -1811,9 +1811,14 @@ this as `stop_evaluation` beside `adverse_stop`, and only then:
 
 `originating_evaluation` in `v3.clearance` builds this value. Every stop resolver
 also puts it in `cause_bytes`, so a preparation Source only copies it to the registry.
-Use null when no evaluation issued the stop, for example when a principal revoked it.
-The result is `CLEARANCE_STOP_EVALUATION` if the member is missing or malformed, or
-names this evaluation but disagrees with it.
+A resolver refuses the stop if the registry then holds anything else.
+Use null when no evaluation issued the stop. Only a `Revoked` stop can say so, because
+an `Exceeded` stop is by definition the result of an evaluation.
+The result is `CLEARANCE_STOP_EVALUATION` if the member is missing or malformed, if
+an `Exceeded` stop holds null, or if the member names this evaluation but disagrees
+with it. The same applies if it names an earlier evaluation of the same proof and
+denies the veto or the missing answer that the proof itself carries. If it names
+another proof, the Library cannot compare it: the registry must be right.
 
 After a veto, only an authority that vetoed may close the stop. After an unanswered
 Soul question, the stop must carry the undetermined route. Where Soul did not end the

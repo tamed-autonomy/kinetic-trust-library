@@ -786,7 +786,7 @@ class ReadinessTests(unittest.TestCase):
         cf["state"]["lease"]["revoked"]=False
         cf["state"]["adverse_stop"]=dict(id="stop:1",kind="Exceeded",reason=cf["wire"]["reason"],
             issued_at=cf["wire"]["issued_at"],hand_back_digest=digest(cf["wire"]))
-        cf["state"]["stop_evaluation"]=None
+        cf["state"]["stop_evaluation"]=dict(proof_digest="sha256:"+"c"*64,evaluated_at=999,soul_stop=None,soul_authorities=[])
         self.assertTrue(clearance().hand_back_required)
         cf["records"]["hand_back"]=rfc8785.dumps(cf["wire"])
         stopped=clearance()
