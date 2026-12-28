@@ -127,6 +127,7 @@ class NativeDeployment:
         self.breach_policy = True  # Whether the breach rule is checked for a bond's root.
         self.human = None
         self.human_claims = None
+        self.accepted = None  # Requests accepted so far; None when the test does not care.
         self.supervision = None  # Who supervises a middle level; nobody by default.
         self.supervision_evidence = {}  # What the caller of the evaluation adds about supervision.
 
@@ -472,7 +473,13 @@ class NativeDeployment:
                 return request_bytes
 
         class Replay:
-            def reserve(self, **kwargs):
+            def reserve(replay, **kwargs):
+                scope = json.dumps(kwargs, sort_keys=True, default=repr)
+                if self.accepted is None:
+                    return "RB_BOUND"
+                if scope in self.accepted:
+                    return "RB_REPLAY"
+                self.accepted.add(scope)
                 return "RB_BOUND"
 
         fixture = self

@@ -27,6 +27,8 @@ from tests.unit.core.test_v3_tagged_installed_proof import installed_root
 _SPEC = Path(__file__).parents[3] / "spec/proposals"
 _RAW = (_SPEC / "outage-safety-v1.json").read_bytes()
 _CASES = {case["id"][:3]: case for case in json.loads(_RAW)["vectors"]}
+# Emergency powers. No part of the Library accepts an emergency policy or activation.
+EMERGENCY_CASES = {*(f"O{number:02}" for number in (*range(8, 13), *range(15, 27), 28, 30))}
 
 
 def signed(payload, *, nonfinite=False):

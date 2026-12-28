@@ -24,6 +24,12 @@ RAW = (Path(__file__).parents[3] / "spec/proposals/hand-back-v1.json").read_byte
 VECTORS = {item["id"]: item for item in json.loads(RAW)["vectors"]}
 
 
+DEPLOYMENT_ONLY = {
+    "HB-01-002": "crash consistency of durable stop records and recovery",
+    "HB-07-001": "instrumented ordering at actual mutation sites",
+    "HB-07-003": "deployment inventory of uninstrumented egress paths",
+    "HB-11-004": "enumeration of agent-visible state and responses",
+}
 DELIVERY = {
     "HB-01-001": [(True, "available", 1, "delivered")],
     "HB-03-001": [(True, "available", 1, "delivered")],
@@ -179,12 +185,6 @@ class TaggedHandBackTests(unittest.TestCase):
         # The RFC vectors are prose, not wire fixtures. Account for each ID
         # once. The checks below exercise only the Library's decision or
         # verification, not the surrounding process or its side effects.
-        deployment = {
-            "HB-01-002": "crash consistency of durable stop records and recovery",
-            "HB-07-001": "instrumented ordering at actual mutation sites",
-            "HB-07-003": "deployment inventory of uninstrumented egress paths",
-            "HB-11-004": "enumeration of agent-visible state and responses",
-        }
         groups = {
             self.mint: ("01-003", "01-004", "02-002", "02-003"),
             self.lease: ("02-001", "02-004", "05-001", "05-003", "06-003", "07-002"),
@@ -199,7 +199,7 @@ class TaggedHandBackTests(unittest.TestCase):
             self.demotion: ("13-001", "13-002", "13-003", "13-004"),
             self.unmanaged: ("14-001", "14-002", "14-003", "14-004", "14-005"),
         }
-        assigned = set(DELIVERY) | {k for k in VECTORS if k.startswith("HB-15-")} | set(deployment)
+        assigned = set(DELIVERY) | {k for k in VECTORS if k.startswith("HB-15-")} | set(DEPLOYMENT_ONLY)
         for check, cases in groups.items():
             for suffix in cases:
                 case = "HB-" + suffix
