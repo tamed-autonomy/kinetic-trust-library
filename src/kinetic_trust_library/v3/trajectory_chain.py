@@ -15,7 +15,7 @@ from .root_lifecycle import _time
 from .sponsorship_repair import SponsorshipRepairAssessment
 from .trajectory import (
     TRAJECTORY_RULES, AuthenticatedGenesisSponsorship, InstalledTrajectoryVerifier, TrajectoryStateUnavailable, _REFUSALS,
-    _SourceFailed, _SponsorshipRequired, _advancement_profile, _check_advancement, _check_birth, _check_continuity,
+    _HistoryRequired, _SourceFailed, _SponsorshipRequired, _advancement_profile, _check_advancement, _check_birth, _check_continuity,
     _check_link, _check_migration, _check_sponsorship, _check_state, _continuity_profile, _evaluation_weights, _expected,
     _integrity, _seconds,
 )
@@ -66,10 +66,6 @@ class TrajectoryChainResult:
 
     def __init__(self, *args, **kwargs):
         raise TypeError("trajectory chain results are derived by an installed verifier")
-
-
-class _HistoryRequired(Exception):
-    """The records do not reach back to anything that was checked under these rules."""
 
 
 def _contexts(declared, expected):

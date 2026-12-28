@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal, InvalidOperation
 import math
 
-from kinetic_trust_library.agent_identity import validate_agent_uri
+from kinetic_trust_library.agent_identity import agent_uri_allows
 from kinetic_trust_library.errors import ValidationError
 
 
@@ -59,24 +59,11 @@ def _invariants_hold(
         if any(name in ktp for name in ("generation", "lineage", "sponsor", "advancement_floor")):
             return False
     else:
-        validate_agent_uri(subject)
-        parts = subject.split(":")
         lineage = ktp["lineage"]
         generation = ktp["generation"]
-        if type(generation) is not int or generation < 0 or lineage != parts[1]:
+        if not agent_uri_allows(subject, lineage=lineage, generation=generation):
             return False
         if ktp.get("sponsor") == subject:
-            return False
-        if lineage == "sponsored":
-            if generation > 2:
-                return False
-        elif lineage == "independent":
-            if not 3 <= generation <= 6 or parts[2] != f"{generation}gen":
-                return False
-        elif lineage == "guarantor":
-            if generation < 7 or parts[2] != f"{generation}gen":
-                return False
-        else:
             return False
     if ktp["zone"] != expected_zone:
         return False

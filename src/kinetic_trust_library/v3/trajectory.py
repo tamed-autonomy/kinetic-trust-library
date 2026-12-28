@@ -98,6 +98,10 @@ class _SourceFailed(Exception):
         self.error=error
 
 
+class _HistoryRequired(Exception):
+    """Nothing shows that the records before this one were checked under these rules."""
+
+
 # What malformed or contradicting evidence raises while a record is checked.
 _REFUSALS=(ValueError,ValidationError,ProofFormatError,KeyError,TypeError,IndexError,UnicodeError,RecursionError)
 
@@ -366,6 +370,48 @@ def _check_migration(migration,birth,trusted_level,keys,now,*,following=None):
         raise t.InvalidRecord("migration activation predates its complete signed genesis")
 
 
+def _accepted_predecessor(record,state,expected,keys,now):
+    """Return the verified predecessor that a record continues, or None for a first record."""
+    from . import _trajectory_reference as t
+    previous,prior_context=state["predecessor"],state["predecessor_context"]
+    if record["sequence"]==0:
+        if (previous is not None or prior_context is not None
+                or record["previous_hash"] is not None or record["previous_state"] is not None):
+            raise t.InvalidRecord("genesis has a predecessor")
+        return None
+    if type(previous) is not dict or type(prior_context) is not dict:
+        raise t.InvalidRecord("accepted predecessor is unavailable")
+    if any(prior_context[k]!=expected[k] for k in ("expected_agent","expected_zone","expected_chain")):
+        raise t.InvalidRecord("predecessor belongs to another identity or chain")
+    _integrity(previous,prior_context,keys,now)
+    _check_link(record,previous)
+    return previous
+
+
+def _check_transition(verifier,record,previous,state,expected,keys,sponsorship,now):
+    """Check what the signatures of a record do not show. Return who sponsored its birth."""
+    # This pair shows its own birth and steps, not those of earlier records.
+    if previous is not None and previous["sequence"]>0 and state.get("predecessor_rules")!=TRAJECTORY_RULES:
+        raise _HistoryRequired()
+    limits=None if verifier.continuity_profile_bytes is None else _continuity_profile(verifier.continuity_profile_bytes)
+    _check_continuity(record,previous,limits)
+    if verifier.evaluation_profile_bytes is not None:
+        _check_state(record,previous,_evaluation_weights(verifier.evaluation_profile_bytes,expected["trusted_profile_digest"]))
+    if previous is not None and record["current_state"]["generation"]!=previous["current_state"]["generation"]:
+        floors=None if verifier.advancement_profile_bytes is None else _advancement_profile(verifier.advancement_profile_bytes)
+        _check_advancement(record,previous,state.get("advancement"),floors)
+    birth=record if record["sequence"]==0 else previous if previous["sequence"]==0 else None
+    if birth is not None:_check_birth(birth)
+    sponsors=_check_sponsorship(verifier,birth,sponsorship,now)
+    # The first continuation still supplies the complete genesis.
+    # Verify its activation under its own historical profile, just
+    # as for a direct genesis check. Older history is resolver-owned.
+    if birth is not None:
+        birth_context=expected if birth is record else state["predecessor_context"]
+        _check_migration(state["migration"],birth,birth_context["trusted_level"],keys,now,following=None if birth is record else record)
+    return sponsors
+
+
 @dataclass(frozen=True, slots=True)
 class InstalledTrajectoryVerifier:
     expected_context_bytes: bytes
@@ -440,50 +486,21 @@ class InstalledTrajectoryVerifier:
             keys=_parse_jcs_object(source.trusted_keys_bytes)
             evidence=_integrity(record,expected,keys,now)
             t.verify_head_binding(record,state["head"])
-            previous=state["predecessor"]
-            if record["sequence"]==0:
-                if (previous is not None or state["predecessor_context"] is not None
-                        or record["previous_hash"] is not None or record["previous_state"] is not None):
-                    raise t.InvalidRecord("genesis has a predecessor")
-            else:
-                if type(previous) is not dict or type(state["predecessor_context"]) is not dict:
-                    raise t.InvalidRecord("accepted predecessor is unavailable")
-                prior_context=state["predecessor_context"]
-                if any(prior_context[k]!=expected[k] for k in ("expected_agent","expected_zone","expected_chain")):
-                    raise t.InvalidRecord("predecessor belongs to another identity or chain")
-                _integrity(previous,prior_context,keys,now)
-                _check_link(record,previous)
-                # This pair shows its own birth and steps, not those of earlier records.
-                if previous["sequence"]>0 and state.get("predecessor_rules")!=TRAJECTORY_RULES:
-                    values["reason"]="TRAJECTORY_HISTORY_REQUIRED"
-                    return result()
-            limits=None if self.continuity_profile_bytes is None else _continuity_profile(self.continuity_profile_bytes)
-            _check_continuity(record,previous,limits)
-            if self.evaluation_profile_bytes is not None:
-                _check_state(record,previous,_evaluation_weights(self.evaluation_profile_bytes,expected["trusted_profile_digest"]))
-            if previous is not None and record["current_state"]["generation"]!=previous["current_state"]["generation"]:
-                floors=None if self.advancement_profile_bytes is None else _advancement_profile(self.advancement_profile_bytes)
-                _check_advancement(record,previous,state.get("advancement"),floors)
-            birth=record if record["sequence"]==0 else previous if previous["sequence"]==0 else None
-            if birth is not None:_check_birth(birth)
-            values["genesis_sponsorship"],values["genesis_federated_sponsorship"]=_check_sponsorship(
-                self,birth,source.genesis_sponsorship,now)
-            # The first continuation still supplies the complete genesis.
-            # Verify its activation under its own historical profile, just
-            # as for a direct genesis check. Older history is resolver-owned.
-            if birth is not None:
-                birth_context=expected if birth is record else state["predecessor_context"]
-                _check_migration(state["migration"],birth,birth_context["trusted_level"],keys,now,
-                    following=None if birth is record else record)
+            previous=_accepted_predecessor(record,state,expected,keys,now)
+            values["genesis_sponsorship"],values["genesis_federated_sponsorship"]=_check_transition(
+                self,record,previous,state,expected,keys,source.genesis_sponsorship,now)
         except _SourceFailed as failure:
             raise failure.error
+        except _HistoryRequired:
+            values["reason"]="TRAJECTORY_HISTORY_REQUIRED"
+            return result()
         except _SponsorshipRequired:
             values["reason"]="TRAJECTORY_SPONSORSHIP_REQUIRED"
             return result()
         except _REFUSALS:
             values["reason"]="TRAJECTORY_INVALID"
             return result()
-        values.update(reason="TRAJECTORY_VERIFIED",verification_rules=TRAJECTORY_RULES,continuity_checked=limits is not None,
+        values.update(reason="TRAJECTORY_VERIFIED",verification_rules=TRAJECTORY_RULES,continuity_checked=self.continuity_profile_bytes is not None,
             state_checked=self.evaluation_profile_bytes is not None,canonical_record_bytes=record_bytes,record_hash=evidence["record_hash"],
             commit_intent=evidence["commit_intent"],authenticated_state_bytes=source.state_bytes,trusted_keys_bytes=source.trusted_keys_bytes,
             source_evidence_bytes=source.evidence_bytes)
