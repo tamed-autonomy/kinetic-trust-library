@@ -13,6 +13,7 @@ from kinetic_trust_library.errors import KTPError, ValidationError, ProofFormatE
 from .request_binding import digest_canonical_request, digest_canonical_value, digest_complete_proof
 from .demand_operation import digest_demand_operation
 from .wire_precision import project_wire_trust, wire_bound, wire_number
+from .trust_velocity import AuthenticatedTrustMeasurement, calculate_trust_velocity
 from .trust_tier import classify_trust_tier
 
 # Who the agent is: roots, sponsorship, history and standing.
@@ -213,7 +214,7 @@ __all__ = (
     "validate_deployment_declaration", "KTPError", "ValidationError", "ProofFormatError",
     "digest_canonical_request", "digest_canonical_value", "digest_complete_proof",
     "digest_demand_operation", "project_wire_trust", "wire_bound", "wire_number",
-    "classify_trust_tier",
+    "AuthenticatedTrustMeasurement", "calculate_trust_velocity", "classify_trust_tier",
     # Who the agent is: roots, sponsorship, history and standing.
     "RootLifecycleEvent", "BondCapital", "AuthenticatedRootInstrument", "InstalledRootVerifier",
     "RootVerificationFailure", "AuthenticatedRootInventory", "InstalledLiveRootVerifier",

@@ -4,7 +4,7 @@ A valid result is an immutable conditional evaluation, never execution
 permission. Products still establish remaining ordinary authorization and fence
 all current source state with protected effects. No legacy format is selected.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Protocol
 from decimal import Decimal
 from kinetic_trust_library.errors import ValidationError
@@ -32,6 +32,7 @@ from .soul import SoulGateState
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .human_eligibility import InstalledHumanEligibilityVerifier, HumanEligibilityResult
 from .hibernation import AuthenticatedHibernationState, HibernationState, advance_hibernation
+from .trust_velocity import AuthenticatedTrustMeasurement, calculate_trust_velocity
 from .trust_tier import ZONE_MASS_CEILING, software_trust_tier, tier_allows_action
 from .wire_precision import project_wire_trust, wire_bound, wire_number
 from .native_envelope import declared_supervision_floor
@@ -83,6 +84,31 @@ class NativeEvaluationResult:
 
     def __init__(self,*args,**kwargs):
         raise TypeError("native evaluation results are derived by an installed verifier")
+
+    @property
+    def trust_velocity(self) -> Decimal | None:
+        """Return the agent's dE/dt, which KTP-CORE 8.3 puts in a refusal.
+
+        It runs from the signed score to the live one when both exist at
+        different times. Otherwise it is what the proof says. None means that
+        nobody measured it, or that the acting party is a person.
+        """
+        proof = self.association.proof_verification
+        if proof is None or proof.stage != 8:
+            return None
+        claims = _parse_jcs_object(proof.authenticated_payload_bytes)
+        signed = claims["ktp"]
+        if signed.get("subject_kind") != "software_agent":
+            return None
+        live = {} if self.live_reading_bytes is None else _parse_jcs_object(self.live_reading_bytes)
+        if signed["e_trust"] is not None and "capacity" in live and self.checked_at > claims["iat"]:
+            deployment = self.verifier.readiness_verifier.readiness_verifier.deployment_profile_bytes
+            previous = AuthenticatedTrustMeasurement(
+                claims["sub"], signed["zone"], _digest(_parse_jcs_object(deployment), self.verifier.association_verifier.algorithm),
+                Decimal(str(signed["e_trust"])), claims["iat"])
+            return calculate_trust_velocity(previous, replace(
+                previous, effective_trust=Decimal(str(live["capacity"]["E"])), measured_at=self.checked_at))
+        return None if signed.get("de_dt") is None else Decimal(str(signed["de_dt"]))
 
     @property
     def checks_not_installed(self) -> tuple[str, ...]:

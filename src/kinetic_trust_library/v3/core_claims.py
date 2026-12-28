@@ -5,7 +5,7 @@ keeps exact arithmetic; the proof carries restrictively rounded numbers under
 the library rule in wire_precision.
 Person standing uses a separate source contract and is not synthesized here.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library._decimal import as_decimal
 from .core_projection import NativeCoreContext, NativeCoreProjection
@@ -14,6 +14,7 @@ from .native_proof_profile import RootProofBinding, native_schema_bundle
 from .trust_proof_json import _parse_jcs_object
 from .demand_supplier import _digest
 from .demand_operation import digest_demand_operation
+from .trust_velocity import AuthenticatedTrustMeasurement, calculate_trust_velocity
 from .wire_precision import WireTrust, project_wire_trust, wire_bound, wire_floor, wire_number
 
 
@@ -24,6 +25,8 @@ class NativeCoreClaimsSource:
     context: NativeCoreContext
     assertion_metadata_bytes: bytes
     no_credit_reason: str = "missing"
+    # The agent's last earlier score. Without it the proof carries no velocity.
+    previous_measurement: AuthenticatedTrustMeasurement | None = None
 
     def __post_init__(self):
         if (type(self.core) is not NativeCoreProjection or type(self.standing) is not NativeStandingAssessment
@@ -82,6 +85,12 @@ class NativeCoreClaimsSource:
                     or boundary.evaluated_at!=self.context.evaluated_at or boundary.zone_id!=metadata["zone"]
                     or type(metadata["exp"]) is not int or metadata["exp"]>boundary.expires_at):
                 raise ValidationError("Core proof cannot omit, contradict or outlive its boundary")
+        previous = self.previous_measurement
+        if previous is not None and (
+                type(previous) is not AuthenticatedTrustMeasurement or previous.deployment_digest != deployment
+                or previous.subject != _parse_jcs_object(self.standing.authenticated_body_bytes)["subject"]
+                or previous.zone != metadata["zone"] or previous.measured_at > self.context.evaluated_at):
+            raise ValidationError("the previous trust measurement belongs to another agent, zone, deployment or later time")
         soul = self.core.soul_assessment
         if (soul is None or soul.deployment_digest != deployment or soul.operation_digest != invocation
                 or soul.evaluated_at != self.context.evaluated_at
@@ -152,6 +161,11 @@ class NativeCoreClaimsSource:
             zone=metadata["zone"],peer_share=wire_number(as_decimal(_parse_jcs_object(self.context.deployment_profile_bytes)["peer_share"],name="declared peer share",minimum=0,maximum=20)),
             applicable_ceilings=[{"ceiling": name,"value": wire_number(wire_bound(value, up=False))} for name,value in self.standing.base.ceilings],
             advancement_floor=metadata["advancement_floor"],root_instrument=root)
+        if measured and self.previous_measurement is not None:
+            velocity = calculate_trust_velocity(self.previous_measurement, replace(
+                self.previous_measurement, effective_trust=wire.effective_trust, measured_at=evaluated_at))
+            if velocity is not None:
+                ktp["de_dt"] = wire_number(velocity)
         for name in ("sponsor", "ingress_path"):
             if name in metadata:
                 ktp[name] = metadata[name]
