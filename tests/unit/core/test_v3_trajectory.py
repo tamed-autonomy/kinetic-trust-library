@@ -3,7 +3,9 @@ import json
 import unittest
 from pathlib import Path
 from importlib.util import find_spec
-from kinetic_trust_library.v3.trajectory import InstalledTrajectoryVerifier,AuthenticatedTrajectoryContext,TrajectoryStateUnavailable
+from kinetic_trust_library.v3.trajectory import (AuthenticatedGenesisSponsorship,AuthenticatedTrajectoryContext,
+    InstalledTrajectoryVerifier,TrajectoryStateUnavailable)
+from tests.unit.core._v3_genesis_bond import genesis_bond
 
 
 @unittest.skipUnless(all(find_spec(n) for n in ("rfc8785","jsonschema","cryptography")), "install v3-proofs")
@@ -45,10 +47,12 @@ class TrajectoryTests(unittest.TestCase):
                 record["record_hash"]=t.record_digest(record)
                 expected={**vectors["cases"][0]["trusted_context"],"trusted_level":3,
                     "trusted_profile_digest":record["evaluation_profile_digest"],"minimum_record_format":t.VERSION}
+                policy,bond,bond_context,expected["sponsorship_repair_profile_digest"]=genesis_bond(record,now=1800000000,algorithm="sha384")
                 state=dict(checked_at=1800000000,context=expected,head=t.head_binding(record),predecessor=None,predecessor_context=None,migration=None)
                 class Adapter:
-                    def resolve(self,**kwargs):return AuthenticatedTrajectoryContext(rfc8785.dumps(state),rfc8785.dumps(keys),b"fixture-anchored-head")
-                result=InstalledTrajectoryVerifier(rfc8785.dumps(expected),Adapter()).verify(rfc8785.dumps(record),now=1800000000,clock_healthy=True)
+                    def resolve(self,**kwargs):return AuthenticatedTrajectoryContext(rfc8785.dumps(state),rfc8785.dumps(keys),b"fixture-anchored-head",
+                        AuthenticatedGenesisSponsorship(record["record_hash"],bond,bond_context))
+                result=InstalledTrajectoryVerifier(rfc8785.dumps(expected),Adapter(),sponsorship_repair_verifier=policy).verify(rfc8785.dumps(record),now=1800000000,clock_healthy=True)
                 self.assertEqual(result.reason,"TRAJECTORY_INVALID" if kind=="Ed25519" else "TRAJECTORY_VERIFIED")
 
     def test_tagged_genesis_and_successor_with_published_signatures(self):
@@ -60,10 +64,14 @@ class TrajectoryTests(unittest.TestCase):
         cases = json.loads(path.read_bytes())["cases"]
         now = 1800000000
         previous = previous_context = None
+        birth = cases[0]["record"]
+        # The published records say nothing about the bond, which a deployment must check too.
+        policy, bond, bond_context, selected = genesis_bond(birth, now=now)
         for case in cases:
             with self.subTest(case=case["id"]):
                 record, expected = case["record"], case["expected"]
-                context = dict(case["trusted_context"], minimum_record_format=t.VERSION)
+                context = dict(case["trusted_context"], minimum_record_format=t.VERSION,
+                               sponsorship_repair_profile_digest=selected)
                 keys = {}
                 for role in ("agent", "oracle"):
                     binding = case[f"{role}_binding"]
@@ -83,9 +91,10 @@ class TrajectoryTests(unittest.TestCase):
                     def resolve(self, **kwargs):
                         return AuthenticatedTrajectoryContext(
                             rfc8785.dumps(state), rfc8785.dumps(keys), b"modeled authenticated fixture head",
+                            AuthenticatedGenesisSponsorship(birth["record_hash"], bond, bond_context),
                         )
 
-                verifier = InstalledTrajectoryVerifier(rfc8785.dumps(context), Adapter())
+                verifier = InstalledTrajectoryVerifier(rfc8785.dumps(context), Adapter(), sponsorship_repair_verifier=policy)
                 raw = rfc8785.dumps(record)
                 result = verifier.verify(raw, now=now, clock_healthy=True)
                 self.assertEqual(result.reason, "TRAJECTORY_VERIFIED")
@@ -126,21 +135,20 @@ class TrajectoryTests(unittest.TestCase):
             unavailable=False
             calls=0
             genesis_binding=None
+            bond=bond_context=None
             def resolve(self,**kwargs):
                 self.calls+=1
                 if self.unavailable:raise TrajectoryStateUnavailable()
                 return AuthenticatedTrajectoryContext(rfc8785.dumps(state),rfc8785.dumps(keys),b"fixture-authenticated-commit-and-unique-head",
-                    genesis_sponsorship=self.genesis_binding)
+                    genesis_sponsorship=self.genesis_binding if self.bond is None else AuthenticatedGenesisSponsorship(
+                        (state["predecessor"] or state["head"])["record_hash"],self.bond,self.bond_context))
         adapter=Adapter()
         verifier=InstalledTrajectoryVerifier(rfc8785.dumps(expected),adapter)
         def verify(record):return verifier.verify(rfc8785.dumps(record),now=now,clock_healthy=True)
-        result=verify(records[0])
-        self.assertEqual(result.reason,"TRAJECTORY_VERIFIED")
-        self.assertEqual(result.record_hash,records[0]["record_hash"])
-        self.assertEqual(result.commit_intent,t.commit_intent(records[0]))
+        self.assertEqual(verify(records[0]).reason,"TRAJECTORY_SPONSORSHIP_REQUIRED")
         from dataclasses import replace
         from kinetic_trust_library.errors import ValidationError
-        from kinetic_trust_library.v3.trajectory import AuthenticatedGenesisSponsorship,_seconds
+        from kinetic_trust_library.v3.trajectory import _seconds
         from kinetic_trust_library.v3.demand_supplier import _digest
         from tests.unit.core.test_v3_sponsorship_repair import fixture as sponsorship_fixture
         sponsorship,opening,bond_context,bond_bytes,bond_body,_=sponsorship_fixture()
@@ -156,8 +164,11 @@ class TrajectoryTests(unittest.TestCase):
         verifier=replace(verifier,expected_context_bytes=rfc8785.dumps(expected),sponsorship_repair_verifier=sponsorship)
         self.assertEqual(verify(records[0]).reason,"TRAJECTORY_INVALID")
         adapter.genesis_binding=AuthenticatedGenesisSponsorship(records[0]["record_hash"],bond_bytes,rfc8785.dumps(bond_context))
-        self.assertEqual(verify(records[0]).reason,"TRAJECTORY_VERIFIED")
-        self.assertTrue(verify(records[0]).genesis_sponsorship.eligible)
+        result=verify(records[0])
+        self.assertEqual(result.reason,"TRAJECTORY_VERIFIED")
+        self.assertEqual(result.record_hash,records[0]["record_hash"])
+        self.assertEqual(result.commit_intent,t.commit_intent(records[0]))
+        self.assertTrue(result.genesis_sponsorship.eligible)
         for start,end,opened in ((birth+1,birth+10,birth),(birth-10,birth,birth-10)):
             bond_body.update(start_time=start,end_time=end)
             opening.update(opened_at=opened,body_digest=_digest(bond_body,"sha256"))
@@ -194,7 +205,9 @@ class TrajectoryTests(unittest.TestCase):
         state.update(head=t.head_binding(records[1]),predecessor=records[0],predecessor_context=expected)
         self.assertEqual(verify(records[1]).reason,"TRAJECTORY_VERIFIED")
         state.update(head=t.head_binding(records[0]),predecessor=None,predecessor_context=None)
-        expected.pop("federated_sponsorship_profile_digest");verifier=original_verifier;adapter.genesis_binding=None
+        expected.pop("federated_sponsorship_profile_digest")
+        policy,adapter.bond,adapter.bond_context,expected["sponsorship_repair_profile_digest"]=genesis_bond(records[0],now=now)
+        verifier=replace(original_verifier,expected_context_bytes=rfc8785.dumps(expected),sponsorship_repair_verifier=policy)
         legacy_shape = json.loads(json.dumps(cases[0]["record"]))
         legacy_shape["oracle_attestation"]["risk_factors"]["moment_criticality"] = 0.1
         seal(legacy_shape)

@@ -18,6 +18,12 @@ from .federated_sponsorship import InstalledFederatedSponsorshipVerifier,Federat
 from .demand_supplier import _digest
 
 
+# Names what a verified record was checked against: its birth, sponsor, generation
+# steps and lineage. Change it when a later Library checks more.
+TRAJECTORY_RULES="trajectory-birth-and-advancement-v1"
+_POLICY_DIGESTS=frozenset({"sponsorship_repair_profile_digest","federated_sponsorship_profile_digest","advancement_profile_digest"})
+
+
 class TrajectoryStateUnavailable(Exception):
     pass
 
@@ -51,6 +57,8 @@ class TrajectoryVerificationResult:
     genesis_federated_sponsorship: FederatedSponsorshipAssessment | None
     # False means rate and location limits were not installed, not that they held.
     continuity_checked: bool
+    # Keep this with the accepted head. A later record needs it back.
+    verification_rules: str | None
 
     def __init__(self,*args,**kwargs):
         raise TypeError("trajectory results are derived by an installed verifier")
@@ -59,7 +67,7 @@ class TrajectoryVerificationResult:
 def _expected(value):
     from . import _trajectory_reference as t
     required={"trusted_level","trusted_profile_digest","expected_agent","expected_zone","expected_chain","minimum_record_format"}
-    if (type(value) is not dict or not required<=set(value) or set(value)-required-{"sponsorship_repair_profile_digest","federated_sponsorship_profile_digest"}
+    if (type(value) is not dict or not required<=set(value) or set(value)-required-_POLICY_DIGESTS
             or type(value["trusted_level"]) is not int or value["trusted_level"] not in (1,2,3)
             or value["minimum_record_format"]!=t.VERSION):
         raise ValidationError("installed native trajectory expectations are invalid")
@@ -68,7 +76,7 @@ def _expected(value):
         raise ValidationError("installed trajectory profile digest does not meet the trusted level")
     for field in ("expected_agent","expected_zone","expected_chain"):
         t.literal(value[field])
-    return {k:v for k,v in value.items() if k not in ("minimum_record_format","sponsorship_repair_profile_digest","federated_sponsorship_profile_digest")}
+    return {k:v for k,v in value.items() if k!="minimum_record_format" and k not in _POLICY_DIGESTS}
 
 
 def _seconds(text):
@@ -119,6 +127,51 @@ def _lineage(generation):
     return "sponsored" if generation<3 else "independent" if generation<7 else "guarantor"
 
 
+# KTP-IDENTITY 8.6: minimum days in each generation before the next step. The RFC
+# publishes no minimum beyond generation 7, so no later step can be shown to hold.
+_MINIMUM_DAYS=(90,90,365,180,180,180,2555)
+
+
+def _advancement_profile(raw):
+    """Parse the resilience floors that a deployment MUST declare."""
+    if type(raw) is not bytes:raise ValidationError("advancement floors must be immutable installed bytes")
+    p=_parse_jcs_object(raw)
+    floors=p.get("minimum_resilience")
+    if (set(p)!={"id","version","formula","minimum_resilience"} or type(p["id"]) is not str or not p["id"]
+            or not _time(p["version"]) or p["version"]==0 or p["formula"]!="generation-advancement-v1"
+            or type(floors) is not list or len(floors)!=len(_MINIMUM_DAYS)):
+        raise ValidationError("invalid installed advancement floors")
+    return tuple(as_decimal(floor,name="minimum resilience",minimum=0) for floor in floors)
+
+
+def _check_advancement(record,previous,evidence,floors):
+    """Require the time, resilience and survival conditions; all three MUST hold."""
+    from . import _trajectory_reference as t
+    leaving=previous["current_state"]["generation"]
+    if leaving>=len(_MINIMUM_DAYS):
+        raise t.InvalidRecord("the RFC publishes no minimum time for this generation step")
+    if (floors is None or type(evidence) is not dict
+            or set(evidence)!={"generation","started_at","as_of","resilience_score","critical_violations"}
+            or type(evidence["generation"]) is not int or evidence["generation"]!=leaving
+            # What was true at the step, not at this check.
+            or evidence["as_of"]!=record["timestamp"]):
+        raise t.InvalidRecord("authenticated evidence for this generation step is unavailable")
+    started=_seconds(evidence["started_at"])
+    before=_seconds(previous["timestamp"])
+    # The predecessor is already in this generation. It begins it as an ordinary first
+    # record, or when its own signed step led into it.
+    begins=(previous["migration_checkpoint"] is None if previous["sequence"]==0
+        else previous["previous_state"]["generation"]!=leaving)
+    if started>before or begins and started!=before:
+        raise t.InvalidRecord("generation start contradicts the predecessor")
+    if _seconds(record["timestamp"])-started<_MINIMUM_DAYS[leaving]*86400:
+        raise t.InvalidRecord("generation step precedes its minimum time")
+    if as_decimal(evidence["resilience_score"],name="resilience score",minimum=0)<floors[leaving]:
+        raise t.InvalidRecord("generation step is below the declared resilience floor")
+    if type(evidence["critical_violations"]) is not int or evidence["critical_violations"]!=0:
+        raise t.InvalidRecord("a CRITICAL violation in this generation bars the step")
+
+
 def _check_continuity(record,previous,limits):
     """Apply KTP-IDENTITY continuity to one adjacent pair of signed records."""
     from . import _trajectory_reference as t
@@ -129,6 +182,8 @@ def _check_continuity(record,previous,limits):
         raise t.InvalidRecord("transaction rate exceeds the configured limit")
     if previous is None:return
     before=previous["current_state"]
+    if before["lineage"]!=_lineage(before["generation"]):
+        raise t.InvalidRecord("lineage stage of the predecessor does not derive from generation")
     # Each generation has its own advancement conditions and minimum time.
     if not 0<=after["generation"]-before["generation"]<=1:
         raise t.InvalidRecord("generation cannot regress or skip between adjacent records")
@@ -148,11 +203,14 @@ class InstalledTrajectoryVerifier:
     sponsorship_repair_verifier: InstalledSponsorshipRepairVerifier | None = None
     federated_sponsorship_verifier: InstalledFederatedSponsorshipVerifier | None = None
     continuity_profile_bytes: bytes | None = None
+    # Without the declared floors no record may move an agent up a generation.
+    advancement_profile_bytes: bytes | None = None
 
     def __post_init__(self):
         if type(self.expected_context_bytes) is not bytes or not callable(getattr(self.adapter,"resolve",None)):
             raise ValidationError("installed trajectory verifier is invalid")
         if self.continuity_profile_bytes is not None:_continuity_profile(self.continuity_profile_bytes)
+        if self.advancement_profile_bytes is not None:_advancement_profile(self.advancement_profile_bytes)
         expected=_parse_jcs_object(self.expected_context_bytes);_expected(expected)
         if "sponsorship_repair_profile_digest" in expected:
             verifier=self.sponsorship_repair_verifier
@@ -171,6 +229,11 @@ class InstalledTrajectoryVerifier:
                 raise ValidationError("selected trajectory cross-zone sponsorship differs from installed profile/zone")
         elif self.federated_sponsorship_verifier is not None:
             raise ValidationError("trajectory cross-zone sponsorship requires an explicit profile binding")
+        if ("advancement_profile_digest" in expected)!=(self.advancement_profile_bytes is not None):
+            raise ValidationError("trajectory advancement floors require an explicit profile binding")
+        if self.advancement_profile_bytes is not None and expected["advancement_profile_digest"]!=_digest(
+                _parse_jcs_object(self.advancement_profile_bytes),"sha384" if expected["trusted_level"]==3 else "sha256"):
+            raise ValidationError("selected trajectory advancement floors differ from the installed profile")
 
     def verify(self, record_bytes: bytes, *, now: int, clock_healthy: bool) -> TrajectoryVerificationResult:
         from . import _trajectory_reference as t
@@ -178,7 +241,7 @@ class InstalledTrajectoryVerifier:
         if type(record_bytes) is not bytes or not _time(now):
             raise ValidationError("trajectory verification requires immutable bytes and trusted time")
         values=dict(reason="TRAJECTORY_UNAVAILABLE",checked_at=now,canonical_record_bytes=None,record_hash=None,
-            commit_intent=None,authenticated_state_bytes=None,trusted_keys_bytes=None,source_evidence_bytes=None,genesis_sponsorship=None,genesis_federated_sponsorship=None,continuity_checked=False)
+            commit_intent=None,authenticated_state_bytes=None,trusted_keys_bytes=None,source_evidence_bytes=None,genesis_sponsorship=None,genesis_federated_sponsorship=None,verification_rules=None,continuity_checked=False)
         def result():
             value=object.__new__(TrajectoryVerificationResult)
             for name,member in values.items():object.__setattr__(value,name,member)
@@ -196,7 +259,7 @@ class InstalledTrajectoryVerifier:
         try:
             state=_parse_jcs_object(source.state_bytes)
             expected=_parse_jcs_object(self.expected_context_bytes)
-            if (set(state)!={"checked_at","context","head","predecessor","predecessor_context","migration"}
+            if (set(state)-{"advancement","predecessor_rules"}!={"checked_at","context","head","predecessor","predecessor_context","migration"}
                     or not _time(state["checked_at"]) or state["checked_at"]!=now
                     or t.canonical(state["context"])!=self.expected_context_bytes):
                 return result()
@@ -221,10 +284,25 @@ class InstalledTrajectoryVerifier:
                         or t.canonical(record["previous_state"])!=t.canonical(previous["current_state"])
                         or t.instant(record["timestamp"])<=t.instant(previous["timestamp"])):
                     raise t.InvalidRecord("trajectory continuity failed")
+                # This pair shows its own birth and steps, not those of earlier records.
+                if previous["sequence"]>0 and state.get("predecessor_rules")!=TRAJECTORY_RULES:
+                    values["reason"]="TRAJECTORY_HISTORY_REQUIRED"
+                    return result()
             limits=None if self.continuity_profile_bytes is None else _continuity_profile(self.continuity_profile_bytes)
             _check_continuity(record,previous,limits)
+            if previous is not None and record["current_state"]["generation"]!=previous["current_state"]["generation"]:
+                floors=None if self.advancement_profile_bytes is None else _advancement_profile(self.advancement_profile_bytes)
+                _check_advancement(record,previous,state.get("advancement"),floors)
             birth=record if record["sequence"]==0 else previous if previous["sequence"]==0 else None
+            # KTP-IDENTITY A.1. Only an approved migration carries a history over.
+            if birth is not None and (birth["action"]["action_type"]!="GENESIS"
+                    or birth["migration_checkpoint"] is None and birth["current_state"]["generation"]!=0):
+                raise t.InvalidRecord("genesis must declare GENESIS and start at generation 0")
             sponsorship_selected=self.sponsorship_repair_verifier is not None or self.federated_sponsorship_verifier is not None
+            if not sponsorship_selected and birth is not None and birth["migration_checkpoint"] is None:
+                # KTP-IDENTITY: a genesis transaction requires a Sponsorship Bond.
+                values["reason"]="TRAJECTORY_SPONSORSHIP_REQUIRED"
+                return result()
             if sponsorship_selected and birth is not None and birth["migration_checkpoint"] is None:
                 binding=source.genesis_sponsorship
                 if (type(binding) is not AuthenticatedGenesisSponsorship or binding.record_hash!=birth["record_hash"]
@@ -279,10 +357,10 @@ class InstalledTrajectoryVerifier:
             if in_sponsorship_provider:raise
             values["reason"]="TRAJECTORY_INVALID"
             return result()
-        values.update(reason="TRAJECTORY_VERIFIED",continuity_checked=limits is not None,canonical_record_bytes=record_bytes,record_hash=evidence["record_hash"],
+        values.update(reason="TRAJECTORY_VERIFIED",verification_rules=TRAJECTORY_RULES,continuity_checked=limits is not None,canonical_record_bytes=record_bytes,record_hash=evidence["record_hash"],
             commit_intent=evidence["commit_intent"],authenticated_state_bytes=source.state_bytes,trusted_keys_bytes=source.trusted_keys_bytes,
             source_evidence_bytes=source.evidence_bytes)
         return result()
 
 
-__all__=["InstalledTrajectoryVerifier","AuthenticatedTrajectoryContext","AuthenticatedGenesisSponsorship","TrajectoryVerificationResult","TrajectoryStateUnavailable"]
+__all__=["TRAJECTORY_RULES","InstalledTrajectoryVerifier","AuthenticatedTrajectoryContext","AuthenticatedGenesisSponsorship","TrajectoryVerificationResult","TrajectoryStateUnavailable"]

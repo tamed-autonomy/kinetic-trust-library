@@ -386,8 +386,12 @@ A cross-zone bond uses the inventory of its selected sponsorship policy instead.
 
 An ended bond still names the accountable sponsor of an agent, without credit, but
 only if it was valid as posted. `RootAssessment.bond_terms_verified` tells which.
-Return the same two facts for an ended bond, a cross-zone one included. Without
-them it establishes no sponsor.
+The Library checks an ended bond as it checks a current one, except for what the end
+itself changed: the parties, the agent's stage, the stake, and the selected cross-zone
+and sponsorship repair policies. A bond that a root opened over its breach limit is
+void, so it never names a sponsor. Both policy Sources must therefore answer for an
+ended bond too, and the authenticator must return the same two facts for one. What
+cannot be confirmed establishes no sponsor.
 
 Person scores use that standing directly; exposure and capacity still establish
 applicable instrument validity but do not rank person instruments. Invalid,
