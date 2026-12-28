@@ -5,7 +5,7 @@ permission. Products still establish remaining ordinary authorization and fence
 all current source state with protected effects. No legacy format is selected.
 """
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Callable, Protocol
 from decimal import Decimal
 from kinetic_trust_library.errors import ValidationError
 from .request_association import InstalledRequestAssociationVerifier,RequestAssociationResult
@@ -31,6 +31,7 @@ from .installed_soul import NativeSoulAssessment
 from .soul import SoulGateState
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .human_eligibility import InstalledHumanEligibilityVerifier, HumanEligibilityResult
+from .hibernation import AuthenticatedHibernationState, HibernationState, advance_hibernation
 from .trust_tier import ZONE_MASS_CEILING, software_trust_tier, tier_allows_action
 from .wire_precision import project_wire_trust, wire_bound, wire_number
 from .native_envelope import declared_supervision_floor
@@ -77,6 +78,8 @@ class NativeEvaluationResult:
     live_reading_bytes: bytes | None
     # Who answered a live Soul veto. Empty when no veto named its authority.
     soul_authorities: tuple[str, ...]
+    # The state after this reading, for the product to store. None when nothing was read.
+    hibernation: HibernationState | None
 
     def __init__(self,*args,**kwargs):
         raise TypeError("native evaluation results are derived by an installed verifier")
@@ -85,16 +88,17 @@ class NativeEvaluationResult:
     def checks_not_installed(self) -> tuple[str, ...]:
         """Name the checks this deployment left out, whatever the result.
 
-        Leaving out ``repair`` or ``ambient`` refuses every action. Each other
-        check is needed only by a deployment that declares or claims it. An
-        absent check says nothing about whether it would pass.
+        Leaving out ``repair``, ``ambient``, ``proof_revocation`` or
+        ``hibernation`` refuses every action. Each other check is needed only by a deployment that declares or
+        claims it. An absent check says nothing about whether it would pass.
         """
         policy = self.verifier
         installed = dict(
             adjudication=policy.adjudication_verifier or policy.adjudication_verifiers,
             ambient=policy.ambient_verifier, boundary=policy.boundary_verifier,
-            federation=policy.federation_verifier, human_eligibility=policy.human_verifier,
+            federation=policy.federation_verifier, hibernation=policy.hibernation_source, human_eligibility=policy.human_verifier,
             normative_demand=policy.normative_demand_verifier,
+            proof_revocation=policy.association_verifier.proof_verifier.revocation_source,
             readiness_threshold=policy.readiness_verifier.threshold_policy, repair=policy.repair_verifier)
         return tuple(name for name, value in installed.items() if not value)
 
@@ -120,6 +124,8 @@ class InstalledNativeEvaluationVerifier:
     human_verifier: InstalledHumanEligibilityVerifier | None = None
     # Exact authenticated requesters, other than the acting agent, that are software.
     software_requesters: tuple[str, ...] = ()
+    # Called with actor, zone and evaluated_at. Without it no software may act.
+    hibernation_source: Callable[..., AuthenticatedHibernationState | None] | None = None
 
     def __post_init__(self):
         if (type(self.association_verifier) is not InstalledRequestAssociationVerifier
@@ -193,6 +199,8 @@ class InstalledNativeEvaluationVerifier:
         if (type(self.software_requesters) is not tuple or len(set(self.software_requesters))!=len(self.software_requesters)
                 or any(type(name) is not str or not name or name.lower().startswith("person:") for name in self.software_requesters)):
             raise ValidationError("software requesters must be distinct identities and never a person")
+        if self.hibernation_source is not None and not callable(self.hibernation_source):
+            raise ValidationError("hibernation requires an installed source")
         human=self.human_verifier
         if human is not None and (type(human) is not InstalledHumanEligibilityVerifier
                 or human.deployment_profile_bytes!=deployment
@@ -262,6 +270,7 @@ class InstalledNativeEvaluationVerifier:
         human=None
         live_reading=None
         soul_authorities=()
+        hibernation=None
         def result(reason,supervision="silent_veto",expiry=None):
             readiness_input_digests=None
             if readiness is not None:
@@ -275,10 +284,12 @@ class InstalledNativeEvaluationVerifier:
                 ("association",association),("readiness",readiness),("expires_at",expiry),("adjudication",adjudication),
                 ("adjudications",adjudications),("boundary",boundary),("repair",repair),("ambient",ambient),("federation",federation),
                 ("normative_demand",normative_demand),("human",human),("readiness_input_digests",readiness_input_digests),
-                ("live_reading_bytes",live_reading),("soul_authorities",soul_authorities)):
+                ("live_reading_bytes",live_reading),("soul_authorities",soul_authorities),("hibernation",hibernation)):
                 object.__setattr__(value,name,member)
             return value
         if association.reason!=("RB_BOUND" if existing_association is None else "RB_CURRENT"):return result(association.reason)
+        # Trust Proof section 4: missing current revocation state MUST prevent use.
+        if self.association_verifier.proof_verifier.revocation_source is None:return result("PROOF_REVOCATION_REQUIRED")
         actual=_parse_jcs_object(association.canonical_request_bytes)
         # KTP-CORE 6.7: Soul is the first substantive gate once the request is bound.
         # Only an established stop returns here. A reading that could not be used
@@ -288,6 +299,7 @@ class InstalledNativeEvaluationVerifier:
             software,software_failure=self._read_software(actual,now)
             if software_failure in _SOUL_STOPS:
                 soul_authorities=_vetoing_authorities(software)
+                hibernation,_=self._read_hibernation(actual,now,None,soul_clear=False)
                 return result(software_failure)
         if self.boundary_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
@@ -472,7 +484,7 @@ class InstalledNativeEvaluationVerifier:
         # The rest of the live reading depends on the gates above.
         if claims["ktp"].get("subject_kind") == "software_agent":
             if software_failure is None:
-                software_failure, live_reading = self._software_gate(
+                software_failure, live_reading, hibernation = self._software_gate(
                     software, actual, claims["ktp"], now, projected["supervision"], federation)
             failure = software_failure
             if failure is not None:
@@ -543,19 +555,20 @@ class InstalledNativeEvaluationVerifier:
     def _software_gate(self, reading, actual, proof, now, supervision, federation):
         """Check the rest of a reading whose Soul gate is clear.
 
-        Return ``(reason, reading bytes)``. The reading is given once it is
-        known to describe this operation, so a refusal can show its numbers.
+        Return ``(reason, reading bytes, hibernation state)``. The last two are
+        given once the reading is known to describe this operation, so a refusal
+        can show its numbers and the product can store the state.
         """
-        live = None
+        live = hibernation = None
         try:
             core, action_class = reading
             _, operation_digest, deployment_digest = self._software_scope(actual)
             deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
             standing = core.standing_assessment
             if type(standing) is not NativeStandingAssessment or not standing.resilience_history_verified:
-                return "SOFTWARE_HISTORY_REQUIRED", live
+                return "SOFTWARE_HISTORY_REQUIRED", live, hibernation
             if _admission(standing.federation) != _admission(federation):
-                return "SOFTWARE_ADMISSION_REQUIRED", live
+                return "SOFTWARE_ADMISSION_REQUIRED", live, hibernation
             demand = core.classified_demand
             if (standing.evaluated_at != now
                     or standing.operation_digest != operation_digest
@@ -567,11 +580,17 @@ class InstalledNativeEvaluationVerifier:
                     or demand.classification_profile_id != actual["classification_profile"]["id"]
                     or demand.classification_profile_digest != actual["classification_profile"]["digest"]
                     or wire_bound(demand.demand, up=True) != Decimal(str(actual["demand"]["value"]))):
-                return "SOFTWARE_CORE_BINDING", live
+                return "SOFTWARE_CORE_BINDING", live, hibernation
             # KTP-CORE 6.7 checks capacity, then the margin, before the tier.
             live, written, relation, floor = _live_reading(core, _parse_jcs_object(deployment), now)
+            hibernation, unread = self._read_hibernation(
+                actual, now, None if written is None else written.effective_trust, soul_clear=True)
             if relation != "within" or floor == "silent_veto" or proof["e_trust"] is None:
-                return "TRUST_INSUFFICIENT", live
+                return "TRUST_INSUFFICIENT", live, hibernation
+            if unread is not None:
+                return unread, live, hibernation
+            if hibernation.hibernating and not tier_allows_action("hibernation", action_class):
+                return "SOFTWARE_HIBERNATING", live, hibernation
             # The signed proof and the live reading must each open the tier.
             ceilings = {item["ceiling"]: item["value"] for item in proof["applicable_ceilings"]}
             tiers = (
@@ -581,13 +600,28 @@ class InstalledNativeEvaluationVerifier:
                                     generation=_parse_jcs_object(standing.authenticated_body_bytes)["generation"],
                                     zone_ceiling=dict(standing.base.ceilings).get(ZONE_MASS_CEILING)))
             if not all(tier_allows_action(tier, action_class) for tier in tiers):
-                return "SOFTWARE_TIER_RESTRICTED", live
+                return "SOFTWARE_TIER_RESTRICTED", live, hibernation
             # Conditions may have worsened since this geometry was evaluated.
             if _LEVELS.index(floor) > _LEVELS.index(supervision):
-                return "SOFTWARE_SUPERVISION_RAISED", live
+                return "SOFTWARE_SUPERVISION_RAISED", live, hibernation
         except (ValidationError, TypeError, ValueError, KeyError):
-            return "SOFTWARE_CORE_BINDING", live
-        return None, live
+            return "SOFTWARE_CORE_BINDING", live, hibernation
+        return None, live, hibernation
+
+    def _read_hibernation(self, actual, now, effective_trust, *, soul_clear):
+        """Advance the stored state by this reading. Return ``(state, None)`` or ``(None, reason)``."""
+        if self.hibernation_source is None:
+            return None, "HIBERNATION_POLICY_REQUIRED"
+        agent = dict(actor=actual["actor"], zone=self.readiness_verifier.readiness_verifier.receiving_zone)
+        try:
+            stored = consult("hibernation", self.hibernation_source, **agent, evaluated_at=now)
+        except ValidationError:
+            stored = None
+        if (type(stored) is not AuthenticatedHibernationState or type(stored.previous) is not HibernationState
+                or type(stored.checked_at) is not int or stored.checked_at != now or stored.previous.read_at > now
+                or any(getattr(stored, name) != value for name, value in agent.items())):
+            return None, "HIBERNATION_UNAVAILABLE"
+        return advance_hibernation(stored.previous, effective_trust=effective_trust, soul_clear=soul_clear, now=now), None
 
 
 def _live_reading(core, deployment, now):

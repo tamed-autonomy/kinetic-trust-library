@@ -35,6 +35,18 @@ def history(*groups):
             for group, (count, friction, category, risk) in enumerate(groups) for index in range(count)]
 
 
+def never_revoked(*, issuer, zone, jti, evaluated_at):
+    """Model a current revocation list that holds no proof."""
+    from kinetic_trust_library import AuthenticatedProofStatus
+    return AuthenticatedProofStatus(issuer, zone, jti, evaluated_at, False)
+
+
+def never_hibernated(*, actor, zone, evaluated_at):
+    """Model the stored state of an agent whose score was never below 22."""
+    from kinetic_trust_library import AuthenticatedHibernationState, HibernationState
+    return AuthenticatedHibernationState(actor, zone, evaluated_at, HibernationState(False, None, evaluated_at - 5))
+
+
 class NativeDeployment:
     def __init__(self, *, edit=None, thresholds=dict(veto=0, assisted_floor=.05, metacognitive_floor=.1, allow=.2),
                  federated=False, level=2, generation=7, requester=None, human_level=None):
@@ -95,6 +107,9 @@ class NativeDeployment:
         from tests.unit.core._v3_breach_fixture import breach_free_zone
         self.zone = breach_free_zone(self.operation, self.deployment, now=NOW, zone=ZONE)
         self.live_breach = None
+        self.hibernation = None  # The stored state; an agent that never hibernated by default.
+        self.revoked = False
+        self.live_revoked = False  # Whether the proof is revoked once it is issued.
         self.instrument = None
         self.instrument_bytes = None  # Replaces the encoded instrument when set.
         self.instrument_events = ()
@@ -297,12 +312,15 @@ class NativeDeployment:
         import rfc8785
         from kinetic_trust_library.v3.complete_proof_verifier import InstalledProofVerifier
         from kinetic_trust_library.v3.native_proof_profile import RootProofBinding, native_schema_bundle
+
+        def revocations(**question):
+            return replace(never_revoked(**question), revoked=self.revoked)
         key = dict(self.key, issuer="https://oracle.example.com", zone=ZONE, role="trust-proof-oracle")
         return InstalledProofVerifier(
             native_schema_bundle(), rfc8785.dumps({key["kid"]: key}), rfc8785.dumps(dict(
                 issuer=key["issuer"], audience=self.operation["audience"], zone=ZONE, subject=self.operation["actor"],
                 subject_kind="software_agent", required_ceilings={}, ring_depth=0)),
-            ("EdDSA",), RootProofBinding(roots, ZONE, self.no_credit_reason(roots)))
+            ("EdDSA",), RootProofBinding(roots, ZONE, self.no_credit_reason(roots)), revocation_source=revocations)
 
     @staticmethod
     def no_credit_reason(roots):
@@ -387,7 +405,9 @@ class NativeDeployment:
         from tests.unit.core._v3_declaration_fixture import fixture_boundary
 
         claims, classified = self.claims()
+        self.revoked = False
         self.issued = self.issue(claims)
+        self.revoked = self.live_revoked
         if self.live_breach is not None:
             self.zone.repair_state["breaches"].append(self.live_breach)
         compact = self.issued.compact
@@ -419,6 +439,11 @@ class NativeDeployment:
             def assess(self, operation_bytes, *, evaluated_at):
                 return fixture.core(live=True)[0], fixture.action_class
 
+        def hibernation(**question):
+            fixture.asked_hibernation = question
+            stored = never_hibernated(**question)
+            return stored if fixture.hibernation is None else replace(stored, previous=fixture.hibernation)
+
         boundary_state = fixture_boundary(self.deployment, self.operation, NOW).authenticated_state_bytes
 
         class Boundary:
@@ -434,7 +459,7 @@ class NativeDeployment:
             boundary_verifier=InstalledBoundaryVerifier(self.raw, Boundary(), "sha256"),
             repair_verifier=self.zone.repair, ambient_verifier=self.zone.ambient,
             federation_verifier=self.federation, software_source=Software(),
-            human_verifier=self.human, software_requesters=self.software_requesters)
+            human_verifier=self.human, software_requesters=self.software_requesters, hibernation_source=hibernation)
         if change_policy is not None:
             policy = change_policy(policy)
         association = rfc8785.dumps(dict(

@@ -532,6 +532,51 @@ KTP-CRYPTO also asks for hybrid signatures at Level 3. The RFC does not say how
 these records carry one, so this Library supplies hybrid signatures for the Trust
 Proof only.
 
+## Revoked proofs
+
+An Oracle can revoke a Trust Proof before it expires. Install `revocation_source`
+on `InstalledProofVerifier`. The verifier calls it with the proof's `issuer`,
+`zone` and `jti` and with `evaluated_at`, and expects an `AuthenticatedProofStatus`
+for exactly that proof and time. A proof that was never revoked is answered with
+`revoked=False`, even if the source has not seen it before.
+
+- A revoked proof fails stage 7 with `TP_PROOF_REVOKED`. The issuer checks this
+  too, before it signs.
+- A missing, stale or mismatched answer fails with `TP_REVOCATION_STATE`, because
+  Trust Proof section 4 says missing revocation state MUST prevent use.
+- `InstalledNativeEvaluationVerifier` refuses every action with
+  `PROOF_REVOCATION_REQUIRED` when its proof verifier has no source. A proof
+  verifier used alone, without a source, checks no revocation.
+
+The RFC publishes no stage reason for a revoked proof. Both reasons are this
+package's own and come after every published check of stages 1 to 7. The source
+authenticates the Oracle's list, and must keep an entry until the proof expires.
+Broadcasting a revocation, telling the agent and logging it stay with the product.
+
+## Hibernation
+
+A score below 22 puts an agent in Hibernation, where only a heartbeat may pass.
+Leaving it takes 24 or more for at least 60 seconds without a Soul veto. One score
+cannot show that, so keep one `HibernationState` per agent and zone:
+
+- Start a new agent with `HibernationState(False, None, <now>)`.
+- Call `advance_hibernation` at every reading and store its answer. Pass
+  `effective_trust=None` when the score could not be measured.
+- Install `hibernation_source` on `InstalledNativeEvaluationVerifier`. It receives
+  `actor`, `zone` and `evaluated_at` and returns an `AuthenticatedHibernationState`
+  with the last stored state. It vouches that no later reading was below 22.
+- The evaluator advances the state itself. Store `NativeEvaluationResult.hibernation`
+  when it is not None, also after a refusal.
+
+An agent still in Hibernation gets `SOFTWARE_HIBERNATING` for anything but a
+heartbeat. Without a source the reason is `HIBERNATION_POLICY_REQUIRED`, and with
+an unusable answer `HIBERNATION_UNAVAILABLE`.
+
+The RFC does not define "sustained". Here, two readings more than 10 seconds apart
+start the minute again, because that is the longest life of a Trust Proof. The
+RFC's optional two-point hysteresis at the other tier boundaries is not applied.
+This covers software only, as the RFC's text does.
+
 ## Live proof keys and rotation
 
 An Oracle signing key may be valid for at most two calendar years: until the same

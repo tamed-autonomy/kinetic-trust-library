@@ -43,6 +43,7 @@ from .installed_environment import AuthenticatedEnvironmentEvidence, InstalledEn
 from .installed_ambient_repair import AuthenticatedAmbientContext, InstalledAmbientRepairVerifier
 from .installed_repair import HARD_ENTRIES, AuthenticatedRepairContext, InstalledRepairVerifier
 from .soul import SoulGateState
+from .hibernation import AuthenticatedHibernationState, HibernationState, advance_hibernation
 from .installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
 from .installed_demand import (
     AuthenticatedDemandEvidence, DemandVerificationAdapter, DemandVerificationFailure,
@@ -75,8 +76,8 @@ from .person_claims import NativePersonClaimsSource
 from .native_issuance import InstalledProofIssuer, IssuedProof
 from .native_proof_profile import RootProofBinding, native_schema_bundle
 from .complete_proof_verifier import (
-    AuthenticatedProofKeys, InstalledProofVerifier, InstalledSchemaBundle,
-    ProofVerificationResult,
+    AuthenticatedProofKeys, AuthenticatedProofStatus, InstalledProofVerifier,
+    InstalledSchemaBundle, ProofVerificationResult,
 )
 from .proof_expiry import InstalledProofExpiryVerifier
 from .threshold_assurance import (
@@ -226,6 +227,7 @@ __all__ = (
     "AuthenticatedEnvironmentEvidence", "InstalledEnvironmentVerifier",
     "AuthenticatedAmbientContext", "InstalledAmbientRepairVerifier", "HARD_ENTRIES",
     "AuthenticatedRepairContext", "InstalledRepairVerifier", "SoulGateState",
+    "AuthenticatedHibernationState", "HibernationState", "advance_hibernation",
     "AuthenticatedSoulResponse", "InstalledSoulVerifier", "AuthenticatedDemandEvidence",
     "DemandVerificationAdapter", "DemandVerificationFailure", "InstalledDemandVerifier",
     "DemandClassificationAdapter", "InstalledDemandClassifier",
@@ -242,11 +244,12 @@ __all__ = (
     "NativeCoreContext", "NativeCoreProjection", "project_classified_native_core",
     "NativeEnvelopeThresholds", "project_comparable_envelope", "NativeCoreClaimsSource",
     "NativePersonClaimsSource", "InstalledProofIssuer", "IssuedProof", "RootProofBinding",
-    "native_schema_bundle", "AuthenticatedProofKeys", "InstalledProofVerifier",
-    "InstalledSchemaBundle", "ProofVerificationResult", "InstalledProofExpiryVerifier",
-    "AuthenticatedThresholdParticipation", "InstalledThresholdPolicy", "Level3ThresholdBinding",
-    "ThresholdBinding", "ThresholdParticipationSource", "FrostTranscript",
-    "FrostTranscriptSource", "frost_participation_message", "install_frost_ed25519_policy",
+    "native_schema_bundle", "AuthenticatedProofKeys", "AuthenticatedProofStatus",
+    "InstalledProofVerifier", "InstalledSchemaBundle", "ProofVerificationResult",
+    "InstalledProofExpiryVerifier", "AuthenticatedThresholdParticipation",
+    "InstalledThresholdPolicy", "Level3ThresholdBinding", "ThresholdBinding",
+    "ThresholdParticipationSource", "FrostTranscript", "FrostTranscriptSource",
+    "frost_participation_message", "install_frost_ed25519_policy",
     # One request: binding, geometry, readiness and the evaluator.
     "InstalledRequestAssociationVerifier", "RequestContextFailure",
     "AssociationGeometryCarrier", "AuthenticatedExistingAssociation",
