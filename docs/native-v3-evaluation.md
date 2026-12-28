@@ -102,7 +102,8 @@ of KTP-CORE 6.7:
 
 `NativeEvaluationResult.live_reading_bytes` holds the numbers behind that result:
 `evaluated_at`, `undefined_inputs` and, when capacity is known, `risk` and a
-`capacity` with the same members as the geometry's. Record it with every refusal.
+`capacity` with the same members as the geometry's. `risk` and `E` are rounded as in
+the proof and the geometry, so equal inputs give equal numbers. Record it with every refusal.
 `canonical_geometry_bytes` is signed evidence from an earlier moment and can still
 show a pass. The value is `None` when a check stopped the evaluation before the
 reading was used.
@@ -209,7 +210,8 @@ coordinates, `not_before`, `not_after`, and `revoked: false`. Assessor and decis
 purposes are respectively `ktp-readiness-attestation-v1` and
 `ktp-readiness-decision-v1`. An Ed25519 or Ed448 key with a non-canonical encoding
 or of small order is refused, because anyone could sign with it. The same check
-covers Trust Proof, trajectory and privacy keys.
+covers Trust Proof, trajectory and privacy keys. An encoding that is no point on the
+curve is refused too, since it can never verify a signature.
 
 `InstalledReadinessDecisionVerifier(readiness_verifier, proof_verifier,
 threshold_policy=None)` cannot be built at Level 2 or 3 without a

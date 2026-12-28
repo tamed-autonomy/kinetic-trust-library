@@ -73,6 +73,25 @@ class WeakKeyTests(unittest.TestCase):
             with self.subTest(name), self.assertRaises(ValueError):
                 load_key_binding({"weak": self.key(curve, public)}, self.token(b"signature"))
 
+    def test_an_encoding_that_is_no_point_on_the_curve_is_refused(self):
+        """Half of all values of y belong to no point. Such a key can never verify anything."""
+        from kinetic_trust_library.v3._jws_keys import load_key_binding
+        from kinetic_trust_library.v3.trust_proof_signature import trust_proof_signature_valid
+        # Known good: the base point's y, from RFC 8032 (5.1 and 5.2).
+        base25519 = 46316835694926478169428394003475163141307993866256225615783033603165251855960
+        base448 = 298819210078481492676017930443930673437544040154080242095928241372331506189835876003536878655418784733982303233503462500531545062832660
+        for curve, size, prime, good, no_point in (("Ed25519", 32, P25519, base25519, (2, 7, 8)), ("Ed448", 57, P448, base448, (2, 6, 10))):
+            for y in (good, prime - good):
+                load_key_binding({"weak": self.key(curve, point(y, size=size))}, self.token(b"signature"))
+            for y in no_point:
+                for sign in (0, 1):
+                    raw = point(y, sign=sign, size=size)
+                    with self.subTest(curve=curve, y=y, sign=sign):
+                        with self.assertRaises(ValueError):
+                            load_key_binding({"weak": self.key(curve, raw)}, self.token(b"signature"))
+                        self.assertFalse(trust_proof_signature_valid(
+                            self.token(anyones_signature(curve)), algorithm="EdDSA", trusted_key=self.key(curve, raw)))
+
     def test_a_signature_made_without_a_private_key_is_refused(self):
         from kinetic_trust_library.v3._jws_keys import load_key_binding
         from kinetic_trust_library.v3._readiness_crypto import verify_jws

@@ -36,6 +36,21 @@ class LostCapacityTests(unittest.TestCase):
         # The geometry is still the signed evidence from before the change.
         self.assertEqual(json.loads(result.canonical_geometry_bytes)["capacity"]["E"], 30)
 
+    def test_the_reading_and_the_geometry_write_the_same_numbers(self):
+        """The same inputs give the same risk and E, so the two records can be compared."""
+        from tests.unit.core._v3_native_fixture import NativeDeployment, history
+        for step in range(1, 9):
+            native = NativeDeployment()
+            native.history, native.demand = history((97, 0.913, "CRISIS", 0.997)), 5
+            native.stress = {name: 1 / (6 + step + place) for place, name in enumerate(native.deployment["risk_factors"])}
+            result = native.evaluate()
+            with self.subTest(step=step):
+                self.assertEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
+                geometry = json.loads(result.canonical_geometry_bytes)
+                self.assertEqual(self.reading(result)["capacity"], geometry["capacity"])
+                proof = json.loads(result.association.proof_verification.authenticated_payload_bytes)["ktp"]
+                self.assertEqual(self.reading(result)["risk"], proof["r"])
+
     def test_a_margin_at_the_veto_line_is_insufficient_trust(self):
         result = self.evaluate(stress=.2)
         self.assertEqual(result.reason, "TRUST_INSUFFICIENT")

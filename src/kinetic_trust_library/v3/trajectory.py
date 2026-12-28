@@ -16,7 +16,7 @@ from .root_lifecycle import _time
 from .sponsorship_repair import InstalledSponsorshipRepairVerifier,SponsorshipRepairAssessment
 from .federated_sponsorship import InstalledFederatedSponsorshipVerifier,FederatedSponsorshipAssessment
 from .demand_supplier import _digest
-from .trust_proof_time import MAX_ORACLE_KEY_SECONDS
+from .trust_proof_time import oracle_key_life_allowed
 
 
 # Names what a verified record was checked against: its birth, sponsor, generation
@@ -100,7 +100,7 @@ def _integrity(record,expected,keys,now):
     for key,instant in ((agent_key,event),(oracle_key,attested)):
         if not key["not_before"]<=instant<key["not_after"]:
             raise t.InvalidRecord("signature is outside its trusted key/role interval")
-    if oracle_key["not_after"]-oracle_key["not_before"]>MAX_ORACLE_KEY_SECONDS:
+    if not oracle_key_life_allowed(oracle_key["not_before"],oracle_key["not_after"]):
         raise t.InvalidRecord("an Oracle signing key is limited to two years")
     return evidence
 

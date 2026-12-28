@@ -32,7 +32,7 @@ from .soul import SoulGateState
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .human_eligibility import InstalledHumanEligibilityVerifier, HumanEligibilityResult
 from .trust_tier import ZONE_MASS_CEILING, software_trust_tier, tier_allows_action
-from .wire_precision import wire_bound, wire_floor, wire_number
+from .wire_precision import project_wire_trust, wire_bound, wire_number
 from .native_envelope import declared_supervision_floor
 from ._source_outage import consult
 from .execution_observation import _name
@@ -569,8 +569,7 @@ class InstalledNativeEvaluationVerifier:
                     or wire_bound(demand.demand, up=True) != Decimal(str(actual["demand"]["value"]))):
                 return "SOFTWARE_CORE_BINDING", live
             # KTP-CORE 6.7 checks capacity, then the margin, before the tier.
-            capacity = core.capacity
-            live, relation, floor = _live_reading(core, _parse_jcs_object(deployment), now)
+            live, written, relation, floor = _live_reading(core, _parse_jcs_object(deployment), now)
             if relation != "within" or floor == "silent_veto" or proof["e_trust"] is None:
                 return "TRUST_INSUFFICIENT", live
             # The signed proof and the live reading must each open the tier.
@@ -578,7 +577,7 @@ class InstalledNativeEvaluationVerifier:
             tiers = (
                 software_trust_tier(proof["e_trust"], risk=proof["r"], generation=proof["generation"],
                                     zone_ceiling=ceilings.get(ZONE_MASS_CEILING)),
-                software_trust_tier(wire_floor(capacity.measured_effective_trust), risk=wire_bound(core.risk.measured_risk, up=True),
+                software_trust_tier(written.effective_trust, risk=written.risk,
                                     generation=_parse_jcs_object(standing.authenticated_body_bytes)["generation"],
                                     zone_ceiling=dict(standing.base.ceilings).get(ZONE_MASS_CEILING)))
             if not all(tier_allows_action(tier, action_class) for tier in tiers):
@@ -592,10 +591,11 @@ class InstalledNativeEvaluationVerifier:
 
 
 def _live_reading(core, deployment, now):
-    """Return the reading for the record, its capacity relation and its supervision floor.
+    """Return the reading for the record, its written numbers, capacity relation and supervision floor.
 
-    ``capacity`` has the members and rounding of the geometry's own ``capacity``.
-    It is left out, with the risk, when a missing input leaves it unknown.
+    ``capacity`` has the members of the geometry's own ``capacity``. Risk and E
+    are written as a proof writes them, so equal inputs give equal numbers.
+    Both are left out when a missing input leaves capacity unknown.
     """
     import rfc8785
     if core.risk is None or core.capacity is None:
@@ -604,14 +604,16 @@ def _live_reading(core, deployment, now):
         dict(name=item.input, layer=item.layer, state=item.state) for item in core.risk.undefined_inputs])
     capacity = core.capacity
     if not capacity.capacity_known:
-        return rfc8785.dumps(reading), None, "silent_veto"
-    demand, trust = wire_bound(capacity.demand, up=True), wire_floor(capacity.measured_effective_trust)
+        return rfc8785.dumps(reading), None, None, "silent_veto"
+    written = project_wire_trust(core.standing.base_trust, core.risk, weights={
+        name: factor["weight"] for name, factor in deployment["risk_factors"].items()})
+    demand, trust = wire_bound(capacity.demand, up=True), written.effective_trust
     relation = "zero" if trust == 0 else "over" if demand > trust else "within"
     reading.update(
-        risk=wire_number(wire_bound(core.risk.measured_risk, up=True)),
+        risk=wire_number(written.risk),
         capacity=dict(A=wire_number(demand), E=wire_number(trust), unit="urn:ktp:unit:action-risk-points",
                       capacityKnown=True, relation=relation))
-    return rfc8785.dumps(reading), relation, declared_supervision_floor(
+    return rfc8785.dumps(reading), written, relation, declared_supervision_floor(
         deployment, demand=demand, decision_capacity=trust, capacity_known=True)
 
 

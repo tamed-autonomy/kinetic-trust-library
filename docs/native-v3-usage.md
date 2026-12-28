@@ -433,9 +433,11 @@ action is refused with `SOFTWARE_TIER_RESTRICTED`. A person needs the risk
 condition but not the generation or zone condition; pass the measured risk as
 `zone_risk` to `assess_person_tier_and_capacity`.
 That function reports `TRUST_INSUFFICIENT` when a person has no operational trust
-left, even for an act without risk. It accepts all five signed act kinds. A
+left, even for an act without risk. It checks capacity before the tier, so an act that
+fails both is `TRUST_INSUFFICIENT`. It accepts all five signed act kinds. A
 contested decision depends on neither check, because KTP-CORE 5.1.1 never makes
-standing a condition for explanation, correction or review.
+standing a condition for explanation, correction or review. Pass `None` for its
+measurements; the function reads none of them and reports `None` for the tier and capacity.
 
 Three points follow this Library's reading, because the RFC is not settled:
 
@@ -521,7 +523,9 @@ Proof only.
 
 ## Live proof keys and rotation
 
-An Oracle signing key may be valid for at most two years (731 days). A proof signed
+An Oracle signing key may be valid for at most two calendar years: until the same
+UTC date and time two years after `not_before`. A key that starts on 29 February ends
+by 28 February. That leap-day rule is this Library's choice. A proof signed
 with a longer-lived key is refused as `TP_TIME`, and a trajectory attestation as
 `TRAJECTORY_INVALID`. Agent keys have no such limit: they follow the agent.
 

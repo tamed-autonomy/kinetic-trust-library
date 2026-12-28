@@ -27,11 +27,12 @@ def public_key(key):
     """Load one trusted JWK. Raise ValueError when its public key cannot be used.
 
     Refuse point encodings that are non-canonical or of small order: with such
-    a key, anyone can make a signature that verifies.
+    a key, anyone can make a signature that verifies. Refuse one that is no point
+    on the curve too, since it can never verify a signature.
     """
     from cryptography.hazmat.primitives.asymmetric import ec, ed25519, ed448
     from kinetic_trust_library._signature_shapes import (
-        _PublicKeyShapeError, validate_ed25519_public_key, validate_ed448_public_key)
+        _PublicKeyShapeError, require_ed25519_curve_point, validate_ed25519_public_key, validate_ed448_public_key)
     algorithm,curve=key.get("alg"),key.get("crv")
     if algorithm in ("ES256","ES384") and key.get("kty")=="EC":
         size=32 if algorithm=="ES256" else 48
@@ -44,7 +45,10 @@ def public_key(key):
     if algorithm=="EdDSA" and key.get("kty")=="OKP" and curve in ("Ed25519","Ed448"):
         raw=unb64(key.get("x"))
         try:
-            (validate_ed25519_public_key if curve=="Ed25519" else validate_ed448_public_key)(raw)
+            if curve=="Ed448":validate_ed448_public_key(raw)
+            else:
+                validate_ed25519_public_key(raw)
+                require_ed25519_curve_point(raw)
         except _PublicKeyShapeError as error:
             raise ValueError(str(error)) from error
         return (ed25519.Ed25519PublicKey if curve=="Ed25519" else ed448.Ed448PublicKey).from_public_bytes(raw)
