@@ -96,7 +96,9 @@ class NativeDeployment:
         self.zone = breach_free_zone(self.operation, self.deployment, now=NOW, zone=ZONE)
         self.live_breach = None
         self.instrument = None
+        self.instrument_bytes = None  # Replaces the encoded instrument when set.
         self.instrument_events = ()
+        self.posting = {}  # What the registry established when the bond was posted.
         self.sponsor = None
         self.human = None
         self.human_claims = None
@@ -212,19 +214,19 @@ class NativeDeployment:
         from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
         from kinetic_trust_library.v3.installed_root import AuthenticatedRootInstrument, InstalledRootVerifier
         events, bonded = self.instrument_events, self.instrument is not None and self.instrument["kind"] == "sponsorship_bond"
+        posting = dict(dict(issuer_zone=ZONE, sponsor_ial=3, sponsor_commitments=()), **self.posting) if bonded else {}
 
         class Registry:
             def verify(self, evidence, **kwargs):
-                return AuthenticatedRootInstrument(
-                    evidence, events, issuer_zone=ZONE if bonded else None, sponsor_ial=3 if bonded else None,
-                    sponsor_commitments=() if bonded else None)
+                return AuthenticatedRootInstrument(evidence, events, **posting)
 
         facts = dict(context_bytes=rfc8785.dumps(dict(
             subject=self.operation["actor"], subject_profile="software", generation=self.generation, lineage=self.lineage,
             hop_bound=self.deployment["external_root"]["hop_bound"], deployment_digest=digest(self.deployment))),
             evaluated_at=NOW)
         candidates = () if self.instrument is None else (
-            InstalledRootVerifier(Registry(), "sha256").evaluate(rfc8785.dumps(self.instrument), **facts),)
+            InstalledRootVerifier(Registry(), "sha256").evaluate(
+                self.instrument_bytes or rfc8785.dumps(self.instrument), **facts),)
         return select_assessed_roots(candidates, algorithm="sha256", **facts)
 
     def core(self, *, live=False):

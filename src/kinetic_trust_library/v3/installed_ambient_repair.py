@@ -210,13 +210,6 @@ class InstalledAmbientRepairVerifier:
         if any(not _time(value) for value in current["prior_stock_by_class"].values()):raise ValidationError("class stock must be an exact breach count")
         if sum((count*_rational(profile["entry_classes"][name]["weight"]) for name,count in current["prior_stock_by_class"].items()),Fraction(0))!=_rational(current["prior_stock"]):
             raise ValidationError("class stocks differ from the carried zone stock")
-        capacity=project_repair_capacity(declared_capacity=None if profile["declared_capacity"] is None else _rational(profile["declared_capacity"]),
-            windows=tuple(windows),repairer_interval=_rational(profile["repairer_interval"]),prior_hard_times=tuple(prior),accountable_roots=state["accountable_roots"],
-            open_stock=_rational(current["prior_stock"]))
-        class_capacities=project_capacity_by_class(capacity,
-            declared_by_class={name:None if entry["declared_capacity"] is None else _rational(entry["declared_capacity"]) for name,entry in profile["entry_classes"].items()},
-            classes_by_window=tuple(classes_by_window),backlog_by_window=tuple(backlog_by_window),accountable_roots=state["accountable_roots"],
-            open_stock_by_class=current["prior_stock_by_class"])
         arrivals=[];arrivals_by_class={name:[] for name in profile["entry_classes"]}
         for item in current["arrivals"]:
             if (type(item) is not dict or set(item)!={"lineage","counts"} or type(item["counts"]) is not dict
@@ -224,6 +217,18 @@ class InstalledAmbientRepairVerifier:
                 raise ValidationError("invalid actual lineage breach aggregate")
             arrivals.append((item["lineage"],sum((count*_rational(profile["entry_classes"][name]["weight"]) for name,count in item["counts"].items()),Fraction(0))))
             for name in arrivals_by_class:arrivals_by_class[name].append((item["lineage"],item["counts"].get(name,0)))
+        # What is open now: carried stock, plus arrivals, less what an anchored record closed.
+        open_by_class={name:current["prior_stock_by_class"][name]+sum(count for _,count in arrivals_by_class[name])-last_class_closure[name]
+            for name in profile["entry_classes"]}
+        if any(count<0 for count in open_by_class.values()):raise ValidationError("anchored closure cannot exceed open breach stock")
+        open_stock=sum((count*_rational(profile["entry_classes"][name]["weight"]) for name,count in open_by_class.items()),Fraction(0))
+        capacity=project_repair_capacity(declared_capacity=None if profile["declared_capacity"] is None else _rational(profile["declared_capacity"]),
+            windows=tuple(windows),repairer_interval=_rational(profile["repairer_interval"]),prior_hard_times=tuple(prior),accountable_roots=state["accountable_roots"],
+            open_stock=open_stock)
+        class_capacities=project_capacity_by_class(capacity,
+            declared_by_class={name:None if entry["declared_capacity"] is None else _rational(entry["declared_capacity"]) for name,entry in profile["entry_classes"].items()},
+            classes_by_window=tuple(classes_by_window),backlog_by_window=tuple(backlog_by_window),accountable_roots=state["accountable_roots"],
+            open_stock_by_class=open_by_class)
         parent=state["parent"];indices=();parent_unknown=False
         if parent is not None:
             if (type(parent) is not dict or set(parent)!={"zone_id","heard_index"} or type(parent["zone_id"]) is not str

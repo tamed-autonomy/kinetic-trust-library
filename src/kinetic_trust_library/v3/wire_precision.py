@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
 
-from kinetic_trust_library._decimal import MAX_DECIMAL_SIGNIFICANT_DIGITS, as_decimal
+from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
 from ._exact import finite_decimal
 
@@ -40,10 +40,9 @@ def finite_or_floor(value: Fraction) -> Decimal:
 def finite_or_ceiling(value: Fraction) -> Decimal:
     """Keep exact stress where a factor's Decimal can hold it; otherwise round it up."""
     try:
-        exact = finite_decimal(value)
-    except ValueError:
+        return as_decimal(finite_decimal(value), name="factor stress")
+    except (ValidationError, ValueError):
         return wire_ceiling(value)
-    return exact if len(exact.as_tuple().digits) <= MAX_DECIMAL_SIGNIFICANT_DIGITS else wire_ceiling(value)
 
 
 def wire_number(value):

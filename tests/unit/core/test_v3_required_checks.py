@@ -56,6 +56,28 @@ class RequiredCheckTests(unittest.TestCase):
         self.assertEqual({key: value.effective_capacity is None for key, value in ambient.class_capacities},
                          {key: key == name for key in current["prior_stock_by_class"]})
 
+    def test_a_breach_that_arrives_now_counts_as_open(self):
+        """KTP-REPAIR 5.4: the stock changes by arrival, not only by what was carried over."""
+        installed = self.installed()
+        zone = installed.zone
+        zone.change_ambient_profile(single_lineage_share=1)
+        name, other = list(zone.ambient_state["current"]["prior_stock_by_class"])[:2]
+        arrivals = zone.ambient_state["current"]["arrivals"]
+        arrivals.append(dict(lineage="lineage:new", counts={name: 1}))
+        self.assertEqual(installed.evaluate().reason, "RB_GATE")
+        ambient = installed.core()[0].environment_assessment.ambient
+        self.assertEqual(ambient.metrics.open_stock, 1)
+        self.assertIsNone(ambient.capacity.effective_capacity)
+        capacities = dict(ambient.class_capacities)
+        self.assertIsNone(capacities[name].effective_capacity)
+        self.assertEqual(capacities[other].effective_capacity, 4)
+        # Repaired in the last window, it leaves nothing open.
+        window = zone.ambient_state["capacity_windows"][-1]
+        window["records"].append(dict(anchor="sha256:" + "1" * 64, repairer="root:repairer", anchored_at=window["ends_at"] - 1,
+                                      entry_class=name, current_anchor_verified=True, anchor_order=1))
+        ambient = installed.core()[0].environment_assessment.ambient
+        self.assertEqual((ambient.metrics.open_stock, ambient.capacity.effective_capacity), (0, 4))
+
     def test_unreconciled_breach_is_refused(self):
         from tests.unit.core.test_v3_installed_repair import fixture
         installed = self.installed()
