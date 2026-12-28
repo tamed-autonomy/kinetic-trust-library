@@ -1159,6 +1159,13 @@ matters; record hashes do not supply event order. Duplicate anchors and omitted
 window intervals fail validation. Explicit zero or no accountable roots
 establishes zero.
 
+A window counts as backlogged when its flag says so, and also when the ledger shows
+that a breach was open in it. A flag cannot hide one. A repair record shows it for
+its own window, an arrival for the last window, and carried stock for the last two.
+`project_repair_capacity` sees the records only; the installed composition adds the
+arrivals and the carried stock. The flag remains necessary for a window in which a
+breach was open and nothing was repaired.
+
 When none of the supplied windows held a backlog, the zone's records demonstrate
 nothing. KTP-REPAIR, Declared Repair Capacity, does not say what such a zone may
 use. This Library uses the declared capacity while no breach is open.
@@ -1172,7 +1179,8 @@ them: its declaration counts again, even if it once demonstrated less. A zone th
 knows its rate to be lower must lower its declaration.
 
 A zone that declares no capacity, or supplies no window, still has unknown
-capacity. So has a zone with a breach open now. `open_stock`, and per class
+capacity. So has one with a breach open now, unless its windows demonstrate a rate.
+That rate is zero if nothing was repaired yet. `open_stock`, and per class
 `open_stock_by_class`, is the authenticated stock after current arrivals and
 anchored closures, not only what earlier windows carried over. Only a stated zero
 lets the declaration stand; a missing value leaves the capacity unknown.
