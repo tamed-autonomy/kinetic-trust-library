@@ -133,6 +133,70 @@ class SponsorTests(unittest.TestCase):
         claims["ktp"]["sponsor"] = "person:nobody"
         self.assertFalse(receives(rfc8785.dumps(claims), 1000))
 
+    def test_receiver_uses_an_invalid_bond_only_against_a_claim(self):
+        """No sponsor is established by a bond above the stake limit, but it does name one."""
+        import json
+        import rfc8785
+        installed = self.ended("expired")
+        installed.evaluate()
+        claims = json.loads(installed.issued.payload_bytes)
+        claims["ktp"]["root_instrument"]["reason"] = "invalid_instrument"
+        installed.instrument.update(end_time=2000, inputs=dict(sponsor_e_base=80, stake_percentage=60))
+        def receives(sponsor):
+            claims["ktp"]["sponsor"] = sponsor
+            return installed.proof_verifier(installed.roots()).root_verifier(rfc8785.dumps(claims), 1000)
+        self.assertTrue(receives(self.SPONSOR))
+        self.assertFalse(receives("person:nobody"))
+        # A bond for another agent, or from the agent itself, says nothing here.
+        for change in (dict(subject="agent:sponsored:acme:other:0002"), dict(issuer=installed.operation["actor"])):
+            with self.subTest(**change):
+                installed.instrument.update(change)
+                self.assertTrue(receives("person:nobody"))
+                installed.instrument.update(subject=installed.operation["actor"], issuer=self.SPONSOR)
+        installed.instrument["inputs"]["stake_percentage"] = 60
+        with self.assertRaises(ValidationError):
+            installed.evaluate()
+
+    def test_an_invalid_bond_adds_no_sponsor_to_a_validated_one(self):
+        import json
+        import rfc8785
+        from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
+        installed = self.ended("expired")
+        installed.evaluate()
+        claims = json.loads(installed.issued.payload_bytes)
+        validated = installed.roots()
+        installed.instrument.update(id="bond-2", issuer="agent:guarantor:7gen:other:0002", end_time=2000,
+            inputs=dict(sponsor_e_base=80, stake_percentage=60))
+        held = select_assessed_roots(validated.candidates + installed.roots().candidates, algorithm="sha256",
+            context_bytes=validated.context_bytes, evaluated_at=validated.evaluated_at)
+        receives = installed.proof_verifier(held).root_verifier
+        self.assertTrue(receives(rfc8785.dumps(claims), 1000))
+        claims["ktp"]["sponsor"] = "agent:guarantor:7gen:other:0002"
+        self.assertFalse(receives(rfc8785.dumps(claims), 1000))
+
+    def test_a_bond_that_has_not_begun_establishes_no_sponsor(self):
+        for change in (dict(), dict(chain_length=12), dict(chain_length=None)):
+            with self.subTest(**change):
+                installed = self.sponsored()
+                installed.instrument.update(change)
+                if change:
+                    self.assertEqual(installed.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+                installed.instrument["start_time"] = 1500
+                with self.assertRaisesRegex(ValidationError, "sponsor"):
+                    installed.evaluate()
+
+    def test_every_ended_state_still_names_the_sponsor(self):
+        from kinetic_trust_library.v3.root_lifecycle import RootLifecycleEvent
+        for finding in ("rejected", "sustained", "misattestation"):
+            with self.subTest(finding=finding):
+                installed = self.ended("withdraw_for_cause")
+                claim = installed.instrument_events[0]
+                installed.instrument_events += (RootLifecycleEvent(
+                    "sha256:" + "2" * 64, claim.instrument_digest, claim.subject, 960, "finding",
+                    claim_digest=claim.digest, finding=finding),)
+                self.assertIsNone(installed.roots().selected)
+                self.assertEqual(installed.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+
     def test_agent_cannot_sponsor_itself(self):
         from kinetic_trust_library.v3.trust_proof_invariants import _invariants_hold
         installed = self.sponsored()

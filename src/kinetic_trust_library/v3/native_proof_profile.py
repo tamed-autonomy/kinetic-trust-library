@@ -10,6 +10,7 @@ import json
 from kinetic_trust_library.errors import ValidationError
 from .complete_proof_verifier import InstalledSchemaBundle
 from .assessed_root_selection import AssessedRootSelection
+from .root_lifecycle import _time
 from .trust_proof_json import _parse_jcs_object
 from .trust_proof_invariants import _number, _no_credit_ceiling_valid
 from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
@@ -103,8 +104,9 @@ class RootProofBinding:
             return (ktp["root_instrument"] == expected and payload["exp"] <= expected["end_time"]
                     and (person or expected["kind"] != "sponsorship_bond" or ktp.get("sponsor") == expected["sponsor_id"]))
         # The tagged "sponsored" case accepts a named sponsor when the receiver holds
-        # no bond. A bond it does hold must not contradict the claim.
-        sponsors = self.bonded_sponsors()
+        # no bond. A bond it does hold must not contradict the claim, even one that
+        # is invalid or has not begun and so could not establish a sponsor.
+        sponsors = self.bonded_sponsors() or frozenset(body["issuer"] for body, _ in self._bonds())
         if not person and ktp.get("lineage") == "sponsored" and sponsors and ktp.get("sponsor") not in sponsors:
             return False
         expected = {"kind":"none", "status":"none", "reason":self.no_credit_reason}
@@ -114,22 +116,26 @@ class RootProofBinding:
         return _no_credit_ceiling_valid(ktp)
 
     def bonded_sponsors(self) -> frozenset[str]:
-        """Return the sponsors that authentic bonds for this subject name.
+        """Return the sponsors that validated bonds for this subject establish.
 
         A bond that ended gives no credit but still answers who is accountable.
-        A bond that failed validation answers nothing.
+        A bond that failed validation, or has not begun, answers nothing.
         """
-        sponsors = set()
+        return frozenset(
+            body["issuer"] for body, reason in self._bonds()
+            if reason is None or reason in _ENDED_BOND_REASONS
+            and _time(body.get("start_time")) and body["start_time"] <= self.selection.evaluated_at)
+
+    def _bonds(self):
+        """Yield each authentic bond for this subject with the reason it gives no credit, if any."""
+        subject = _parse_jcs_object(self.selection.context_bytes)["subject"]
         for candidate in self.selection.candidates:
             if candidate.authenticated_body_bytes is None:
                 continue
-            projection = _parse_jcs_object(candidate.projection_bytes)
-            if projection["kind"] == "none" and projection["reason"] not in _ENDED_BOND_REASONS:
-                continue
             body = _parse_jcs_object(candidate.authenticated_body_bytes)
-            if body.get("kind") == "sponsorship_bond":
-                sponsors.add(body["issuer"])
-        return frozenset(sponsors)
+            if (body.get("kind") == "sponsorship_bond" and body.get("subject") == subject
+                    and type(body.get("issuer")) is str and body["issuer"] != subject):
+                yield body, _parse_jcs_object(candidate.projection_bytes).get("reason")
 
 
 __all__ = ["native_schema_bundle", "RootProofBinding"]
