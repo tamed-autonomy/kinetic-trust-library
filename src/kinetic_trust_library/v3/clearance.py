@@ -41,6 +41,22 @@ def _profile(p):
     return p
 
 
+def _soul_recourse(native_result):
+    """Name the recourse that hand-back 4.3 leaves for this Soul stop, or None for any other result.
+
+    A veto is closed by the authority that owns it, never offered for contest.
+    An unanswered question names the registry consulted and invents no authority.
+    """
+    if native_result.reason=="SOVEREIGNTY_CONSTRAINT":return "closed_by_authority"
+    if native_result.reason=="SOVEREIGNTY_UNDETERMINED":return "undetermined"
+    association=native_result.association
+    if native_result.reason!="RB_GATE" or association.proof_reason not in ("TP_VETO","TP_UNDETERMINED"):return None
+    if association.proof_reason=="TP_VETO":return "closed_by_authority"
+    # Unknown capacity also leaves the gate undetermined, with a clear Soul claim.
+    claims=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)
+    return "undetermined" if claims["ktp"].get("soul") is None else None
+
+
 @dataclass(frozen=True,slots=True)
 class AuthenticatedClearanceContext:
     state_bytes: bytes
@@ -203,11 +219,10 @@ class InstalledClearanceVerifier:
             non_clearance=self.non_clearance_verifier.evaluate(rfc8785.dumps(dict(kind=stop["kind"],hand_back=_parse_jcs_object(source.hand_back_bytes))),
                 actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
             if not non_clearance.valid:return result("CLEARANCE_HAND_BACK_INVALID",hand_back_required=True)
-            # hand-back 4.3: a Soul stop is closed by the authority that owns it,
-            # never offered for contest. An older registered stop is another stop.
-            vetoed=(native_result.reason=="SOVEREIGNTY_CONSTRAINT"
-                or native_result.reason=="RB_GATE" and native_result.association.proof_reason=="TP_VETO")
-            if vetoed and stop["reason"]!="exceeded_soul" and _instant(stop["issued_at"])==evaluated_at:
+            # An older registered stop is another stop, with its own recourse.
+            owed=_soul_recourse(native_result)
+            if (owed is not None and _instant(stop["issued_at"])==evaluated_at
+                    and _parse_jcs_object(source.hand_back_bytes)["recourse"]["kind"]!=owed):
                 return result("CLEARANCE_SOVEREIGN_STOP",hand_back_required=True)
             return result(non_clearance.reason,non_clearance.kind,min(s["expires_at"],non_clearance.expires_at))
         if source.hand_back_bytes is not None:raise ValidationError("clearance Source returned orphan current hand-back bytes")

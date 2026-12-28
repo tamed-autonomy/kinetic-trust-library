@@ -1638,6 +1638,10 @@ subject itself, including on sovereign refusal. System/principal stops require
 an independent contest route, excluding agent, measurers, operator and affiliates.
 Sovereign Soul refusal requires the actual authority/protocol closure; an
 undetermined route names its consulted registry without inventing an authority.
+Clearance applies the same rule to a stop registered at the second of the
+evaluation. A live or signed Soul veto must carry the closure, and an unanswered
+Soul query must carry the undetermined route; any other recourse gives
+`CLEARANCE_SOVEREIGN_STOP`.
 Actual custody, registration, independence and authority resolution remain Source
 facts, not inferred from a syntactically valid address or reference.
 
