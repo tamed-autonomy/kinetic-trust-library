@@ -500,6 +500,70 @@ bytes for this Library profile. Classical signature checks support the
 reference's P-256/P-384 and Ed25519/Ed448 choices; a stronger trusted deployment
 still needs its required threshold/hybrid/custody mechanisms.
 
+### Writing a record
+
+Two installed parts write a record: one for the agent, one for the Oracle. Both take an
+`InstalledTrajectoryVerifier` with `evaluation_profile_bytes`. It supplies the expected
+context and the policies, and its own adapter is not asked. Both check the complete
+transition before a key is used, and raise `ValidationError` if a check fails.
+
+```python
+proposed = proposer.propose(transaction_bytes, now=now, clock_healthy=True)
+signed = co_signer.cosign(proposed.body_bytes, proposed.agent_signature,
+                          readiness=decision, now=now, clock_healthy=True)
+```
+
+`InstalledTrajectoryProposer(verifier, source, signer, algorithm, kid)` builds the body
+and signs it for the agent. The transaction is canonical JSON with exactly `record_id`,
+`timestamp`, `current_state`, `action`, `velocity` and `migration_checkpoint`. The Library
+fills in everything else and calculates `friction` from the Risk Factors. The source
+implements `resolve_proposal(expected_context_bytes=..., checked_at=...)`.
+
+`InstalledTrajectoryCoSigner(verifier, source, signer, algorithm, kid, oracle_id)` checks
+the agent's signature and repeats every check with the Oracle's own state. The source
+implements `resolve_signing(expected_context_bytes=..., body_bytes=...,
+agent_signature=..., checked_at=...)`. For both parts, the signer implements
+`sign(message, algorithm=..., kid=...)` and returns raw signature bytes.
+
+The sources return `AuthenticatedTrajectoryProposal` and `AuthenticatedTrajectorySigning`.
+Their state has these members:
+
+| Member | Agent | Oracle | Meaning |
+|---|---|---|---|
+| `checked_at`, `context` | yes | yes | As for verification |
+| `predecessor`, `predecessor_context`, `head` | yes | yes | The accepted last record, its context and its authenticated head. All null for a first record. |
+| `risk_factors` | yes | yes | The five factors at the time of the action. The Oracle uses its own measurement. |
+| `position_free` | | yes | `true` only if no record was ever signed or committed at this position. For a migration, also that the old chain was not migrated before. |
+| `action_permitted` | | yes | `true` only if your records show that a completed action was permitted |
+| `migration` | | yes | As for verification. For a new migrated first record, leave out `activated_at`, because the activation comes later. |
+| `predecessor_rules`, `advancement` | | when needed | As for verification |
+
+`AuthenticatedTrajectorySigning` also has `genesis_sponsorship`, for the first two
+records. The first record has no hash yet, so its `record_hash` is there the digest of
+`body_bytes`.
+
+A `success` after the first record needs a readiness decision. Pass the result of
+`InstalledReadinessDecisionVerifier`, and put the same signed decision into
+`action.details.readiness`. The decision must be for this agent and deployment, for a
+demand equal to `action_risk`, and valid at the time of the action. A refused action may
+leave it out. The Library does not compare `action_type` and `target` with the request.
+
+**A signed record is not yet part of the history.** The reason is
+`TRAJECTORY_SIGNED_UNANCHORED`. Your product must first anchor `head_bytes` as the only
+head at this position, durably. If that fails, recover the record you signed. Never sign
+the position again. Store `verification_rules` with the accepted head.
+
+These cases are refused:
+
+- A deployment that declares `oracle_consensus` or `emergency_policy`. An Oracle mesh
+  needs commit evidence, which this Library does not check.
+- A generation that the agent's identifier cannot carry. This includes every step from
+  generation 2 to 3, as explained above.
+- A person, because the RFC defines this record for agents.
+
+`assurance` is `classical_signature_only`: threshold and hybrid signatures and key custody
+are not covered. If a source raises `TrajectoryStateUnavailable`, so does the call.
+
 The tagged signature tests exercise the two Level 2 records under the
 v3 five-factor definition. Lifecycle tests use separate test signing keys
 and model the resolver's authenticated snapshots. See the

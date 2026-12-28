@@ -35,6 +35,20 @@ def validate_agent_uri(value: object) -> str:
     return value
 
 
+def agent_uri_allows(value: object, *, lineage: object, generation: object) -> bool:
+    """Tell whether an Agent URI can belong to an agent of this lineage and generation.
+
+    From generation 3 on the URI contains the generation, so a step needs a new one.
+    """
+    parts = validate_agent_uri(value).split(":")
+    if type(generation) is not int or generation < 0 or lineage != parts[1]:
+        return False
+    if lineage == "sponsored":
+        return generation <= 2
+    first, last = (3, 6) if lineage == "independent" else (7, generation)
+    return first <= generation <= last and parts[2] == f"{generation}gen"
+
+
 def _validate_segment(segment: str) -> None:
     if not 1 <= len(segment) <= 255:
         raise ValidationError("Agent URI segment length is invalid")
@@ -94,4 +108,4 @@ def validate_sponsorship_binding(
         raise ValidationError("sponsor binding does not match")
 
 
-__all__ = ["validate_agent_uri", "validate_sponsorship_binding"]
+__all__ = ["agent_uri_allows", "validate_agent_uri", "validate_sponsorship_binding"]

@@ -56,6 +56,14 @@ class History:
                 record["previous_state"] = deepcopy(self.records[index - 1]["current_state"])
             self.signing.seal(record)
 
+    def rename(self, agent):
+        """Give the agent another identifier, in its key, its records and what is expected."""
+        self.context["expected_agent"] = self.signing.keys["agent"]["subject"] = agent
+        for record in self.records:
+            record["agent_id"] = agent
+        self.sign()
+        return self
+
     def edit(self, index, change):
         change(self.records[index])
         self.sign(index)
