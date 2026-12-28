@@ -34,7 +34,6 @@ Issues = "https://github.com/tamed-autonomy/kinetic-trust-library/issues"
 Specification = "https://github.com/nmcitra/ktp-rfc/tree/v3.0.0"
 
 [project.optional-dependencies]
-cryptography = ["cryptography>=50.0.0,<51"]
 v3-proofs = ["cryptography>=50.0.0,<51", "rfc8785>=0.1.4,<0.2", "jsonschema>=4.26,<5"]
 
 [tool.hatch.build.targets.wheel]
@@ -47,7 +46,6 @@ only-include = [
   "LICENSE",
   "NOTICE",
   "src/kinetic_trust_library",
-  "examples",
 ]
 exclude = [
   "/.DS_Store",

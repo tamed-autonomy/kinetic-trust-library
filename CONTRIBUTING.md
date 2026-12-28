@@ -1,8 +1,8 @@
 # Contributing to Kinetic Trust Library
 
 Thank you for helping improve Kinetic Trust Library. This repository is an
-informative Python reference library for selected KTP v2.1.0 protocol
-primitives. It is not a product, deployed Oracle, policy enforcement point, or
+informative Python reference library for KTP v3.0.0 protocol
+values. It is not a product, deployed Oracle, policy enforcement point, or
 certification program.
 
 ## When an issue is required
@@ -39,25 +39,15 @@ falls into an issue-required category; otherwise a linked issue is optional.
 
 ## Local verification
 
-Run commands from the repository root. The base library has no third-party
-runtime dependency:
+Run commands from the repository root. The tests need the `v3-proofs` extra; the
+base package has no dependencies. A skipped test counts as a failure.
 
 ```console
+python3 -m pip install '.[v3-proofs]'
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src \
+python3 tools/check_json_members.py
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src \
 python3 tools/run_required_tests.py --start-dir tests/unit --top-level-dir .
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src \
-python3 tools/compile_catalog.py --check
-```
-
-Install the optional adapter and run its separate evidence lanes when the
-change can affect cryptography or provider contracts:
-
-```console
-python3 -m pip install '.[cryptography]'
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src \
-python3 tools/run_required_tests.py --start-dir tests_crypto --top-level-dir .
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src \
-python3 tools/run_required_tests.py --start-dir tests_provider --top-level-dir .
 ```
 
 Follow [the ordinary release procedure](docs/releasing.md) for an exact wheel

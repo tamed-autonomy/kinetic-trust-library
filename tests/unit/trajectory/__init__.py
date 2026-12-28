@@ -1,1 +1,0 @@
-"""Focused Trajectory contract tests."""

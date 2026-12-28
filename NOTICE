@@ -1,9 +1,9 @@
-Kinetic Trust Library 2.1.0
+Kinetic Trust Library 3.0.0.dev0
 Copyright 2026 Tamed Autonomy LLC
 
 This independent implementation contains material pinned or derived from the
-Kinetic Trust Protocol (KTP) v2.1.0 specification.
-Pinned specification commit: 15520035267546e1035aad7beea0cc3cf9ef8f2c
+Kinetic Trust Protocol (KTP) v3.0.0 specification.
+Pinned specification commit: 34408d4a77834fa32fec87c9dc5ce484b06401ba
 It is not an official KTP SDK.
 NMCITRA does not certify this implementation.
 NMCITRA does not maintain this implementation.
@@ -13,7 +13,7 @@ not a complete deployment or certification claim.
 Products own sensing, storage, keys, transport, failure handling, retries,
 human interaction, action, and enforcement.
 
-The provisional v3 namespace also includes adapted readiness and trajectory
+The v3 namespace also includes adapted readiness and trajectory
 reference checks, human eligibility semantics and signature primitives from
 nmcitra/ktp-rfc scripts/readiness.py, scripts/trajectory_signatures.py and
 scripts/human_eligibility.py and scripts/privacy_evidence.py, commit
@@ -43,7 +43,7 @@ https://github.com/nmcitra/ktp-rfc
 
 Preferred attribution:
 Chris Perkins, "Kinetic Trust Protocol (KTP): RFC Series,"
-Version 2.1.0, September 3, 2026.
+Version 3.0.0, December 10, 2026.
 https://github.com/nmcitra/ktp-rfc
 
 KTP is an open framework for environment-sensitive, physics-based
@@ -65,4 +65,4 @@ ideas, standard engineering concepts, or independently developed methods.
 
 See PROVENANCE.md for the full attribution and citation norms this project
 asks of downstream use:
-https://github.com/nmcitra/ktp-rfc/blob/v2.1.0/PROVENANCE.md
+https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/PROVENANCE.md

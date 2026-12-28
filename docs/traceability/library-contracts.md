@@ -1,59 +1,65 @@
-# Library Contracts
+# Library contracts
 
-This is the compact, manually maintained map of meaningful public Library
-contract families to immutable KTP v2.1.0 sources and focused evidence. It
-tracks implementation progress and unresolved boundaries.
+Which part of KTP v3.0.0 each group of public names implements, the tests that
+exercise it, and where it stops. The RFC baseline is
+[`nmcitra/ktp-rfc` tag `v3.0.0`](https://github.com/nmcitra/ktp-rfc/tree/v3.0.0),
+commit `34408d4a77834fa32fec87c9dc5ce484b06401ba`.
 
-Normative baseline: `nmcitra/ktp-rfc` tag `v2.1.0`, commit
-`15520035267546e1035aad7beea0cc3cf9ef8f2c`.
+This table is written by hand. A row is a group of related contracts, not a claim
+to every paragraph of its source. `Partial` means that the RFC asks a library for
+something in that row that is still missing, and the last column says what. The
+official test files are listed one by one in the
+[suite inventory](ktp-v3-suite-inventory.md).
 
-Use `implemented` or `partial` here for active Library-owned contracts.
-The matrix is not an exhaustive clause inventory; unresolved responsibilities
-relevant to a listed contract family are named in that row. A row is a contract
-family, not a function inventory or a claim to every paragraph of an RFC.
-Implementation modules below include internal calculation functions; their
-presence does not make them new public facades. Focused component tests and
-released vectors support the public contract without asserting deployment
-conformance.
+All names can be imported from `kinetic_trust_library`. Test names stand for
+`tests/unit/core/test_v3_<name>.py`.
 
-| Contract | Immutable source | Public API | Implementation module | Focused evidence | Status | Explicit boundary |
-|---|---|---|---|---|---|---|
-| Deployment Profile validation | [Deployment Profile][profile]; [official schema][profile-schema]; [catalogue rules][catalog] | `kinetic_trust_library.DeploymentProfile.validate` | `src/kinetic_trust_library/models/profile.py::DeploymentProfile.validate`; compiled `src/kinetic_trust_library/_catalog.py::CATALOG` | `tests.unit.models.test_profile.ProfileTests.test_profile_owns_one_shared_six_factor_model`; `tests.unit.models.test_catalog.CatalogTests.test_pinned_catalogue_has_exact_identity` | partial | Immutable deterministic declarations, not full official JSON interoperability. Products supply deployment values. Canonical declaration shape, Moment Criticality binding, missing-evidence propagation, and standing decay remain unresolved. |
-| KTP-Core evaluation, component calculations, and Core Capacity | [Core calculation and standing][core]; [Core risk clauses][core-risk]; [Identity resilience/standing][identity]; [Sensors][sensors]; [empty-window vectors][empty] | `kinetic_trust_library.core.evaluate` → `EvaluationBundle` or `RejectedRequest`, including `core_capacity` | `src/kinetic_trust_library/core/evaluate.py::evaluate`, `evidence.py::prepare_evidence`, `soul.py::assess_soul`, `por.py::calculate_por`, `standing.py::prepare_standing`, `risk.py::calculate_risk`, `trust.py::calculate_effective_trust` / `calculate_velocity`, `capacity.py::_capacity_relation` (all component paths under the same `core/` directory) | `tests.unit.core.test_evaluate.CompleteEvaluationTests.test_successful_evaluation_uses_the_exact_stage_order`; `tests.unit.core.test_soul.SoulAssessmentTests.test_missing_framework_is_undetermined_and_fails_closed`; `tests.unit.core.test_evidence.EvidencePreparationTests.test_selects_latest_fresh_observation_before_cutoff`; `tests.unit.core.test_por.PoRTests.test_weighted_score_and_log_contribution`; `tests.unit.core.test_standing.StandingTests.test_peer_share_reallocates_por_and_root`; `tests.unit.core.test_risk.RiskTests.test_context_first_arithmetic_uses_shared_profile_bound_factors`; `tests.unit.core.test_risk.EffectiveTrustTests.test_published_core_effective_trust_vectors_are_exact`; `tests.unit.core.test_risk.EffectiveTrustTests.test_velocity_uses_two_validated_snapshots_and_exact_elapsed_seconds`; `tests.unit.core.test_evaluate.CompleteEvaluationTests.test_core_capacity_and_envelope_matrix`; `spec/v2.1.0/conformance/aggregation-empty-window-v1.json; tests.unit.core.test_evidence.EmptyWindowVectorTests.test_pinned_vector_bytes_and_complete_case_inventory` | partial | Returns deterministic facts, not an Oracle node, action permission, or PEP. Risk composition, PoR interval boundaries, and missing-evidence propagation use the documented local profile. Core's `A <= E` relation stays separate from Envelope supervision at equality. Products own sensing, service operation, and enforcement. |
-| Soul Constraint document parsing | [official Soul Constraint schema][soul-schema] | `kinetic_trust_library.soul_constraint.parse_soul_constraint` → `SoulConstraintDocument` | `src/kinetic_trust_library/soul_constraint.py` | `tests.unit.test_soul_constraint.SoulConstraintDocumentTests`; `tests.unit.models.test_public_surface.PublicSurfaceTests.test_soul_constraint_contract_is_public_only_from_focused_module` | implemented | Closed schema-shape parsing into detached immutable values only. Draft 2020-12 `format` remains annotation-oriented; no authority authentication, trust, action binding, evaluation-declaration conversion, proof claim, remediation, permission, or enforcement is implied. |
-| Kinetic Envelope calculation and result | [Envelope interface and decision contract][envelope]; [released ROS2 vectors][ros2] | `kinetic_trust_library.core.evaluate` → `EvaluationBundle.envelope` | `src/kinetic_trust_library/core/envelope.py::compute_envelope` | `tests.unit.core.test_envelope.EnvelopeArithmeticTests.test_binary_profile_is_stable_below_capacity_and_vetoes_equality`; `tests.unit.core.test_evaluate.CompleteEvaluationTests.test_core_capacity_and_envelope_matrix`; `spec/v2.1.0/conformance/ros2-reference-v0.1.json; tests.unit.core.test_pinned_vectors.PinnedROS2EnvelopeVectorTests` directly asserts every normative `supervision`, `policyCode`, `tightenedAtMost`, `decision`, and `capacityKnown` expectation; `referenceMargin` remains informative per the artifact | partial | Margin, supervision, unknown capacity, and tighten-only result facts within the Library profile. Equality conflict with Core remains explicit; there is no claim to resolve it upstream. The ROS2 decision projection and fixture are test-only; products declare substrate magnitudes, supply observations, and apply constraints or supervision. |
-| Trust Proof issuance | [Core Trust Proof][proof-core]; [Crypto signature schemes][crypto]; [Crypto credential format][proof-crypto]; [official proof schema][proof-schema] | `kinetic_trust_library.proofs.TrustProofs.issue` | `src/kinetic_trust_library/proofs/__init__.py::TrustProofs.issue`; `src/kinetic_trust_library/proofs/_issue.py::prepare_issuance` | `tests.unit.proofs.test_issue.RestrictedIssuanceTests.test_success_signs_once_and_self_verifies_once` | partial | Strict Library-local proof profile, not resolved canonical KTP wire interoperability. The injected signer/provider owns keys and cryptographic execution; products own custody, lifecycle, distribution, and issuance policy. No Trajectory-record signing is implied. |
-| Trust Proof verification | [Core Trust Proof][proof-core]; [Crypto signature schemes][crypto]; [Crypto credential format][proof-crypto]; [official proof schema][proof-schema] | `kinetic_trust_library.proofs.TrustProofs.verify` | `src/kinetic_trust_library/proofs/__init__.py::TrustProofs.verify`; `src/kinetic_trust_library/proofs/_verify.py::complete_verification` | `tests.unit.proofs.test_verify.AuthenticatedClaimsConstructionTests.test_required_decision_binding_round_trips_to_immutable_claims` | partial | Strict Library-local parsing/authenticated claims, not permission or resolved canonical KTP wire interoperability. Trusted-key lookup and cryptographic verification use injected providers. Products own key trust policy, replay handling, request acceptance, and enforcement. No Trajectory-record authentication is implied. |
-| Project-owned Decision Record projection | [Audit Decision Geometry][audit] (source context, not a canonical schema for this projection) | `kinetic_trust_library.core.record.build_decision_record`; `require_validated_decision_record` | `src/kinetic_trust_library/core/record.py::build_decision_record` / `require_validated_decision_record`; `src/kinetic_trust_library/models/record.py::DecisionRecord` | `tests.unit.core.test_record.DecisionRecordTests.test_complete_record_projects_authoritative_evaluation_values` | partial | Project-owned `ktp-python-decision-record-v1` pre-action evaluation projection; not canonical KTP-Audit Decision Geometry or the post-action Trajectory Transaction. Canonical audit shape remains unresolved. Products own recorder, chain, persistence, retention, query, and investigation. |
-| Trajectory parsing | [Official transaction schema][transaction-schema]; [six-factor schema][risk-schema] | `kinetic_trust_library.trajectory.parse_trajectory_transaction` → `TrajectoryTransaction` | `src/kinetic_trust_library/trajectory/_parse.py`; `_models.py`, `_json.py`, `_time.py` | `tests/unit/trajectory/test_parse.py::TrajectoryParseTests` (five bounded methods; checked-in official example) | implemented | Semantic parsing with detached frozen values and preserved open extensions only; no authentication, canonical bytes, hashing, signature verification, storage, or genesis validation. Strict RFC 3339 checking is a documented Library rule over the schema's annotation-oriented `date-time` format, not a schema-alone format-assertion claim. |
-| Pairwise Trajectory continuity | [Identity adjacent-record continuity][trajectory-continuity]; [Identity chain-integrity relation][trajectory-integrity] | `kinetic_trust_library.trajectory.assess_trajectory_link` → `tuple[TrajectoryLinkFinding, ...]` | `src/kinetic_trust_library/trajectory/_assess.py`; typed equality in `_json.py`, instant comparison in `_time.py`, findings in `_models.py` | `tests/unit/trajectory/test_assess.py::TrajectoryAssessmentTests` (five bounded methods); `tests.unit.models.test_public_surface.PublicSurfaceTests.test_trajectory_contract_is_public_only_from_focused_module` | partial | One supplied parser-validated adjacent pair: sequence, supplied hash reference, timestamp order, and previous/current state match. Same-chain checking, typed semantic state equality, and finding identifiers are Library-local safety rules, not normative KTP reason codes. Genesis, authenticity, full-chain operation, physical continuity, acceptance, storage, violation response, and enforcement remain outside this contract. |
+| Contract | RFC source | Main names | Tests | Status | Where it stops |
+|---|---|---|---|---|---|
+| Deployment declaration | [Deployment profile][profile] | `validate_deployment_declaration`, `digest_canonical_value` | `deployment_declaration`, `native_capabilities` | Implemented | Choosing and approving the policy is yours. |
+| Identity roots and their life cycle | [External root][root], [Identity][identity] | `InstalledRootVerifier`, `InstalledLiveRootVerifier`, `select_assessed_roots` | `installed_root`, `live_root`, `root_lifecycle` | Implemented | A source supplies the complete, authentic inventory. |
+| Sponsorship | [Identity, sponsorship bonds][identity] | `InstalledSponsorshipRepairVerifier`, `project_sponsor_capital`, `InstalledSponsorObligationsVerifier` | `sponsor_rules`, `sponsor_penalties`, `sponsorship_capital` | Implemented | The bond registry, and collecting a penalty, are yours. |
+| Agent history and standing | [Trajectory signatures][trajectory], [Identity][identity] | `InstalledTrajectoryVerifier`, `InstalledStandingVerifier` | `trajectory`, `tagged_trajectory_lifecycle`, `installed_standing` | Partial | One record and its predecessor are checked, not a whole chain, and nothing here writes a record or a resilience attestation. |
+| Environment and risk | [Sensors][sensors], [Missing evidence][missing] | `InstalledEnvironmentVerifier` | `installed_environment`, `required_checks`, `missing_evidence_proposal` | Partial | A source supplies readings that it has already normalized. |
+| Breach and repair | [Repair][repair] | `InstalledRepairVerifier`, `InstalledAmbientRepairVerifier` | `installed_repair`, `installed_ambient`, `tagged_repair` | Implemented | Keeping the breach records is yours. |
+| Soul gate | [Core, the Soul veto][core] | `InstalledSoulVerifier`, `SoulGateState` | `installed_soul`, `tagged_common_core` | Implemented | Reaching each authority is yours. |
+| Action demand | [Demand supplier][demand] | `InstalledDemandVerifier`, `InstalledDemandClassifier`, `InstalledNormativeDemandVerifier` | `installed_demand_verifier`, `demand_classification`, `tagged_demand_input` | Implemented | The formula that rates an action comes from your adapter. |
+| Core result and envelope | [Core][core], [Kinetic envelope][envelope] | `project_classified_native_core`, `project_comparable_envelope`, `classify_trust_tier` | `native_core_projection`, `tagged_capacity_gate`, `tagged_common_core`, `tagged_ros2` | Partial | The supervision level is calculated. Evidence that the supervision took place is not checked yet. |
+| Tiers, mass, hibernation and velocity | [Enforcement][enforce], [Core][core] | `InstalledZoneMassCeiling`, `advance_hibernation`, `calculate_trust_velocity` | `zone_mass`, `hibernation`, `trust_velocity` | Implemented | Storing the state between calls is yours. |
+| Trust Proofs | [Trust Proof][proof], [Cryptography][crypto] | `InstalledProofIssuer`, `InstalledProofVerifier`, `NativeCoreClaimsSource`, `NativePersonClaimsSource` | `tagged_installed_proof`, `native_issuance`, `proof_revocation`, `oracle_key_life` | Implemented | Private keys and the live key list are yours. |
+| Threshold signing evidence | [Cryptography, threshold signatures][crypto] | `InstalledThresholdPolicy`, `install_frost_ed25519_policy` | `evidence_refusals`, `native_capabilities` | Partial | Evidence of who took part is checked. No signing round runs here, and an Oracle mesh is refused. |
+| Request binding and decision geometry | [Request binding][request], [Decision geometry][geometry] | `InstalledRequestAssociationVerifier`, `InstalledGeometryCarrierIssuer`, `InstalledGeometryCarrierVerifier` | `request_association`, `geometry_verifier`, `geometry_carrier` | Implemented | The replay store is yours. |
+| Readiness, adjudication and one evaluation | [Operational readiness][readiness], [Core][core] | `InstalledReadinessVerifier`, `InstalledAdjudicationVerifier`, `InstalledNativeEvaluationVerifier` | `readiness`, `tagged_adjudication`, `native_end_to_end` | Implemented | A clear result is not permission. Your code decides and acts. |
+| Zones and federation | [Zones][zones], [Federation][federation] | `InstalledBoundaryVerifier`, `InstalledEnclosureVerifier`, `InstalledIngressVerifier`, `InstalledFederationVerifier` | `tagged_zones`, `ingress`, `enclosure`, `tagged_federation` | Implemented | Zone discovery and carrying messages between zones are yours. |
+| People | [Human eligibility][human] | `InstalledHumanEligibilityVerifier`, `InstalledHumanCapacityVerifier`, `InstalledPersonStandingVerifier` | `tagged_human_eligibility`, `tagged_person_standing`, `human_capacity` | Implemented | Measuring a person's capacity, and meaningful review, need your own evidence. |
+| Clearance, stops and hand-back | [Hand-back][handback], [Relational dynamics][relational] | `InstalledClearanceVerifier`, `InstalledNonClearanceVerifier`, `InstalledHandBackVerifier` | `non_clearance`, `management`, `tagged_hand_back` | Implemented | Delivering a hand-back and stopping a running action are yours. |
+| Software profile and observed effects | [Software profile][software], [Consequential evidence][effects] | `InstalledSoftwareDecisionIssuer`, `InstalledSoftwareConsumptionVerifier`, `InstalledConsequentialEvidenceVerifier` | `tagged_software`, `tagged_consequential`, `effect_budget` | Implemented | Observing the target, and durable budgets, are yours. |
+| Personal evidence | [Privacy evidence][privacy] | `InstalledPrivacyEvidenceIssuer`, `InstalledPrivacyEvidenceReader`, `InstalledErasureReceiptVerifier` | `privacy_evidence`, `privacy_issuance`, `privacy_erasure`, `tagged_privacy` | Implemented | Key custody, retention and the deletion itself are yours. |
 
-The current table lists existing contract families, Trajectory parsing, and
-partial pairwise continuity. This document is manually maintained; there is no
-parser, generated registry, row-count gate, or test-name alias system behind
-it.
+Passing these tests, or an official test file, is evidence about the named
+contract only. It does not establish a Basic, Standard or Full deployment.
 
-Passing these tests or official vectors establishes evidence only for the
-named Library contracts and local profiles. It does not establish Basic,
-Standard, Full, operational, deployment, or certification conformance.
-
-[profile]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/specifications/deployment-profile.md#L21-L116
-[profile-schema]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/schemas/deployment-profile.json
-[catalog]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/catalog/index.md
-[core]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/rfc-src/ktp-core.md#L259-L540
-[core-risk]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/rfc-src/ktp-core.md#L427-L482
-[identity]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/rfc-src/ktp-identity.md#L363-L939
-[sensors]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/rfc-src/ktp-sensors.md#L107-L779
-[empty]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/specifications/conformance/aggregation-empty-window-v1.json
-[soul-schema]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/schemas/soul-constraint.json
-[envelope]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/specifications/kinetic-envelope.md#L25-L116
-[ros2]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/specifications/conformance/ros2-reference-v0.1.json
-[proof-core]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/rfc-src/ktp-core.md#L1234-L1406
-[crypto]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/rfc-src/ktp-crypto.md#L238-L423
-[proof-crypto]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/rfc-src/ktp-crypto.md#L936-L1030
-[proof-schema]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/schemas/trust-proof.json
-[audit]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/rfc-src/ktp-audit.md#L87-L285
-[transaction-schema]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/schemas/transaction-record.json
-[risk-schema]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/schemas/risk-factors.json
-[trajectory-continuity]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/rfc-src/ktp-identity.md#L306-L318
-[trajectory-integrity]: https://github.com/nmcitra/ktp-rfc/blob/15520035267546e1035aad7beea0cc3cf9ef8f2c/rfc-src/ktp-identity.md#L341-L347
+[profile]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/deployment-profile.md
+[root]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/external-root.md
+[identity]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/rfc-src/ktp-identity.md
+[trajectory]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/trajectory-signatures.md
+[sensors]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/rfc-src/ktp-sensors.md
+[missing]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/missing-evidence.md
+[repair]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/rfc-src/ktp-repair.md
+[core]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/rfc-src/ktp-core.md
+[demand]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/demand-supplier.md
+[envelope]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/kinetic-envelope.md
+[enforce]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/rfc-src/ktp-enforce.md
+[proof]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/trust-proof.md
+[crypto]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/rfc-src/ktp-crypto.md
+[request]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/request-binding.md
+[geometry]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/decision-geometry.md
+[readiness]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/operational-readiness.md
+[zones]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/rfc-src/ktp-zones.md
+[federation]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/rfc-src/ktp-federation.md
+[human]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/human-eligibility.md
+[handback]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/hand-back.md
+[relational]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/rfc-src/ktp-relational.md
+[software]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/software-substrate-execution-profile.md
+[effects]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/consequential-action-execution-and-evidence.md
+[privacy]: https://github.com/nmcitra/ktp-rfc/blob/v3.0.0/specifications/privacy-evidence.md
