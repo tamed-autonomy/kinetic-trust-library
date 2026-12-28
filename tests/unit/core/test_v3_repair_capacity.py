@@ -95,6 +95,17 @@ class RepairCapacityTests(unittest.TestCase):
         self.assertIsNone(project_repair_capacity(declared_capacity=4,windows=(),open_stock=0).effective_capacity)
         self.assertIsNone(project_repair_capacity(declared_capacity=None,windows=measured,open_stock=0).effective_capacity)
 
+    def test_a_repair_record_shows_a_backlog_that_the_flag_denies(self):
+        """KTP-REPAIR 5.3 counts what was anchored while a breach was open. A repair needs one."""
+        from kinetic_trust_library.v3.repair_capacity import project_capacity_by_class
+        windows=(RepairCapacityWindow(0,1,False,()),RepairCapacityWindow(1,2,False,(record(1,"1.4"),)))
+        pooled=project_repair_capacity(declared_capacity=8,windows=windows,open_stock=0)
+        self.assertEqual((pooled.demonstrated_capacity,pooled.effective_capacity),(1,1))
+        classes=dict(project_capacity_by_class(pooled,declared_by_class={"calm":8,"repaired":8},
+            classes_by_window=({},{windows[1].records[0].anchor:"repaired"}),backlog_by_window=({"calm":False,"repaired":False},)*2,
+            open_stock_by_class={"calm":0,"repaired":0}))
+        self.assertEqual({name:value.effective_capacity for name,value in classes.items()},{"calm":8,"repaired":1})
+
     def test_intervals_are_contiguous_and_record_anchors_unique(self):
         first=RepairCapacityWindow(0,1,True,(record(1,".4"),))
         second=RepairCapacityWindow(2,3,True,(record(2,"2.4"),))

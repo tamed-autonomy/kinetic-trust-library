@@ -166,7 +166,8 @@ signal it populates, in every factor, and each of those factors lists it in its
 `undefined_inputs`. Another feed can take over only if both the
 RFC's `independence_group` and `independence_evidence` are declared for it, and the
 failed feed declares a different group. If the failed feed declares none, nothing
-can replace it. A blank group counts as none. A failure must name a declared feed.
+can replace it. A blank group counts as none, spaces around a group are ignored, and
+evidence must be an absolute URI. A failure must name a declared feed.
 
 `NativeCoreContext` and `NativePersonClaimsSource` apply the same complete
 installation declaration check before proof production. A declaration alone

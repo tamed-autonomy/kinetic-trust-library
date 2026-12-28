@@ -148,6 +148,15 @@ class InstalledTotalTests(unittest.TestCase):
             with self.subTest(failed=failed, backup=backup):
                 from kinetic_trust_library.v3.installed_environment import _has_current_feed
                 self.assertFalse(_has_current_feed(self.signals[0], feeds, {"feed-0"}))
+        # Spaces do not make another group, and evidence is a reference, never a blank.
+        for change in (dict(independence_group="primary "), dict(independence_evidence=" "), dict(independence_evidence="see notes")):
+            for changed in ("feed-0", "feed-b"):
+                with self.subTest(changed=changed, **change):
+                    declared = {name: dict(feed) for name, feed in feeds.items()}
+                    declared["feed-0"]["independence_group"] = "primary"
+                    declared["feed-b"]["independence_group"] = "backup" if "independence_evidence" in change else "primary"
+                    declared[changed].update(change)
+                    self.assertFalse(_has_current_feed(self.signals[0], declared, {"feed-0"}))
         feeds["feed-0"]["independence_group"], feeds["feed-b"]["independence_group"] = "primary", "backup"
         factor = self.factor()
         self.assertEqual((factor.state, factor.value), ("observable", 0))
