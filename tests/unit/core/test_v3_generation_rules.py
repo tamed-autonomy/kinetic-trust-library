@@ -112,7 +112,7 @@ class AdvancementTests(unittest.TestCase):
 
 @unittest.skipUnless(INSTALLED, "install v3-proofs")
 class FirstRecordTests(unittest.TestCase):
-    def verify(self, *, action=None, migrated=False, sponsored=True, **state):
+    def verify(self, *, action=None, migrated=False, sponsored=True, continued=False, **state):
         from kinetic_trust_library.v3.trajectory import InstalledTrajectoryVerifier
         from tests.unit.core.test_v3_tagged_trajectory_lifecycle import Chain
         chain = Chain()
@@ -128,18 +128,27 @@ class FirstRecordTests(unittest.TestCase):
         chain.select(chain.genesis)
         if migrated:
             chain.migrate(chain.checkpoint())
+        if continued:
+            chain.next.update(previous_state=deepcopy(chain.genesis["current_state"]),
+                              current_state=deepcopy(chain.genesis["current_state"]))
+            chain.continue_chain()
+            return chain.verify(chain.next).reason
         return chain.verify().reason
 
     def test_first_record_declares_genesis(self):
         self.assertEqual(self.verify(), "TRAJECTORY_VERIFIED")
         for migrated in (False, True):
-            with self.subTest(migrated=migrated):
-                self.assertEqual(self.verify(action="WRITE", migrated=migrated), "TRAJECTORY_INVALID")
+            for continued in (False, True):
+                with self.subTest(migrated=migrated, continued=continued):
+                    self.assertEqual(self.verify(migrated=migrated, continued=continued), "TRAJECTORY_VERIFIED")
+                    self.assertEqual(self.verify(action="WRITE", migrated=migrated, continued=continued), "TRAJECTORY_INVALID")
 
     def test_only_an_approved_migration_may_start_above_generation_zero(self):
         self.assertEqual(self.verify(generation=7, lineage="guarantor"), "TRAJECTORY_INVALID")
         self.assertEqual(self.verify(generation=1), "TRAJECTORY_INVALID")
-        self.assertEqual(self.verify(generation=7, lineage="guarantor", migrated=True), "TRAJECTORY_VERIFIED")
+        self.assertEqual(self.verify(generation=1, continued=True), "TRAJECTORY_INVALID")
+        for continued in (False, True):
+            self.assertEqual(self.verify(generation=7, lineage="guarantor", migrated=True, continued=continued), "TRAJECTORY_VERIFIED")
 
     def test_an_ordinary_first_record_needs_an_installed_sponsorship_check(self):
         self.assertEqual(self.verify(sponsored=False), "TRAJECTORY_SPONSORSHIP_REQUIRED")

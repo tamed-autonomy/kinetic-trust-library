@@ -251,10 +251,6 @@ class InstalledTrajectoryVerifier:
                 if (previous is not None or state["predecessor_context"] is not None
                         or record["previous_hash"] is not None or record["previous_state"] is not None):
                     raise t.InvalidRecord("genesis has a predecessor")
-                # KTP-IDENTITY A.1. Only an approved migration carries a history over.
-                if (record["action"]["action_type"]!="GENESIS"
-                        or record["migration_checkpoint"] is None and record["current_state"]["generation"]!=0):
-                    raise t.InvalidRecord("genesis must declare GENESIS and start at generation 0")
             else:
                 if type(previous) is not dict or type(state["predecessor_context"]) is not dict:
                     raise t.InvalidRecord("accepted predecessor is unavailable")
@@ -272,6 +268,10 @@ class InstalledTrajectoryVerifier:
                 floors=None if self.advancement_profile_bytes is None else _advancement_profile(self.advancement_profile_bytes)
                 _check_advancement(record,previous,state.get("advancement"),floors)
             birth=record if record["sequence"]==0 else previous if previous["sequence"]==0 else None
+            # KTP-IDENTITY A.1. Only an approved migration carries a history over.
+            if birth is not None and (birth["action"]["action_type"]!="GENESIS"
+                    or birth["migration_checkpoint"] is None and birth["current_state"]["generation"]!=0):
+                raise t.InvalidRecord("genesis must declare GENESIS and start at generation 0")
             sponsorship_selected=self.sponsorship_repair_verifier is not None or self.federated_sponsorship_verifier is not None
             if not sponsorship_selected and birth is not None and birth["migration_checkpoint"] is None:
                 # KTP-IDENTITY: a genesis transaction requires a Sponsorship Bond.
