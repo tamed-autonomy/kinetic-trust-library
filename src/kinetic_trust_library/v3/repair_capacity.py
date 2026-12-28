@@ -7,9 +7,11 @@ throughput never unanchors it or removes its effect on stock/re-entry.
 KTP-REPAIR 5.3 takes the lesser of the declared capacity and the records anchored
 while the breach stock was above zero. It does not say what a zone may use when
 its complete recovery window held no backlog, as in a zone that never had a
-breach. This Library then uses the declared capacity. ``demonstrated_capacity``
-stays None, so the result shows that nothing has borne the declaration out yet.
-Without a declaration, or without any window, the capacity is unknown.
+breach. This Library then uses the declared capacity, but only while the caller
+states that no breach is open now: an open one would be the first test of the
+declaration. ``demonstrated_capacity`` stays None, so the result shows that
+nothing has borne the declaration out yet. Without a declaration, without any
+window, or with open or unstated stock, the capacity is unknown.
 """
 from dataclasses import dataclass
 from fractions import Fraction
@@ -48,15 +50,18 @@ class RepairCapacityProjection:
     eligible_record_anchors: tuple[tuple[str,...],...]
 
 
-def _effective(declared,demonstrated,*,roots,windows):
+def _effective(declared,demonstrated,*,roots,windows,open_stock):
     if roots==0 or declared==0:return Fraction(0)
     if declared is None or not windows:return None
-    return declared if demonstrated is None else min(declared,demonstrated)
+    if demonstrated is None:return declared if open_stock==0 else None
+    return min(declared,demonstrated)
 
 
-def project_repair_capacity(*,declared_capacity,windows,repairer_interval=0,prior_hard_times=(),accountable_roots=1):
+def project_repair_capacity(*,declared_capacity,windows,repairer_interval=0,prior_hard_times=(),accountable_roots=1,open_stock=None):
+    """Project the zone's capacity. ``open_stock`` is the authenticated weight of open breaches; None means not stated."""
     declared=None if declared_capacity is None else ratio(declared_capacity,name="declared repair capacity")
     interval=ratio(repairer_interval,name="declared repairer interval")
+    stock=None if open_stock is None else ratio(open_stock,name="open breach stock")
     if (type(windows) is not tuple or len(windows)>4096 or any(type(window) is not RepairCapacityWindow for window in windows)
             or type(prior_hard_times) is not tuple or not _time(accountable_roots)):
         raise ValidationError("repair capacity requires bounded exact windows and authenticated root history")
@@ -99,7 +104,7 @@ def project_repair_capacity(*,declared_capacity,windows,repairer_interval=0,prio
         eligible_anchors.append(tuple(qualified))
         if window.backlog_positive:backlogged.append(eligible)
     demonstrated=None if not backlogged else Fraction(sum(backlogged),len(backlogged))
-    effective=_effective(declared,demonstrated,roots=accountable_roots,windows=windows)
+    effective=_effective(declared,demonstrated,roots=accountable_roots,windows=windows,open_stock=stock)
     return RepairCapacityProjection(effective,demonstrated,declared,tuple(eligible_counts),tuple(anchored_counts),tuple(sorted(hard_times.items())),tuple(eligible_anchors))
 
 
@@ -111,13 +116,20 @@ class ClassRepairCapacityProjection:
     eligible_record_counts: tuple[int,...]
 
 
-def project_capacity_by_class(pooled,*,declared_by_class,classes_by_window,backlog_by_window,accountable_roots=1):
-    """Partition globally qualified anchors; never reset cooldown per class."""
+def project_capacity_by_class(pooled,*,declared_by_class,classes_by_window,backlog_by_window,accountable_roots=1,open_stock_by_class=None):
+    """Partition globally qualified anchors; never reset cooldown per class.
+
+    ``open_stock_by_class`` states the open breaches of every class, as
+    ``open_stock`` does for the zone.
+    """
     if (type(pooled) is not RepairCapacityProjection or type(declared_by_class) is not dict or not declared_by_class
             or any(type(name) is not str or not name for name in declared_by_class) or type(classes_by_window) is not tuple
             or type(backlog_by_window) is not tuple or len(classes_by_window)!=len(pooled.eligible_record_anchors)
             or len(backlog_by_window)!=len(classes_by_window) or not _time(accountable_roots)):
         raise ValidationError("class capacity requires complete declarations and common qualified windows")
+    if (open_stock_by_class is not None and (type(open_stock_by_class) is not dict or open_stock_by_class.keys()!=declared_by_class.keys()
+            or any(not _time(count) for count in open_stock_by_class.values()))):
+        raise ValidationError("class capacity requires an exact breach count for every class")
     counts={name:[] for name in declared_by_class}
     for eligible,mapping,backlog in zip(pooled.eligible_record_anchors,classes_by_window,backlog_by_window):
         if (type(mapping) is not dict or not set(eligible)<=mapping.keys() or any(name not in counts for name in mapping.values())
@@ -129,7 +141,8 @@ def project_capacity_by_class(pooled,*,declared_by_class,classes_by_window,backl
         declared=None if raw is None else ratio(raw,name="declared class capacity")
         samples=[count for count,backlog in zip(counts[name],backlog_by_window) if backlog[name]]
         demonstrated=None if not samples else Fraction(sum(samples),len(samples))
-        effective=_effective(declared,demonstrated,roots=accountable_roots,windows=backlog_by_window)
+        effective=_effective(declared,demonstrated,roots=accountable_roots,windows=backlog_by_window,
+            open_stock=None if open_stock_by_class is None else open_stock_by_class[name])
         results.append((name,ClassRepairCapacityProjection(declared,demonstrated,effective,tuple(counts[name]))))
     return tuple(results)
 

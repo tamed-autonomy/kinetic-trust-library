@@ -200,11 +200,6 @@ class InstalledAmbientRepairVerifier:
             classes_by_window.append(mapping);backlog_by_window.append(raw_window["backlog_by_class"])
         if not windows[-1].ends_at<=evaluated_at<windows[-1].ends_at+profile["window_seconds"]:
             raise ValidationError("ambient windows are stale or future-dated")
-        capacity=project_repair_capacity(declared_capacity=None if profile["declared_capacity"] is None else _rational(profile["declared_capacity"]),
-            windows=tuple(windows),repairer_interval=_rational(profile["repairer_interval"]),prior_hard_times=tuple(prior),accountable_roots=state["accountable_roots"])
-        class_capacities=project_capacity_by_class(capacity,
-            declared_by_class={name:None if entry["declared_capacity"] is None else _rational(entry["declared_capacity"]) for name,entry in profile["entry_classes"].items()},
-            classes_by_window=tuple(classes_by_window),backlog_by_window=tuple(backlog_by_window),accountable_roots=state["accountable_roots"])
         current=state["current"]
         if (type(current) is not dict or set(current)!={"prior_stock","prior_banked_excess","retired_excess","arrivals",
                 "prior_stock_by_class","prior_bank_by_class","retired_excess_by_class"} or type(current["arrivals"]) is not list):
@@ -215,6 +210,13 @@ class InstalledAmbientRepairVerifier:
         if any(not _time(value) for value in current["prior_stock_by_class"].values()):raise ValidationError("class stock must be an exact breach count")
         if sum((count*_rational(profile["entry_classes"][name]["weight"]) for name,count in current["prior_stock_by_class"].items()),Fraction(0))!=_rational(current["prior_stock"]):
             raise ValidationError("class stocks differ from the carried zone stock")
+        capacity=project_repair_capacity(declared_capacity=None if profile["declared_capacity"] is None else _rational(profile["declared_capacity"]),
+            windows=tuple(windows),repairer_interval=_rational(profile["repairer_interval"]),prior_hard_times=tuple(prior),accountable_roots=state["accountable_roots"],
+            open_stock=_rational(current["prior_stock"]))
+        class_capacities=project_capacity_by_class(capacity,
+            declared_by_class={name:None if entry["declared_capacity"] is None else _rational(entry["declared_capacity"]) for name,entry in profile["entry_classes"].items()},
+            classes_by_window=tuple(classes_by_window),backlog_by_window=tuple(backlog_by_window),accountable_roots=state["accountable_roots"],
+            open_stock_by_class=current["prior_stock_by_class"])
         arrivals=[];arrivals_by_class={name:[] for name in profile["entry_classes"]}
         for item in current["arrivals"]:
             if (type(item) is not dict or set(item)!={"lineage","counts"} or type(item["counts"]) is not dict

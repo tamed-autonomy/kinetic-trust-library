@@ -44,6 +44,18 @@ class RequiredCheckTests(unittest.TestCase):
         self.assertIsNone(json.loads(installed.issued.payload_bytes)["ktp"]["e_trust"])
         self.assertIsNone(installed.core()[0].environment_assessment.ambient.capacity.effective_capacity)
 
+    def test_an_open_breach_ends_the_use_of_an_untested_declaration(self):
+        """The windows deny a backlog that the carried stock shows."""
+        installed = self.installed()
+        current = installed.zone.ambient_state["current"]
+        name = next(iter(current["prior_stock_by_class"]))
+        current["prior_stock_by_class"][name] = current["prior_stock"] = 1
+        self.assertEqual(installed.evaluate().reason, "RB_GATE")
+        ambient = installed.core()[0].environment_assessment.ambient
+        self.assertIsNone(ambient.capacity.effective_capacity)
+        self.assertEqual({key: value.effective_capacity is None for key, value in ambient.class_capacities},
+                         {key: key == name for key in current["prior_stock_by_class"]})
+
     def test_unreconciled_breach_is_refused(self):
         from tests.unit.core.test_v3_installed_repair import fixture
         installed = self.installed()

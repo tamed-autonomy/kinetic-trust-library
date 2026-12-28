@@ -1067,7 +1067,9 @@ zone's own records show less. `demonstrated_capacity` stays `None`, so a reader
 can tell a declared rate from a proven one. This is a Library choice, not a
 requirement of the RFC, and it can change when the RFC settles the question. A
 zone that declares no capacity, or supplies no window, still has unknown
-capacity.
+capacity. So has a zone with a breach open now: pass the authenticated open stock
+as `open_stock`, and per class as `open_stock_by_class`. Only a stated zero lets
+the declaration stand; a missing value leaves the capacity unknown.
 
 `reference_criticality_valid` evaluates the informative reference condition
 `K > 1/(1-sqrt(g))` by exact rational comparison, avoiding rounded square roots.
@@ -1150,8 +1152,8 @@ a class shortage or outstanding class debt. Explicitly unknown declarations stay
 unknown. Pooled and class debt are separate views, never additive stock counts.
 This named reference composition is not a universal RFC formula or a claim that
 all 41 source cases pass. Recovery tiers and rule-repair amendments remain
-implementation work. A zone or class with no backlog in its complete windows
-uses its declared capacity, as described above. The RFC does not settle this
+implementation work. A zone or class with no backlog in its complete windows and
+no carried stock uses its declared capacity, as described above. The RFC does not settle this
 case, so this is Library's choice. It does not turn the declaration into measured
 throughput.
 

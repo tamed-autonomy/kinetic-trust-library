@@ -61,16 +61,39 @@ class RepairCapacityTests(unittest.TestCase):
         calm=tuple(RepairCapacityWindow(n,n+1,False,()) for n in range(3))
         for declared,effective in ((4,4),(0,0),(None,None)):
             with self.subTest(declared=declared):
-                pooled=project_repair_capacity(declared_capacity=declared,windows=calm)
+                pooled=project_repair_capacity(declared_capacity=declared,windows=calm,open_stock=0)
                 self.assertIsNone(pooled.demonstrated_capacity)
                 self.assertEqual(pooled.effective_capacity,effective)
                 by_class=dict(project_capacity_by_class(pooled,declared_by_class={"only":declared},
-                    classes_by_window=({},)*3,backlog_by_window=({"only":False},)*3))["only"]
+                    classes_by_window=({},)*3,backlog_by_window=({"only":False},)*3,open_stock_by_class={"only":0}))["only"]
                 self.assertIsNone(by_class.demonstrated_capacity)
                 self.assertEqual(by_class.effective_capacity,effective)
-        self.assertEqual(project_repair_capacity(declared_capacity=4,windows=calm,accountable_roots=0).effective_capacity,0)
+        self.assertEqual(project_repair_capacity(declared_capacity=4,windows=calm,open_stock=0,accountable_roots=0).effective_capacity,0)
         failed=calm[:2]+(RepairCapacityWindow(2,3,True,()),)
         self.assertEqual(project_repair_capacity(declared_capacity=4,windows=failed).effective_capacity,0)
+
+    def test_open_or_unstated_stock_leaves_the_capacity_unknown(self):
+        """A zone with an open breach has not shown that it can repair one."""
+        from kinetic_trust_library.v3.repair_capacity import project_capacity_by_class
+        calm=tuple(RepairCapacityWindow(n,n+1,False,()) for n in range(3))
+        self.assertIsNone(project_repair_capacity(declared_capacity=4,windows=calm).effective_capacity)
+        self.assertIsNone(project_repair_capacity(declared_capacity=4,windows=calm,open_stock=Fraction(1,2)).effective_capacity)
+        pooled=project_repair_capacity(declared_capacity=4,windows=calm,open_stock=2)
+        self.assertIsNone(pooled.effective_capacity)
+        def by_class(**options):
+            return {name:value.effective_capacity for name,value in project_capacity_by_class(pooled,
+                declared_by_class={"calm":4,"open":4},classes_by_window=({},)*3,
+                backlog_by_window=({"calm":False,"open":False},)*3,**options)}
+        self.assertEqual(by_class(open_stock_by_class={"calm":0,"open":2}),{"calm":4,"open":None})
+        self.assertEqual(by_class(),{"calm":None,"open":None})
+        for broken in ({"calm":0},{"calm":0,"open":-1},{"calm":0,"open":True},()):
+            with self.subTest(broken=broken),self.assertRaises(ValidationError):by_class(open_stock_by_class=broken)
+        # Measured throughput still decides once a window had a backlog.
+        measured=calm[:2]+(RepairCapacityWindow(2,3,True,(record(1,"2.4"),)),)
+        self.assertEqual(project_repair_capacity(declared_capacity=4,windows=measured,open_stock=2).effective_capacity,1)
+        # A calm start needs a complete window to show it, and throughput needs a declaration.
+        self.assertIsNone(project_repair_capacity(declared_capacity=4,windows=(),open_stock=0).effective_capacity)
+        self.assertIsNone(project_repair_capacity(declared_capacity=None,windows=measured,open_stock=0).effective_capacity)
 
     def test_intervals_are_contiguous_and_record_anchors_unique(self):
         first=RepairCapacityWindow(0,1,True,(record(1,".4"),))
