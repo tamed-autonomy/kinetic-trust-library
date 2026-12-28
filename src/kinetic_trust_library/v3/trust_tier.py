@@ -6,8 +6,6 @@ from kinetic_trust_library._decimal import DecimalLike, as_decimal
 from kinetic_trust_library.errors import ValidationError
 
 
-# The ceiling name under which a proof carries its zone's Mass Ceiling.
-ZONE_MASS_CEILING = "zone_mass"
 _TIERS = ("hibernation", "observer", "analyst", "operator", "admin")
 # "Read (sensitive)" covers credentials, keys and PHI. KTP-ENFORCE's capability
 # matrix gives Analyst "Read (all)", but 5.1.2 and 5.1.3 bar Operator and Analyst

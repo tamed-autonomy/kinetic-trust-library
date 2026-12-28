@@ -77,6 +77,8 @@ class NativeCoreClaimsSource:
                     or repair.evaluated_at!=self.context.evaluated_at or repair.zone_id!=metadata["zone"]
                     or type(metadata["exp"]) is not int or metadata["exp"]>repair.expires_at):
                 raise ValidationError("Core proof cannot omit, contradict or outlive repair evidence")
+        if self.standing.zone_mass is not None and self.standing.zone_mass.zone_id!=metadata["zone"]:
+            raise ValidationError("the Mass Ceiling belongs to another zone than the proof")
         boundary=self.core.boundary_assessment
         if ("boundary" in profile)!=(boundary is not None):
             raise ValidationError("Core claims disagree on boundary selection")

@@ -45,7 +45,7 @@ class AdminConditionTests(unittest.TestCase):
 
 @unittest.skipUnless(INSTALLED, "install v3-proofs")
 class InstalledAdminTests(unittest.TestCase):
-    def evaluate(self, *, stress=0, live_stress=None, ceiling=95, live_ceiling=None, generation=7, live_generation=None):
+    def evaluate(self, *, stress=0, live_stress=None, ceiling=95, generation=7, live_generation=None):
         from kinetic_trust_library.v3.software_por import SoftwareResilience
         from tests.unit.core._v3_native_fixture import NativeDeployment
         installed = NativeDeployment(generation=generation)
@@ -53,8 +53,7 @@ class InstalledAdminTests(unittest.TestCase):
         installed.stress = dict.fromkeys(installed.deployment["risk_factors"], stress)
         if live_stress is not None:
             installed.live_stress = dict.fromkeys(installed.stress, live_stress)
-        installed.additional_ceilings = {} if ceiling is None else {"zone_mass": ceiling}
-        installed.live_additional_ceilings = None if live_ceiling is None else {"zone_mass": live_ceiling}
+        installed.zone_mass = ceiling
         installed.live_generation = live_generation
         installed.action_class = "Admin (infra)"
         # Admin takes millions of recorded acts. Model their score, not each act.
@@ -69,7 +68,7 @@ class InstalledAdminTests(unittest.TestCase):
 
     def test_admin_action_is_refused_when_one_condition_fails(self):
         for changes in (dict(stress=0.1), dict(stress=0.1, live_stress=0), dict(live_stress=0.1), dict(ceiling=94), dict(ceiling=None),
-                        dict(live_ceiling=94), dict(ceiling=94, live_ceiling=95), dict(generation=6)):
+                        dict(generation=6)):
             with self.subTest(**changes):
                 self.assertEqual(self.evaluate(**changes), "SOFTWARE_TIER_RESTRICTED")
         # A live record of another generation does not even describe the proof's agent.

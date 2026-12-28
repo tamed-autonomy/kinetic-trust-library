@@ -22,6 +22,7 @@ from .imported_standing import BoundedStanding
 from .wire_precision import finite_or_floor
 from .software_por import score_software_resilience
 from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
+from .zone_mass import InstalledZoneMassCeiling, ZONE_MASS_CEILING
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,9 +48,21 @@ class NativeStandingAssessment:
     evaluated_at: int
     repair: RepairAssessment | None
     federation: FederationAssessment | None
+    zone_mass: InstalledZoneMassCeiling | None
 
     def __init__(self, *args, **kwargs):
         raise TypeError("NativeStandingAssessment is derived by an installed standing verifier")
+
+    @property
+    def mass_review_required(self) -> bool:
+        """Tell whether only the zone's Mass Ceiling holds this agent down.
+
+        KTP-ENFORCE flags such an agent for mass review. The review is the product's.
+        """
+        if self.zone_mass is None:
+            return False
+        others = [Fraction(value) for name, value in self.base.ceilings if name != ZONE_MASS_CEILING]
+        return min(self.base.raw_base, *others) > Fraction(self.zone_mass.ceiling)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,6 +73,7 @@ class InstalledStandingVerifier:
     repair_verifier: InstalledRepairVerifier | None = None
     federation_verifier: InstalledFederationVerifier | None = None
     require_resilience_history: bool = False
+    zone_mass: InstalledZoneMassCeiling | None = None
 
     def __post_init__(self):
         if (type(self.deployment_profile_bytes) is not bytes or self.algorithm not in ("sha256", "sha384")
@@ -67,6 +81,8 @@ class InstalledStandingVerifier:
             raise ValidationError("installed standing verifier is invalid")
         if type(self.require_resilience_history) is not bool:
             raise ValidationError("standing history policy must be explicit")
+        if self.zone_mass is not None and type(self.zone_mass) is not InstalledZoneMassCeiling:
+            raise ValidationError("standing requires the zone's installed Mass Ceiling")
         _parse_jcs_object(self.deployment_profile_bytes)
         if self.repair_verifier is not None and (type(self.repair_verifier) is not InstalledRepairVerifier
                 or self.repair_verifier.deployment_profile_bytes!=self.deployment_profile_bytes
@@ -129,7 +145,7 @@ class InstalledStandingVerifier:
                     raise ValidationError("standing adversity evidence is inconsistent")
                 por_contribution = body.get("por_contribution")
             extra = body["additional_ceilings"]
-            if (type(extra) is not dict or set(extra) & {"generation", "ial", "trajectory", "adversity", "external_root_missing","repair_reentry"}
+            if (type(extra) is not dict or set(extra) & {"generation", "ial", "trajectory", "adversity", "external_root_missing","repair_reentry",ZONE_MASS_CEILING}
                     or "federated_sponsor" in extra
                     or any(type(name) is not str or name.startswith((FEDERATION_CEILING_PREFIX,SPONSOR_CREDIT_PREFIX)) for name in extra)):
                 raise ValidationError("additional ceilings cannot replace built-in ceilings")
@@ -138,6 +154,7 @@ class InstalledStandingVerifier:
                         "trajectory": 50 if trajectory < 1000 else 70 if trajectory < 10000 else 100,
                         "adversity": 100 if crisis else 90 if friction >= Decimal("0.7") else 80 if friction >= Decimal("0.5") else 60}
             if repair is not None and repair.standing_ceiling is not None:ceilings["repair_reentry"]=repair.standing_ceiling
+            if self.zone_mass is not None:ceilings[ZONE_MASS_CEILING]=self.zone_mass.ceiling
             cross=None if roots.selected is None else roots.selected.federated_sponsorship
             if cross is not None:
                 if (not cross.active or cross.checked_at!=evaluated_at or cross.subject!=operation["actor"]
@@ -156,7 +173,7 @@ class InstalledStandingVerifier:
                             ("authenticated_body_bytes", authenticated.body_bytes),
                             ("deployment_digest", deployment_digest),
                             ("operation_digest", digest_demand_operation(operation, algorithm=self.algorithm)),
-                            ("evaluated_at", evaluated_at),("repair",repair),("federation",federation)):
+                            ("evaluated_at", evaluated_at),("repair",repair),("federation",federation),("zone_mass",self.zone_mass)):
             object.__setattr__(result, name, value)
         return result
 

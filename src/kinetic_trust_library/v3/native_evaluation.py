@@ -33,7 +33,8 @@ from .demand_operation import canonical_demand_operation_bytes, digest_demand_op
 from .human_eligibility import InstalledHumanEligibilityVerifier, HumanEligibilityResult
 from .hibernation import AuthenticatedHibernationState, HibernationState, advance_hibernation
 from .trust_velocity import AuthenticatedTrustMeasurement, calculate_trust_velocity
-from .trust_tier import ZONE_MASS_CEILING, software_trust_tier, tier_allows_action
+from .zone_mass import InstalledZoneMassCeiling, ZONE_MASS_CEILING
+from .trust_tier import software_trust_tier, tier_allows_action
 from .wire_precision import project_wire_trust, wire_bound, wire_number
 from .native_envelope import declared_supervision_floor
 from ._source_outage import consult
@@ -111,6 +112,15 @@ class NativeEvaluationResult:
         return None if signed.get("de_dt") is None else Decimal(str(signed["de_dt"]))
 
     @property
+    def settings_missing(self) -> tuple[str, ...]:
+        """Name the settings that the RFC requires of every zone and that are absent.
+
+        Without its Mass Ceiling a zone cannot show that E_base respects it, and
+        no software may act as Admin.
+        """
+        return () if self.verifier.zone_mass is not None else ("zone_mass_ceiling",)
+
+    @property
     def checks_not_installed(self) -> tuple[str, ...]:
         """Name the checks this deployment left out, whatever the result.
 
@@ -152,6 +162,8 @@ class InstalledNativeEvaluationVerifier:
     software_requesters: tuple[str, ...] = ()
     # Called with actor, zone and evaluated_at. Without it no software may act.
     hibernation_source: Callable[..., AuthenticatedHibernationState | None] | None = None
+    # KTP-ENFORCE requires one of every zone. ``settings_missing`` reports its absence.
+    zone_mass: InstalledZoneMassCeiling | None = None
 
     def __post_init__(self):
         if (type(self.association_verifier) is not InstalledRequestAssociationVerifier
@@ -227,6 +239,16 @@ class InstalledNativeEvaluationVerifier:
             raise ValidationError("software requesters must be distinct identities and never a person")
         if self.hibernation_source is not None and not callable(self.hibernation_source):
             raise ValidationError("hibernation requires an installed source")
+        if self.zone_mass is not None:
+            zone=self.readiness_verifier.readiness_verifier.receiving_zone
+            if type(self.zone_mass) is not InstalledZoneMassCeiling or self.zone_mass.zone_id!=zone:
+                raise ValidationError("the zone's Mass Ceiling must be installed for the receiving zone")
+            # A proof measured in another zone declares that zone's ceiling instead.
+            context=_parse_jcs_object(self.association_verifier.proof_verifier.expected_context_bytes)
+            required=context["required_ceilings"].get(ZONE_MASS_CEILING)
+            if (context["zone"]==zone and context["subject_kind"]=="software_agent"
+                    and (required is None or Decimal(str(required))!=self.zone_mass.ceiling)):
+                raise ValidationError("the proof policy must require the zone's Mass Ceiling")
         human=self.human_verifier
         if human is not None and (type(human) is not InstalledHumanEligibilityVerifier
                 or human.deployment_profile_bytes!=deployment
@@ -599,6 +621,7 @@ class InstalledNativeEvaluationVerifier:
             if (standing.evaluated_at != now
                     or standing.operation_digest != operation_digest
                     or standing.deployment_digest != deployment_digest
+                    or standing.zone_mass != self.zone_mass
                     or demand is None
                     or demand.operation_digest != standing.operation_digest
                     or demand.deployment_digest != standing.deployment_digest
