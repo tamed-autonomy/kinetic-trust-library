@@ -19,6 +19,10 @@ from .sponsorship_repair import InstalledSponsorshipRepairVerifier,SponsorshipRe
 from .federated_sponsorship import InstalledFederatedSponsorshipVerifier,FederatedSponsorshipAssessment
 from .demand_supplier import _digest
 from .trust_proof_time import oracle_key_life_allowed
+from .base_trust import generation_ceiling
+from .risk import calculate_five_factor_risk
+from .trust_tier import _TIERS,software_trust_tier
+from .wire_precision import agrees_at_wire_precision,wire_ceiling
 
 
 # Names what a verified record was checked against: its birth, sponsor, generation
@@ -74,11 +78,28 @@ class TrajectoryVerificationResult:
     genesis_federated_sponsorship: FederatedSponsorshipAssessment | None
     # False means rate and location limits were not installed, not that they held.
     continuity_checked: bool
+    # False means that the numbers in the record were not compared with each other.
+    state_checked: bool
     # Keep this with the accepted head. A later record needs it back.
     verification_rules: str | None
 
     def __init__(self,*args,**kwargs):
         raise TypeError("trajectory results are derived by an installed verifier")
+
+
+class _SponsorshipRequired(Exception):
+    """An ordinary first record, and no installed policy to check its bond."""
+
+
+class _SourceFailed(Exception):
+    """A sponsorship source broke its contract. That is no verdict on the record."""
+    def __init__(self,error):
+        super().__init__(str(error))
+        self.error=error
+
+
+# What malformed or contradicting evidence raises while a record is checked.
+_REFUSALS=(ValueError,ValidationError,ProofFormatError,KeyError,TypeError,IndexError,UnicodeError,RecursionError)
 
 
 def _expected(value):
@@ -119,6 +140,62 @@ def _integrity(record,expected,keys,now):
     if not oracle_key_life_allowed(oracle_key["not_before"],oracle_key["not_after"]):
         raise t.InvalidRecord("an Oracle signing key is limited to two years")
     return evidence
+
+
+def _check_link(record,previous):
+    """Require that a record follows its predecessor exactly (KTP-IDENTITY, Continuity Enforcement)."""
+    from . import _trajectory_reference as t
+    if (record["sequence"]!=previous["sequence"]+1 or record["previous_hash"]!=previous["record_hash"]
+            or t.canonical(record["previous_state"])!=t.canonical(previous["current_state"])
+            or t.instant(record["timestamp"])<=t.instant(previous["timestamp"])):
+        raise t.InvalidRecord("trajectory continuity failed")
+
+
+def _evaluation_weights(raw,expected_digest):
+    """Return the Risk Factor weights of the evaluation profile that records name.
+
+    A record names its evaluation profile only by digest. This Library uses the
+    deployment declaration for it, because that declares the weights.
+    """
+    if type(raw) is not bytes:raise ValidationError("evaluation profile must be immutable installed bytes")
+    from .deployment_declaration import validate_environment_declaration
+    profile=_parse_jcs_object(raw)
+    if type(expected_digest) is not str or _digest(profile,expected_digest.split(":")[0])!=expected_digest:
+        raise ValidationError("evaluation profile differs from the one the trusted context names")
+    validate_environment_declaration(profile)
+    return {name:factor["weight"] for name,factor in profile["risk_factors"].items()}
+
+
+def _check_state(record,previous,weights):
+    """Refuse a record whose own numbers cannot all be true.
+
+    Signatures show who wrote a record, not that the state in it was possible
+    (official case T06). Friction is the five-factor R of the signed snapshot. A
+    lower E_trust or tier stays possible, because other limits may apply.
+    """
+    from . import _trajectory_reference as t
+    state,action=record["current_state"],record["action"]
+    friction=as_decimal(record["friction"],name="friction",minimum=0,maximum=1)
+    if not agrees_at_wire_precision(friction,calculate_five_factor_risk(record["oracle_attestation"]["risk_factors"],weights)):
+        raise t.InvalidRecord("friction is not the risk of the signed snapshot")
+    base,trust=(Fraction(as_decimal(state[name],name=name)) for name in ("e_base","e_trust"))
+    if base>generation_ceiling(state["generation"]):
+        raise t.InvalidRecord("base trust exceeds the generation ceiling")
+    if trust>Fraction(wire_ceiling(base*(1-Fraction(friction)))):
+        raise t.InvalidRecord("effective trust exceeds base trust under this friction")
+    # A record does not carry the zone's Mass Ceiling, so that condition stays open.
+    highest=software_trust_tier(state["e_trust"],risk=friction,generation=state["generation"],zone_ceiling=100)
+    if _TIERS.index(state["tier"])>_TIERS.index(highest):
+        raise t.InvalidRecord("tier exceeds the effective trust")
+    if (record["sequence"]==0)!=(action["action_type"]=="GENESIS") or record["sequence"]==0 and action["result"]!="success":
+        raise t.InvalidRecord("exactly the first record is a completed GENESIS")
+    if action["result"]=="success":
+        # Trust that the act itself earned cannot pay for it.
+        before=base if previous is None else Fraction(as_decimal(previous["current_state"]["e_base"],name="e_base"))
+        if as_decimal(action["action_risk"],name="action risk")>wire_ceiling(before*(1-Fraction(friction))):
+            raise t.InvalidRecord("a completed action's demand exceeds the trust it had")
+    if previous is not None and record["record_id"]==previous["record_id"]:
+        raise t.InvalidRecord("record ID is used twice")
 
 
 def _continuity_profile(raw):
@@ -163,8 +240,11 @@ def _advancement_profile(raw):
     return tuple(as_decimal(floor,name="minimum resilience",minimum=0) for floor in floors)
 
 
-def _check_advancement(record,previous,evidence,floors):
-    """Require the time, resilience and survival conditions; all three MUST hold."""
+def _check_advancement(record,previous,evidence,floors,*,known_start=None):
+    """Require the time, resilience and survival conditions; all three MUST hold.
+
+    ``known_start`` is the start that earlier verified records show, if any do.
+    """
     from . import _trajectory_reference as t
     leaving=previous["current_state"]["generation"]
     if leaving>=len(_MINIMUM_DAYS):
@@ -181,7 +261,7 @@ def _check_advancement(record,previous,evidence,floors):
     # record, or when its own signed step led into it.
     begins=(previous["migration_checkpoint"] is None if previous["sequence"]==0
         else previous["previous_state"]["generation"]!=leaving)
-    if started>before or begins and started!=before:
+    if started>before or begins and started!=before or known_start is not None and started!=_seconds(known_start):
         raise t.InvalidRecord("generation start contradicts the predecessor")
     if _seconds(record["timestamp"])-started<_MINIMUM_DAYS[leaving]*86400:
         raise t.InvalidRecord("generation step precedes its minimum time")
@@ -215,6 +295,77 @@ def _check_continuity(record,previous,limits):
         raise t.InvalidRecord("location transition is undeclared or faster than its minimum traversal")
 
 
+def _check_birth(birth):
+    """KTP-IDENTITY A.1. Only an approved migration carries a history over."""
+    from . import _trajectory_reference as t
+    if birth["action"]["action_type"]!="GENESIS" or birth["migration_checkpoint"] is None and birth["current_state"]["generation"]!=0:
+        raise t.InvalidRecord("genesis must declare GENESIS and start at generation 0")
+
+
+def _ask_policy(policy,binding,now):
+    try:
+        return policy.evaluate(binding.bond_bytes,context_bytes=binding.context_bytes,evaluated_at=now,clock_healthy=True)
+    except _REFUSALS as error:
+        raise _SourceFailed(error) from error
+
+
+def _check_sponsorship(verifier,birth,binding,now):
+    """Check who sponsored a first record. Return both assessments, None where not installed."""
+    from . import _trajectory_reference as t
+    repair,federated=verifier.sponsorship_repair_verifier,verifier.federated_sponsorship_verifier
+    selected=repair is not None or federated is not None
+    if birth is None or birth["migration_checkpoint"] is not None:
+        if not selected and binding is not None:
+            raise t.InvalidRecord("genesis sponsorship source cannot select an uninstalled policy")
+        return None,None
+    # KTP-IDENTITY: a genesis transaction requires a Sponsorship Bond.
+    if not selected:raise _SponsorshipRequired()
+    if (type(binding) is not AuthenticatedGenesisSponsorship or binding.record_hash!=birth["record_hash"]
+            or type(binding.bond_bytes) is not bytes or type(binding.context_bytes) is not bytes):
+        raise t.InvalidRecord("authenticated genesis sponsorship binding is unavailable")
+    birth_time=_seconds(birth["timestamp"])
+    sponsorship=cross=None
+    if repair is not None:
+        sponsorship=_ask_policy(repair,binding,now)
+        bond=_parse_jcs_object(sponsorship.authenticated_bond_body_bytes)
+        if (not sponsorship.eligible or sponsorship.subject!=birth["agent_id"] or sponsorship.zone_id!=birth["zone_id"]
+                or sponsorship.opened_at>birth_time or not bond["start_time"]<=birth_time<bond["end_time"]):
+            raise t.InvalidRecord("genesis bond was not eligible at the actor's birth")
+        _check_genesis_bond(bond,binding,check_inventory=True)
+    if federated is not None:
+        cross=_ask_policy(federated,binding,now)
+        bond=_parse_jcs_object(cross.authenticated_bond_body_bytes)
+        if (not cross.opening_valid or cross.subject!=birth["agent_id"] or cross.receiving_zone!=birth["zone_id"]
+                or cross.opened_at>birth_time or not bond["start_time"]<=birth_time<min(bond["end_time"],cross.ends_at)):
+            raise t.InvalidRecord("cross-zone genesis bond was not eligible at the actor's birth")
+        # The cross-zone policy checks its own inventory.
+        _check_genesis_bond(bond,binding,check_inventory=False)
+    return sponsorship,cross
+
+
+def _check_migration(migration,birth,trusted_level,keys,now,*,following=None):
+    """Verify a first record's migration under its own historical profile."""
+    from . import _trajectory_reference as t
+    from ._jws_keys import load_key_binding as _binding
+    if birth["migration_checkpoint"] is None and migration is None:return
+    if (type(migration) is not dict or set(migration)!={"token","checkpoint_digest","approved_state","activated_at"}):
+        raise t.InvalidRecord("authenticated migration activation is unavailable")
+    token=migration["token"]
+    authority,key=_binding(keys,token)
+    checkpoint=_parse_jcs_object(t.unb64(token.split(".")[1]))
+    t.verify_migration(checkpoint,token,authority,birth,trusted_level=trusted_level,
+        trusted_checkpoint_digest=migration["checkpoint_digest"],trusted_revalidated_state=migration["approved_state"],
+        trusted_now=migration["activated_at"])
+    activation=_seconds(migration["activated_at"])
+    if not key["not_before"]<=_seconds(checkpoint["issued_at"])<=activation<key["not_after"] or activation>now:
+        raise t.InvalidRecord("migration activation key/time binding failed")
+    if following is not None and t.instant(following["timestamp"])<t.instant(migration["activated_at"]):
+        raise t.InvalidRecord("trajectory continuation predates migration activation")
+    if not (_seconds(checkpoint["issued_at"])<=_seconds(birth["timestamp"])
+            <=_seconds(birth["oracle_attestation"]["attestation_time"])<=activation):
+        raise t.InvalidRecord("migration activation predates its complete signed genesis")
+
+
 @dataclass(frozen=True, slots=True)
 class InstalledTrajectoryVerifier:
     expected_context_bytes: bytes
@@ -224,6 +375,8 @@ class InstalledTrajectoryVerifier:
     continuity_profile_bytes: bytes | None = None
     # Without the declared floors no record may move an agent up a generation.
     advancement_profile_bytes: bytes | None = None
+    # Without it nobody checks that a record's own numbers can be true.
+    evaluation_profile_bytes: bytes | None = None
 
     def __post_init__(self):
         if type(self.expected_context_bytes) is not bytes or not callable(getattr(self.adapter,"resolve",None)):
@@ -231,6 +384,8 @@ class InstalledTrajectoryVerifier:
         if self.continuity_profile_bytes is not None:_continuity_profile(self.continuity_profile_bytes)
         if self.advancement_profile_bytes is not None:_advancement_profile(self.advancement_profile_bytes)
         expected=_parse_jcs_object(self.expected_context_bytes);_expected(expected)
+        if self.evaluation_profile_bytes is not None:
+            _evaluation_weights(self.evaluation_profile_bytes,expected["trusted_profile_digest"])
         if "sponsorship_repair_profile_digest" in expected:
             verifier=self.sponsorship_repair_verifier
             algorithm="sha384" if expected["trusted_level"]==3 else "sha256"
@@ -256,11 +411,10 @@ class InstalledTrajectoryVerifier:
 
     def verify(self, record_bytes: bytes, *, now: int, clock_healthy: bool) -> TrajectoryVerificationResult:
         from . import _trajectory_reference as t
-        from ._jws_keys import load_key_binding as _binding
         if type(record_bytes) is not bytes or not _time(now):
             raise ValidationError("trajectory verification requires immutable bytes and trusted time")
         values=dict(reason="TRAJECTORY_UNAVAILABLE",checked_at=now,canonical_record_bytes=None,record_hash=None,
-            commit_intent=None,authenticated_state_bytes=None,trusted_keys_bytes=None,source_evidence_bytes=None,genesis_sponsorship=None,genesis_federated_sponsorship=None,verification_rules=None,continuity_checked=False)
+            commit_intent=None,authenticated_state_bytes=None,trusted_keys_bytes=None,source_evidence_bytes=None,genesis_sponsorship=None,genesis_federated_sponsorship=None,verification_rules=None,continuity_checked=False,state_checked=False)
         def result():
             value=object.__new__(TrajectoryVerificationResult)
             for name,member in values.items():object.__setattr__(value,name,member)
@@ -274,7 +428,6 @@ class InstalledTrajectoryVerifier:
                 or any(type(raw) is not bytes for raw in (source.state_bytes,source.trusted_keys_bytes,source.evidence_bytes))
                 or not source.evidence_bytes):
             raise ValidationError("trajectory resolver returned invalid authenticated context")
-        in_sponsorship_provider=False
         try:
             state=_parse_jcs_object(source.state_bytes)
             expected=_parse_jcs_object(self.expected_context_bytes)
@@ -299,87 +452,39 @@ class InstalledTrajectoryVerifier:
                 if any(prior_context[k]!=expected[k] for k in ("expected_agent","expected_zone","expected_chain")):
                     raise t.InvalidRecord("predecessor belongs to another identity or chain")
                 _integrity(previous,prior_context,keys,now)
-                if (record["sequence"]!=previous["sequence"]+1 or record["previous_hash"]!=previous["record_hash"]
-                        or t.canonical(record["previous_state"])!=t.canonical(previous["current_state"])
-                        or t.instant(record["timestamp"])<=t.instant(previous["timestamp"])):
-                    raise t.InvalidRecord("trajectory continuity failed")
+                _check_link(record,previous)
                 # This pair shows its own birth and steps, not those of earlier records.
                 if previous["sequence"]>0 and state.get("predecessor_rules")!=TRAJECTORY_RULES:
                     values["reason"]="TRAJECTORY_HISTORY_REQUIRED"
                     return result()
             limits=None if self.continuity_profile_bytes is None else _continuity_profile(self.continuity_profile_bytes)
             _check_continuity(record,previous,limits)
+            if self.evaluation_profile_bytes is not None:
+                _check_state(record,previous,_evaluation_weights(self.evaluation_profile_bytes,expected["trusted_profile_digest"]))
             if previous is not None and record["current_state"]["generation"]!=previous["current_state"]["generation"]:
                 floors=None if self.advancement_profile_bytes is None else _advancement_profile(self.advancement_profile_bytes)
                 _check_advancement(record,previous,state.get("advancement"),floors)
             birth=record if record["sequence"]==0 else previous if previous["sequence"]==0 else None
-            # KTP-IDENTITY A.1. Only an approved migration carries a history over.
-            if birth is not None and (birth["action"]["action_type"]!="GENESIS"
-                    or birth["migration_checkpoint"] is None and birth["current_state"]["generation"]!=0):
-                raise t.InvalidRecord("genesis must declare GENESIS and start at generation 0")
-            sponsorship_selected=self.sponsorship_repair_verifier is not None or self.federated_sponsorship_verifier is not None
-            if not sponsorship_selected and birth is not None and birth["migration_checkpoint"] is None:
-                # KTP-IDENTITY: a genesis transaction requires a Sponsorship Bond.
-                values["reason"]="TRAJECTORY_SPONSORSHIP_REQUIRED"
-                return result()
-            if sponsorship_selected and birth is not None and birth["migration_checkpoint"] is None:
-                binding=source.genesis_sponsorship
-                if (type(binding) is not AuthenticatedGenesisSponsorship or binding.record_hash!=birth["record_hash"]
-                        or type(binding.bond_bytes) is not bytes or type(binding.context_bytes) is not bytes):
-                    raise t.InvalidRecord("authenticated genesis sponsorship binding is unavailable")
-                birth_time=_seconds(birth["timestamp"])
-                if self.sponsorship_repair_verifier is not None:
-                    in_sponsorship_provider=True
-                    sponsorship=self.sponsorship_repair_verifier.evaluate(binding.bond_bytes,context_bytes=binding.context_bytes,
-                        evaluated_at=now,clock_healthy=clock_healthy)
-                    in_sponsorship_provider=False
-                    bond=_parse_jcs_object(sponsorship.authenticated_bond_body_bytes)
-                    if (not sponsorship.eligible or sponsorship.subject!=birth["agent_id"] or sponsorship.zone_id!=birth["zone_id"]
-                            or sponsorship.opened_at>birth_time or not bond["start_time"]<=birth_time<bond["end_time"]):
-                        raise t.InvalidRecord("genesis bond was not eligible at the actor's birth")
-                    _check_genesis_bond(bond,binding,check_inventory=True)
-                    values["genesis_sponsorship"]=sponsorship
-                if self.federated_sponsorship_verifier is not None:
-                    in_sponsorship_provider=True
-                    cross=self.federated_sponsorship_verifier.evaluate(binding.bond_bytes,context_bytes=binding.context_bytes,
-                        evaluated_at=now,clock_healthy=clock_healthy)
-                    in_sponsorship_provider=False
-                    bond=_parse_jcs_object(cross.authenticated_bond_body_bytes)
-                    if (not cross.opening_valid or cross.subject!=birth["agent_id"] or cross.receiving_zone!=birth["zone_id"]
-                            or cross.opened_at>birth_time or not bond["start_time"]<=birth_time<min(bond["end_time"],cross.ends_at)):
-                        raise t.InvalidRecord("cross-zone genesis bond was not eligible at the actor's birth")
-                    # The cross-zone policy checks its own inventory.
-                    _check_genesis_bond(bond,binding,check_inventory=False)
-                    values["genesis_federated_sponsorship"]=cross
-            elif not sponsorship_selected and source.genesis_sponsorship is not None:
-                raise t.InvalidRecord("genesis sponsorship source cannot select an uninstalled policy")
-            migration=state["migration"]
+            if birth is not None:_check_birth(birth)
+            values["genesis_sponsorship"],values["genesis_federated_sponsorship"]=_check_sponsorship(
+                self,birth,source.genesis_sponsorship,now)
             # The first continuation still supplies the complete genesis.
             # Verify its activation under its own historical profile, just
             # as for a direct genesis check. Older history is resolver-owned.
-            if birth is not None and (birth["migration_checkpoint"] is not None or migration is not None):
+            if birth is not None:
                 birth_context=expected if birth is record else state["predecessor_context"]
-                if (type(migration) is not dict or set(migration)!={"token","checkpoint_digest","approved_state","activated_at"}):
-                    raise t.InvalidRecord("authenticated migration activation is unavailable")
-                token=migration["token"]
-                authority,key=_binding(keys,token)
-                checkpoint=_parse_jcs_object(t.unb64(token.split(".")[1]))
-                t.verify_migration(checkpoint,token,authority,birth,trusted_level=birth_context["trusted_level"],
-                    trusted_checkpoint_digest=migration["checkpoint_digest"],trusted_revalidated_state=migration["approved_state"],
-                    trusted_now=migration["activated_at"])
-                activation=_seconds(migration["activated_at"])
-                if not key["not_before"]<=_seconds(checkpoint["issued_at"])<=activation<key["not_after"] or activation>now:
-                    raise t.InvalidRecord("migration activation key/time binding failed")
-                if birth is not record and t.instant(record["timestamp"]) < t.instant(migration["activated_at"]):
-                    raise t.InvalidRecord("trajectory continuation predates migration activation")
-                if not (_seconds(checkpoint["issued_at"])<=_seconds(birth["timestamp"])
-                        <=_seconds(birth["oracle_attestation"]["attestation_time"])<=activation):
-                    raise t.InvalidRecord("migration activation predates its complete signed genesis")
-        except (ValueError,ValidationError,ProofFormatError,KeyError,TypeError,IndexError,UnicodeError,RecursionError):
-            if in_sponsorship_provider:raise
+                _check_migration(state["migration"],birth,birth_context["trusted_level"],keys,now,
+                    following=None if birth is record else record)
+        except _SourceFailed as failure:
+            raise failure.error
+        except _SponsorshipRequired:
+            values["reason"]="TRAJECTORY_SPONSORSHIP_REQUIRED"
+            return result()
+        except _REFUSALS:
             values["reason"]="TRAJECTORY_INVALID"
             return result()
-        values.update(reason="TRAJECTORY_VERIFIED",verification_rules=TRAJECTORY_RULES,continuity_checked=limits is not None,canonical_record_bytes=record_bytes,record_hash=evidence["record_hash"],
+        values.update(reason="TRAJECTORY_VERIFIED",verification_rules=TRAJECTORY_RULES,continuity_checked=limits is not None,
+            state_checked=self.evaluation_profile_bytes is not None,canonical_record_bytes=record_bytes,record_hash=evidence["record_hash"],
             commit_intent=evidence["commit_intent"],authenticated_state_bytes=source.state_bytes,trusted_keys_bytes=source.trusted_keys_bytes,
             source_evidence_bytes=source.evidence_bytes)
         return result()

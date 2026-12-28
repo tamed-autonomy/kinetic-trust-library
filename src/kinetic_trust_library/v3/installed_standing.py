@@ -11,7 +11,7 @@ from fractions import Fraction
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
 from .assessed_root_selection import AssessedRootSelection
-from .base_trust import NativeBaseTrust, calculate_native_base_trust
+from .base_trust import NativeBaseTrust, calculate_native_base_trust, generation_ceiling
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .demand_supplier import _digest
 from .root_lifecycle import _time
@@ -175,7 +175,7 @@ class InstalledStandingVerifier:
                     or "federated_sponsor" in extra
                     or any(type(name) is not str or name.startswith((FEDERATION_CEILING_PREFIX,SPONSOR_CREDIT_PREFIX)) for name in extra)):
                 raise ValidationError("additional ceilings cannot replace built-in ceilings")
-            ceilings = {**extra, "generation": (25,35,45,55,65,75,85)[generation] if generation < 7 else 100,
+            ceilings = {**extra, "generation": generation_ceiling(generation),
                         "ial": {1:40,2:80,3:95}[ial],
                         "trajectory": 50 if trajectory < 1000 else 70 if trajectory < 10000 else 100,
                         "adversity": 100 if crisis else 90 if friction >= Decimal("0.7") else 80 if friction >= Decimal("0.5") else 60}
