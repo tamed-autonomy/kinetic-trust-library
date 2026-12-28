@@ -59,6 +59,8 @@ def check_consumption(test,native,combined,operation,deployment,checkpoint_input
     conditions=json.loads(good.commit_conditions_bytes)
     for name in ("repair","ambient"):
         test.assertEqual(conditions[name+"_state"],json.loads(getattr(combined,name).authenticated_state_bytes))
+        test.assertEqual(conditions[name+"_evidence_digest"],
+            "sha256:"+hashlib.sha256(getattr(combined,name).source_evidence_bytes).hexdigest())
     test.assertEqual(str(good.restriction_projection.margin),"0.1")
     if not gates and not carrier:
         from tests.unit.core.test_v3_tagged_software import check_signed_cases

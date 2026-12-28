@@ -45,7 +45,7 @@ def breach_free_zone(operation, deployment, *, now=1000, zone="zone:alpha", algo
             self.state, self.answer = state, answer
 
         def resolve(self, *, evaluated_at, **kwargs):
-            return self.answer(rfc8785.dumps(dict(self.state, checked_at=evaluated_at)), b"modeled-breach-free-zone")
+            return self.answer(rfc8785.dumps(dict(self.state, checked_at=evaluated_at)), b"modeled-" + self.answer.__name__.encode())
 
     repair, repair_state, _, repair_profile, _ = repair_fixture(operation, deployment, now)
     repair_state.update(breaches=[], zone_id=zone)
