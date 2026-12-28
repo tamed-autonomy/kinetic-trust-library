@@ -131,6 +131,40 @@ class EvidenceRefusalTests(unittest.TestCase):
         result = installed.evaluate(change_policy=gate)
         self.assertEqual((result.reason, result.supervision), ("SOVEREIGNTY_CONSTRAINT", "silent_veto"))
 
+    def test_an_agents_history_belongs_to_the_receiving_zone(self):
+        from kinetic_trust_library.v3.installed_standing import InstalledStandingVerifier
+        from kinetic_trust_library.v3.resilience_attestation import VerifiedResilienceHistory
+        from unittest.mock import patch
+        original = InstalledStandingVerifier.evaluate
+        for zone, reason in (("zone:alpha", "NATIVE_PREREQUISITES_VALID"), ("zone:other", "SOFTWARE_CORE_BINDING")):
+            installed = self.installed()
+
+            def evaluate(verifier, *args, **kwargs):
+                """A modeled history. ``live`` leaves the one at issuance alone."""
+                standing = original(verifier, *args, **kwargs)
+                if live:
+                    history = object.__new__(VerifiedResilienceHistory)
+                    object.__setattr__(history, "zone_id", zone)
+                    object.__setattr__(standing, "agent_history", history)
+                return standing
+            live = True
+            with self.subTest(zone=zone), patch.object(InstalledStandingVerifier, "evaluate", evaluate):
+                if zone == "zone:other":
+                    with self.assertRaisesRegex(ValidationError, "history"):
+                        installed.claims()
+                    issue = type(installed).issue
+
+                    def issued(deployment, claims):
+                        nonlocal live
+                        result = issue(deployment, claims)
+                        live = True
+                        return result
+                    live = False
+                    with patch.object(type(installed), "issue", issued):
+                        self.assertEqual(installed.evaluate().reason, reason)
+                else:
+                    self.assertEqual(installed.evaluate().reason, reason)
+
     def test_an_adjudication_belongs_to_the_current_topology(self):
         from tests.unit.core.test_v3_adjudication import fixture
         installed = self.installed()

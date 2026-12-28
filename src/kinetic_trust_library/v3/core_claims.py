@@ -123,6 +123,9 @@ class NativeCoreClaimsSource:
                 if (enclosure is None or enclosure.profile_bytes != self.context.enclosure_profile_bytes
                         or type(metadata["exp"]) is not int or metadata["exp"] > enclosure.expires_at):
                     raise ValidationError("proof cannot outlive or omit its enclosure assessment")
+        history = self.standing.agent_history
+        if history is not None and history.zone_id != metadata["zone"]:
+            raise ValidationError("a resilience history of another zone does not support this proof")
         obligations = self.standing.sponsor_obligations
         if self.standing.obligations_unknown:
             raise ValidationError("SPONSOR_OBLIGATIONS_REQUIRED")

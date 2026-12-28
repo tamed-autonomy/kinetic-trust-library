@@ -194,6 +194,15 @@ class WholeLifeTests(unittest.TestCase):
         body = json.loads(issuing.propose(transaction).body_bytes)
         self.assertEqual(body["friction"], 0.123456789013)
 
+    def test_rounding_up_never_reaches_another_category(self):
+        """An act under R just below 0.5 must not count as one under high friction."""
+        for factor, wanted in ((0.49999999999999, 0.499999999999), (0.89999999999999, 0.899999999999), (0.30000000000001, 0.300000000001)):
+            issuing = Issuing(2)
+            transaction = issuing.next(state=dict(e_trust=0), action_risk=0)
+            issuing.factors = dict.fromkeys(issuing.factors, factor)
+            with self.subTest(factor=factor):
+                self.assertEqual(json.loads(issuing.propose(transaction).body_bytes)["friction"], wanted)
+
     def test_an_approved_migration_can_begin_a_chain(self):
         issuing = Issuing().begin()
         issuing.sponsored = False
@@ -336,6 +345,26 @@ class ProposalTests(unittest.TestCase):
         with self.assertRaises(TrajectoryStateUnavailable):
             issuing.propose(transaction)
 
+    def test_a_key_that_ended_since_the_transaction_signs_nothing(self):
+        """The time in a transaction is the agent's own word."""
+        issuing = Issuing(2)
+        transaction = issuing.next()
+        issuing.history.signing.keys["agent"]["not_after"] = issuing.now + 60
+        issuing.now += 59
+        self.assertEqual(issuing.propose(transaction).reason, PROPOSED)
+        issuing.now += 1
+        self.assertUnsigned(issuing, transaction, "key")
+
+    def test_a_body_that_leaves_no_room_for_the_signatures_is_refused(self):
+        for size, room in ((45000, True), (51000, False)):
+            issuing = Issuing(2)
+            transaction = issuing.next(details=dict(note="x" * size))
+            with self.subTest(size=size):
+                if room:
+                    self.assertLessEqual(len(issuing.cosign(issuing.propose(transaction)).record_bytes), 262144)
+                else:
+                    self.assertUnsigned(issuing, transaction, "byte limit")
+
     def test_a_useless_signature_is_never_returned(self):
         for spoil in (lambda s: s[:-1] + bytes([s[-1] ^ 1]), lambda s: s.hex()):
             issuing = Issuing(2)
@@ -417,6 +446,58 @@ class CoSigningTests(unittest.TestCase):
         proposed = issuing.propose(issuing.next())
         issuing.history.signing.keys["oracle"]["not_before"] = 1840000000 - 3 * 366 * 86400
         self.assertUnsigned(issuing, proposed, "two years")
+
+    def test_an_agent_key_that_ended_since_the_event_is_refused(self):
+        for seconds, accepted in ((59, True), (60, False)):
+            issuing, proposed = self.proposed(2)
+            issuing.history.signing.keys["agent"]["not_after"] = issuing.now + 60
+            issuing.now += seconds
+            with self.subTest(seconds=seconds):
+                if accepted:
+                    self.assertEqual(issuing.cosign(proposed).reason, SIGNED)
+                else:
+                    self.assertUnsigned(issuing, proposed, "agent key")
+
+    def test_the_agent_is_not_its_own_oracle(self):
+        issuing, proposed = self.proposed()
+        with self.assertRaisesRegex(ValidationError, "its own Oracle"):
+            replace(issuing.cosigner, oracle_id=AGENT)
+
+    def test_nothing_is_left_to_refuse_once_the_key_is_used(self):
+        """A signature that cannot be returned would still take the position."""
+        from unittest.mock import patch
+        from kinetic_trust_library.v3.sponsorship_repair import InstalledSponsorshipRepairVerifier
+        issuing, proposed = self.proposed(2)
+        body = json.loads(proposed.body_bytes)
+        body["action"]["details"]["note"] = "x" * 60000
+        self.assertUnsigned(issuing, proposed, "byte limit", body=issuing.t.canonical(body),
+                            signature=issuing.history.signing.sign(body, "agent"))
+        issuing = Issuing().begin()
+        proposed = issuing.propose(issuing.next())
+        issuing.calls.clear()
+        original, asked = InstalledSponsorshipRepairVerifier.evaluate, []
+
+        def evaluate(policy, *args, **kwargs):
+            asked.append(tuple(issuing.calls))
+            return original(policy, *args, **kwargs)
+        with patch.object(InstalledSponsorshipRepairVerifier, "evaluate", evaluate):
+            self.assertEqual(issuing.cosign(proposed).reason, SIGNED)
+        self.assertEqual(asked, [()])
+
+    def test_an_impossible_first_record_cannot_be_continued(self):
+        issuing = Issuing(1)
+        issuing.history.edit(0, lambda r: r["current_state"].update(e_base=100))
+        proposed = issuing.propose(issuing.next(state=dict(e_base=20)))
+        self.assertUnsigned(issuing, proposed, "generation ceiling")
+
+    def test_a_clock_in_milliseconds_is_refused(self):
+        issuing, proposed = self.proposed()
+        with self.assertRaisesRegex(ValidationError, "precondition"):
+            issuing.install(issuing.now)[0].propose(issuing.t.canonical(issuing.next()), now=issuing.now * 1000, clock_healthy=True)
+        for now in (issuing.now * 1000, 2 ** 53 - 1):
+            issuing.now = now
+            with self.subTest(now=now):
+                self.assertUnsigned(issuing, proposed, "time")
 
     def test_one_position_one_record(self):
         """Official cases T04 and T05: a second signature would make a competing final hash."""
@@ -550,6 +631,16 @@ class ReadinessBindingTests(unittest.TestCase):
         self.refused(deployment_profile_digest="sha256:" + "0" * 64)
         self.refused(evaluated_at=2000000000)
         self.refused(expires_at=1)
+
+    def test_a_decision_is_not_used_for_two_completed_acts(self):
+        issuing = Issuing(1)
+        first = issuing.append()
+        self.assertIn(b"readiness", first.record_bytes)
+        transaction = issuing.next()
+        issuing.readiness = decided(issuing.history.records[-1])
+        transaction["action"]["details"]["readiness"] = json.loads(issuing.readiness.decision_bytes)
+        with self.assertRaisesRegex(ValidationError, "readiness decision"):
+            issuing.propose(transaction)
 
     def test_a_refused_action_may_not_carry_an_unverified_decision(self):
         self.refused(result="denied", sidecar={"decision_version": "unverified"})

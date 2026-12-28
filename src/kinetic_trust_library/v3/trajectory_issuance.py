@@ -6,7 +6,7 @@ is not yet authoritative: the product must anchor its exact final hash as the
 only record at its position. Commit evidence of an Oracle mesh, threshold or
 hybrid signatures and key custody are not covered.
 """
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from kinetic_trust_library.agent_identity import agent_uri_allows
@@ -17,19 +17,21 @@ from .readiness_decision import ReadinessDecisionResult
 from .risk import calculate_five_factor_risk
 from .root_lifecycle import _time
 from .trajectory import (
-    AuthenticatedGenesisSponsorship, AuthenticatedTrajectoryContext, InstalledTrajectoryVerifier, _REFUSALS, _SourceFailed,
+    TRAJECTORY_STATE_RULES, AuthenticatedGenesisSponsorship, InstalledTrajectoryVerifier, _REFUSALS, _SourceFailed,
     _HistoryRequired, _SponsorshipRequired, _accepted_predecessor, _check_birth, _check_continuity, _check_state,
-    _check_transition, _continuity_profile, _evaluation_weights, _seconds,
+    _check_transition, _continuity_profile, _evaluation_weights, _expected, _integrity, _seconds,
 )
 from .trust_proof_json import _parse_jcs_object
+from .software_por import friction_category
 from .trust_proof_time import oracle_key_life_allowed
-from .wire_precision import wire_ceiling, wire_number
+from .wire_precision import wire_ceiling, wire_floor, wire_number
 
 
 _TRANSACTION = {"record_id", "timestamp", "current_state", "action", "velocity", "migration_checkpoint"}
 _AGENT_STATE = {"checked_at", "context", "head", "predecessor", "predecessor_context", "risk_factors"}
 _ORACLE_STATE = _AGENT_STATE | {"migration", "position_free", "action_permitted"}
 _LIMIT = 262144
+_SIGNATURE_BYTES = {"ES256": 64, "ES384": 96, "EdDSA": 114}
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,23 +115,48 @@ def _current(source, verifier, now, members, optional=frozenset()):
     return state, _parse_jcs_object(verifier.expected_context_bytes), _parse_jcs_object(source.trusted_keys_bytes)
 
 
-def _signing_key(keys, part, purpose, subject, expected, at):
+def _utc(now):
+    """Write a trusted time in seconds. One in milliseconds names no year that a record can hold."""
+    from . import _trajectory_reference as t
+    try:
+        return (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=now)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except OverflowError as error:
+        raise t.InvalidRecord("the trusted time is not in seconds") from error
+
+
+def _signing_key(keys, part, purpose, subject, expected, *moments):
     """Return the binding of our own key, or refuse before that key is used."""
     from . import _trajectory_reference as t
     from ._jws_keys import load_key_binding
     header = dict(alg=part.algorithm, kid=part.kid, typ=purpose)
     binding, key = load_key_binding(keys, t.b64(t.canonical(header)) + "." + t.b64(b"{}") + ".AA")
     if ((binding.algorithm, binding.purpose, binding.subject, binding.zone_id)
-            != (part.algorithm, purpose, subject, expected["expected_zone"]) or not key["not_before"] <= at < key["not_after"]):
+            != (part.algorithm, purpose, subject, expected["expected_zone"])
+            or not all(key["not_before"] <= at < key["not_after"] for at in moments)):
         raise t.InvalidRecord("signing key is not authorized for this role, identity, zone and time")
     t.check_key(binding.public_key, part.algorithm, expected["trusted_level"])
     return binding, key
 
 
-def _sign(part, payload, purpose):
+def _message(part, payload, purpose):
     from . import _trajectory_reference as t
     header = dict(alg=part.algorithm, kid=part.kid, typ=purpose)
-    message = t.b64(t.canonical(header)) + "." + t.b64(t.canonical(payload))
+    return t.b64(t.canonical(header)) + "." + t.b64(t.canonical(payload))
+
+
+def _check_size(draft, part, **signed):
+    """Refuse a record that would be too long once it is signed. A signature that nobody can use still takes the position."""
+    from . import _trajectory_reference as t
+    room = "." + t.b64(bytes(_SIGNATURE_BYTES[part.algorithm]))
+    draft = dict(draft, **{name: _message(part, body, t.AGENT_TYPE) + room for name, body in signed.items()})
+    attestation = dict(draft["oracle_attestation"], oracle_signature=_message(part, t.oracle_payload(draft), t.ORACLE_TYPE) + room)
+    if len(t.canonical(dict(draft, oracle_attestation=attestation))) > _LIMIT:
+        raise t.InvalidRecord("the signed record would exceed the installed byte limit")
+
+
+def _sign(part, payload, purpose):
+    from . import _trajectory_reference as t
+    message = _message(part, payload, purpose)
     signature = part.signer.sign(message.encode("ascii"), algorithm=part.algorithm, kid=part.kid)
     if type(signature) is not bytes:
         raise ValidationError("trajectory signer must return raw signature bytes")
@@ -140,6 +167,12 @@ def _draft(body, *, agent_signature, oracle_id, attested, risk_factors, record_h
     """Complete a body with placeholders, so that every rule for records can run before signing."""
     return dict(body, agent_signature=agent_signature, record_hash=record_hash, oracle_attestation=dict(
         oracle_id=oracle_id, attestation_time=attested, risk_factors=risk_factors, oracle_signature="e30.e30.AA"))
+
+
+def _friction(exact):
+    """Write R rounded up, unless that would put it into a category that it does not reach."""
+    rounded = wire_ceiling(exact)
+    return wire_number(rounded if friction_category(rounded) == friction_category(exact) else wire_floor(exact))
 
 
 def _check_identity(record, expected):
@@ -223,7 +256,7 @@ class InstalledTrajectoryProposer:
                 sequence=0 if previous is None else previous["sequence"] + 1,
                 previous_hash=None if previous is None else previous["record_hash"],
                 previous_state=None if previous is None else previous["current_state"],
-                friction=wire_number(wire_ceiling(calculate_five_factor_risk(state["risk_factors"], weights))))
+                friction=_friction(calculate_five_factor_risk(state["risk_factors"], weights)))
             record = _draft(body, agent_signature="e30.e30.AA", oracle_id="pending", attested=transaction["timestamp"],
                             risk_factors=state["risk_factors"], record_hash=t.digest(body, expected["trusted_level"]))
             t.validate_record(record)
@@ -240,10 +273,10 @@ class InstalledTrajectoryProposer:
             limits = installed.continuity_profile_bytes
             _check_continuity(record, previous, None if limits is None else _continuity_profile(limits))
             _check_state(record, previous, weights)
-            binding, _ = _signing_key(keys, self, t.AGENT_TYPE, expected["expected_agent"], expected, event)
+            binding, _ = _signing_key(keys, self, t.AGENT_TYPE, expected["expected_agent"], expected, event, now)
             body_bytes = t.canonical(body)
-            if len(body_bytes) > _LIMIT:
-                raise t.InvalidRecord("trajectory exceeds installed byte limit")
+            # The Oracle's own name and key may still make it longer. The Oracle checks that.
+            _check_size(record, self, agent_signature=body)
         except _REFUSALS as error:
             raise _refused(error) from error
         signature = _sign(self, body, t.AGENT_TYPE)
@@ -254,15 +287,6 @@ class InstalledTrajectoryProposer:
         return _sealed(ProposedTrajectoryRecord, reason="TRAJECTORY_PROPOSED", checked_at=now, body_bytes=body_bytes,
                        agent_signature=signature, source_state_bytes=source.state_bytes,
                        trusted_keys_bytes=source.trusted_keys_bytes, source_evidence_bytes=source.evidence_bytes)
-
-
-@dataclass(frozen=True, slots=True)
-class _Known:
-    """Answers the local verification with what was just checked and signed."""
-    context: AuthenticatedTrajectoryContext
-
-    def resolve(self, **kwargs):
-        return self.context
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,6 +304,8 @@ class InstalledTrajectoryCoSigner:
         _install(self, "resolve_signing")
         if type(self.oracle_id) is not str or not self.oracle_id:
             raise ValidationError("installed trajectory issuance policy is invalid")
+        if self.oracle_id == _expected(_parse_jcs_object(self.verifier.expected_context_bytes))["expected_agent"]:
+            raise ValidationError("an agent cannot be its own Oracle")
         # An Oracle mesh must not sign an intent without commit evidence, which this Library cannot check.
         validate_native_capabilities(_parse_jcs_object(self.verifier.evaluation_profile_bytes))
 
@@ -304,14 +330,15 @@ class InstalledTrajectoryCoSigner:
             if t.DERIVED & set(body):
                 raise t.InvalidRecord("a proposed body has no signatures or final hash")
             level = expected["trusted_level"]
-            attested = (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=now)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            attested = _utc(now)
             record = _draft(body, agent_signature=agent_signature, oracle_id=self.oracle_id, attested=attested,
                             risk_factors=state["risk_factors"], record_hash=t.digest_bytes(body_bytes, level))
             t.validate_record(record)
             _check_identity(record, expected)
             agent, agent_key = load_key_binding(keys, agent_signature)
             if ((agent.subject, agent.zone_id, agent.purpose) != (record["agent_id"], record["zone_id"], t.AGENT_TYPE)
-                    or not agent_key["not_before"] <= _seconds(record["timestamp"]) < agent_key["not_after"]):
+                    # The event time is the agent's own word, so the key must also hold now.
+                    or not all(agent_key["not_before"] <= at < agent_key["not_after"] for at in (_seconds(record["timestamp"]), now))):
                 raise t.InvalidRecord("agent key is not authorized for this record")
             t.verify_jws(agent_signature, body, agent, level=level)
             previous = _accepted_predecessor(record, state, expected, keys, now)
@@ -329,6 +356,7 @@ class InstalledTrajectoryCoSigner:
             _, oracle_key = _signing_key(keys, self, t.ORACLE_TYPE, self.oracle_id, expected, now)
             if not oracle_key_life_allowed(oracle_key["not_before"], oracle_key["not_after"]):
                 raise t.InvalidRecord("an Oracle signing key is limited to two years")
+            _check_size(record, self)
         except _SourceFailed as failure:
             raise failure.error
         except _HistoryRequired as error:
@@ -339,19 +367,15 @@ class InstalledTrajectoryCoSigner:
             raise _refused(error) from error
         record["oracle_attestation"]["oracle_signature"] = _sign(self, t.oracle_payload(record), t.ORACLE_TYPE)
         record["record_hash"] = t.record_digest(record)
-        record_bytes, head = t.canonical(record), t.head_binding(record)
-        sponsorship = source.genesis_sponsorship
-        if previous is None and sponsorship is not None:
-            sponsorship = replace(sponsorship, record_hash=record["record_hash"])
-        known = {name: value for name, value in state.items() if name not in ("risk_factors", "position_free", "action_permitted")}
-        local = replace(installed, adapter=_Known(AuthenticatedTrajectoryContext(
-            t.canonical(known | dict(head=head)), source.trusted_keys_bytes, source.evidence_bytes, sponsorship)))
-        checked = local.verify(record_bytes, now=now, clock_healthy=True)
-        if checked.reason != "TRAJECTORY_VERIFIED":
-            raise ValidationError("co-signed trajectory record failed complete local verification")
-        return _sealed(CoSignedTrajectoryRecord, reason="TRAJECTORY_SIGNED_UNANCHORED", checked_at=now, record_bytes=record_bytes,
-                       record_hash=checked.record_hash, commit_intent=checked.commit_intent, head_bytes=t.canonical(head),
-                       verification_rules=checked.verification_rules, assurance="classical_signature_only",
+        try:
+            # Everything else was checked before the key was used. Asking a source again could only lose the record.
+            evidence = _integrity(record, expected, keys, now)
+        except _REFUSALS as error:
+            raise ValidationError("co-signed trajectory record failed complete local verification") from error
+        return _sealed(CoSignedTrajectoryRecord, reason="TRAJECTORY_SIGNED_UNANCHORED", checked_at=now, record_bytes=t.canonical(record),
+                       record_hash=evidence["record_hash"], commit_intent=evidence["commit_intent"],
+                       head_bytes=t.canonical(t.head_binding(record)),
+                       verification_rules=TRAJECTORY_STATE_RULES, assurance="classical_signature_only",
                        source_state_bytes=source.state_bytes, trusted_keys_bytes=source.trusted_keys_bytes,
                        source_evidence_bytes=source.evidence_bytes)
 

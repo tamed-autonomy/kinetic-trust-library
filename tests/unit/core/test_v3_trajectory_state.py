@@ -54,6 +54,23 @@ class RecordStateTests(unittest.TestCase):
                 record["oracle_attestation"]["risk_factors"][name] = 1.0
         self.assertIn("friction", self.refused(stressed))
 
+    @staticmethod
+    def stressed(factor, friction, **state):
+        def change(record):
+            snapshot = record["oracle_attestation"]["risk_factors"]
+            snapshot.update(dict.fromkeys(snapshot, factor))
+            record["friction"] = friction
+            record["action"].update(action_risk=0)
+            record["current_state"].update(dict(e_trust=0) | state)
+        return change
+
+    def test_a_binary_rounding_never_changes_the_friction_category(self):
+        """KTP-IDENTITY 5: the intervals are exact, and a category sets the credit for an act."""
+        for factor, friction in ((0.3, 0.30000000000000004), (0.4999999999999, 0.5), (0.8999999999999, 0.9), (0.7, 0.6999999999999)):
+            with self.subTest(factor=factor):
+                self.assertIn("category", self.refused(self.stressed(factor, friction)))
+                self.assertIsNone(self.refused(self.stressed(factor, factor)))
+
     def test_every_factor_counts_with_its_declared_weight(self):
         for name, declared in self.history.profile["risk_factors"].items():
             def change(record, friction):
@@ -67,6 +84,9 @@ class RecordStateTests(unittest.TestCase):
 
     def test_effective_trust_stays_within_base_and_friction(self):
         self.assertIn("effective trust", self.refused(self.state(e_trust=18.0001)))
+        # A binary rounding of friction adds nothing.
+        self.assertIn("effective trust", self.refused(self.stressed(0.1, 0.09999999999999999, e_trust=18.000000000001)))
+        self.assertIsNone(self.refused(self.stressed(0.1, 0.09999999999999999, e_trust=18)))
         # Another limit, such as an enclosing zone, may lower it.
         self.assertIsNone(self.refused(self.state(e_trust=17)))
 
@@ -87,6 +107,8 @@ class RecordStateTests(unittest.TestCase):
         self.assertIsNone(self.refused(lambda r: calm(r, 0.09, generation=7, **admin)))
         self.assertIn("tier", self.refused(lambda r: calm(r, 0.1, generation=7, **{**admin, "e_trust": 85.5})))
         self.assertIsNone(self.refused(lambda r: calm(r, 0.1, generation=7, **{**admin, "e_trust": 85.5, "tier": "operator"})))
+        rounded = self.stressed(0.1, 0.09999999999999999, generation=7, **{**admin, "e_trust": 85.5})
+        self.assertIn("tier", self.refused(rounded))
 
     def test_base_trust_stays_under_the_generation_ceiling(self):
         for generation, ceiling in enumerate((25, 35, 45, 55, 65, 75, 85)):
@@ -105,6 +127,36 @@ class RecordStateTests(unittest.TestCase):
             record["current_state"].update(e_base=25, e_trust=22.5)
             record["action"].update(action_risk=20)
         self.assertIn("demand", self.refused(raised))
+
+    def test_a_success_never_exceeds_the_effective_trust_that_was_recorded(self):
+        """Another limit may have lowered it. One of the two values applied when the act was done."""
+        def held(before, after, risk, result="success"):
+            def change(record):
+                record["current_state"].update(e_trust=after)
+                record["action"].update(action_risk=risk, result=result)
+            self.history.records[0]["current_state"]["e_trust"] = before
+            return self.refused(change)
+        self.assertIn("demand", held(0, 0, 1))
+        self.assertIsNone(held(0, 0, 0))
+        self.assertIsNone(held(0, 0, 1, result="denied"))
+        for before, after in ((5, 1), (1, 5)):
+            with self.subTest(before=before, after=after):
+                self.assertIsNone(held(before, after, 5))
+                self.assertIn("demand", held(before, after, 5.1))
+
+    def test_one_readiness_decision_covers_one_completed_act(self):
+        """The decision is for one request, and a request is accepted once."""
+        decision = dict(decision_version="ktp-readiness-decision-v1", evaluated_at=1)
+        before = self.history.records[0]["action"]
+        before["details"] = dict(readiness=decision)
+        again = self.action(details=dict(readiness=dict(decision)))
+        self.assertIn("readiness decision", self.refused(again))
+        self.assertIsNone(self.refused(self.action(details=dict(readiness=dict(decision, evaluated_at=2)))))
+        self.assertIsNone(self.refused(self.action(details=dict(readiness=dict(decision)), result="denied")))
+        before["result"] = "denied"
+        self.assertIsNone(self.refused(again))
+        before.update(result="success", details={})
+        self.assertIsNone(self.refused(self.action(details={})))
 
     def test_only_the_first_record_is_a_genesis_and_it_happened(self):
         self.assertIn("GENESIS", self.refused(self.action(action_type="GENESIS")))
@@ -152,6 +204,16 @@ class InstalledProfileTests(unittest.TestCase):
         for wrong in (chain.t.canonical(profile), b"{}", "text"):
             with self.subTest(kind=type(wrong)), self.assertRaises(ValidationError):
                 replace(chain.verifier, evaluation_profile_bytes=wrong)
+
+    def test_a_ring_inside_another_is_refused(self):
+        """Its R also carries the enclosure's exposure, and a record does not show that."""
+        from tests.unit.core._v3_trajectory_history import History
+        chain = self.chain(tier="hibernation")
+        profile = dict(History(1).profile, enclosure={})
+        chain.context["trusted_profile_digest"] = chain.t.digest(profile, 2)
+        with self.assertRaisesRegex(ValidationError, "enclos"):
+            replace(chain.verifier, expected_context_bytes=chain.t.canonical(chain.context),
+                    evaluation_profile_bytes=chain.t.canonical(profile))
 
     def test_the_profile_must_itself_be_a_valid_declaration(self):
         """The right digest does not make a declaration complete."""
