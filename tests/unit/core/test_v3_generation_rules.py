@@ -24,11 +24,26 @@ def text(value):
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def install_floors(chain, profile):
+    """Install the floors and name them in the deployment's approved context."""
+    from kinetic_trust_library.v3.demand_supplier import _digest
+    chain.context["advancement_profile_digest"] = _digest(profile, "sha256")
+    chain.state["context"] = deepcopy(chain.context)
+    chain.verifier = replace(chain.verifier, expected_context_bytes=chain.t.canonical(chain.context),
+                             advancement_profile_bytes=chain.t.canonical(profile))
+
+
+def later(chain, elapsed):
+    """Move the second record this long after the first."""
+    at = text(moment(chain.genesis["timestamp"]) + elapsed)
+    chain.next["timestamp"] = chain.next["oracle_attestation"]["attestation_time"] = at
+
+
 @unittest.skipUnless(INSTALLED, "install v3-proofs")
 class AdvancementTests(unittest.TestCase):
     PROFILE = dict(id="urn:test:advancement", version=1, formula="generation-advancement-v1", minimum_resilience=FLOORS)
 
-    def chain(self, leaving, *, elapsed=None, profile=PROFILE, to=None, **evidence):
+    def chain(self, leaving, *, elapsed=None, profile=PROFILE, to=None, since_previous=None, **evidence):
         """A later pair of records in which the agent moves up from this generation."""
         from tests.unit.core.test_v3_tagged_trajectory_lifecycle import Chain
         chain = Chain()
@@ -40,13 +55,17 @@ class AdvancementTests(unittest.TestCase):
         chain.seal(chain.genesis)
         chain.next.update(sequence=2, previous_state=deepcopy(before),
                           current_state=dict(before, generation=after, lineage=lineage(after)))
+        if since_previous is not None:
+            later(chain, since_previous)
         chain.continue_chain()
+        from kinetic_trust_library.v3.trajectory import TRAJECTORY_RULES
+        chain.state["predecessor_rules"] = TRAJECTORY_RULES
         elapsed = timedelta(days=MINIMUM_DAYS.get(leaving, 0)) if elapsed is None else elapsed
         chain.state["advancement"] = {
-            **dict(generation=leaving, started_at=text(moment(chain.next["timestamp"]) - elapsed),
+            **dict(generation=leaving, started_at=text(moment(chain.next["timestamp"]) - elapsed), as_of=chain.next["timestamp"],
                    resilience_score=FLOORS[min(leaving, 6)], critical_violations=0), **evidence}
         if profile is not None:
-            chain.verifier = replace(chain.verifier, advancement_profile_bytes=chain.t.canonical(profile))
+            install_floors(chain, profile)
         return chain
 
     def check(self, reason, leaving, **options):
@@ -69,7 +88,9 @@ class AdvancementTests(unittest.TestCase):
 
     def test_unproven_or_mismatched_evidence_never_advances(self):
         for change in (dict(generation=2), dict(critical_violations=None), dict(critical_violations=False),
-                       dict(resilience_score=None), dict(started_at=None), dict(extra=1)):
+                       dict(resilience_score=None), dict(started_at=None), dict(extra=1), dict(as_of=None),
+                       # A score earned later says nothing about the step.
+                       dict(as_of="2026-12-01T00:00:00Z")):
             with self.subTest(**change):
                 self.check("TRAJECTORY_INVALID", 3, **change)
         chain = self.chain(3)
@@ -81,6 +102,50 @@ class AdvancementTests(unittest.TestCase):
             self.assertEqual(chain.verify(chain.next).reason, "TRAJECTORY_INVALID")
         self.check("TRAJECTORY_INVALID", 3, profile=None)
 
+    def test_a_boolean_is_not_a_generation(self):
+        self.check("TRAJECTORY_INVALID", 0, generation=False)
+        self.check("TRAJECTORY_INVALID", 1, generation=True)
+
+    def test_full_evidence_never_permits_a_skip_or_a_return(self):
+        self.check("TRAJECTORY_VERIFIED", 3, to=4)
+        self.check("TRAJECTORY_INVALID", 3, to=5)
+        self.check("TRAJECTORY_INVALID", 3, to=2)
+
+    def test_a_generation_began_no_later_than_a_record_made_in_it(self):
+        hundred = timedelta(days=100)
+        self.check("TRAJECTORY_VERIFIED", 1, since_previous=hundred, elapsed=hundred)
+        self.check("TRAJECTORY_INVALID", 1, since_previous=hundred, elapsed=hundred - timedelta(seconds=1))
+
+    def test_floors_must_be_the_ones_the_deployment_approved(self):
+        from kinetic_trust_library.v3.demand_supplier import _digest
+        chain = self.chain(3)
+        for floors in (chain.t.canonical(dict(self.PROFILE, minimum_resilience=[0] * 7)), None):
+            with self.subTest(floors=floors), self.assertRaisesRegex(ValidationError, "advancement"):
+                replace(chain.verifier, advancement_profile_bytes=floors)
+        unnamed = {name: value for name, value in chain.context.items() if name != "advancement_profile_digest"}
+        with self.assertRaisesRegex(ValidationError, "advancement"):
+            replace(chain.verifier, expected_context_bytes=chain.t.canonical(unnamed))
+        self.assertEqual(chain.context["advancement_profile_digest"], _digest(self.PROFILE, "sha256"))
+
+    def test_a_later_predecessor_must_have_been_checked_under_these_rules(self):
+        """Only the first two records show their own birth and steps."""
+        from kinetic_trust_library.v3.trajectory import TRAJECTORY_RULES
+        for step in (3, 4):
+            chain = self.chain(3, to=step)
+            self.assertEqual(chain.verify(chain.next).reason, "TRAJECTORY_VERIFIED")
+            for rules in ("an older rule set", None, True):
+                chain.state["predecessor_rules"] = rules
+                with self.subTest(step=step, rules=rules):
+                    self.assertEqual(chain.verify(chain.next).reason, "TRAJECTORY_HISTORY_REQUIRED")
+            del chain.state["predecessor_rules"]
+            result = chain.verify(chain.next)
+            self.assertEqual((result.reason, result.verification_rules), ("TRAJECTORY_HISTORY_REQUIRED", None))
+        from tests.unit.core.test_v3_tagged_trajectory_lifecycle import Chain
+        first = Chain()
+        self.assertEqual(first.verify().verification_rules, TRAJECTORY_RULES)
+        first.continue_chain()
+        self.assertEqual(first.verify(first.next).verification_rules, TRAJECTORY_RULES)
+
     def test_a_step_without_a_published_minimum_is_refused(self):
         self.check("TRAJECTORY_INVALID", 7, elapsed=timedelta(days=9000))
 
@@ -89,18 +154,23 @@ class AdvancementTests(unittest.TestCase):
         del chain.state["advancement"]
         self.assertEqual(chain.verify(chain.next).reason, "TRAJECTORY_VERIFIED")
 
-    def test_a_generation_cannot_begin_before_the_first_record(self):
+    def test_the_first_generation_begins_with_the_first_record(self):
         from tests.unit.core.test_v3_tagged_trajectory_lifecycle import Chain
-        for early, reason in ((timedelta(0), "TRAJECTORY_VERIFIED"), (timedelta(seconds=1), "TRAJECTORY_INVALID")):
+        second = timedelta(seconds=1)
+        for migrated, early, reason in ((False, 0 * second, "TRAJECTORY_VERIFIED"), (False, second, "TRAJECTORY_INVALID"),
+                                        (False, -second, "TRAJECTORY_INVALID"), (True, second, "TRAJECTORY_VERIFIED"),
+                                        (True, -second, "TRAJECTORY_INVALID")):
             chain = Chain()
+            if migrated:
+                chain.migrate(chain.checkpoint())
             born = moment(chain.genesis["timestamp"])
-            at = text(born + timedelta(days=90))
-            chain.next.update(timestamp=at, current_state=dict(chain.next["current_state"], generation=1))
-            chain.next["oracle_attestation"]["attestation_time"] = at
+            later(chain, timedelta(days=91))
+            chain.next["current_state"]["generation"] = 1
             chain.continue_chain()
-            chain.state["advancement"] = dict(generation=0, started_at=text(born - early), resilience_score=1, critical_violations=0)
-            chain.verifier = replace(chain.verifier, advancement_profile_bytes=chain.t.canonical(self.PROFILE))
-            with self.subTest(early=early):
+            chain.state["advancement"] = dict(generation=0, started_at=text(born - early), as_of=chain.next["timestamp"],
+                                              resilience_score=1, critical_violations=0)
+            install_floors(chain, self.PROFILE)
+            with self.subTest(migrated=migrated, early=early):
                 self.assertEqual(chain.verify(chain.next).reason, reason)
 
     def test_profile_is_closed(self):

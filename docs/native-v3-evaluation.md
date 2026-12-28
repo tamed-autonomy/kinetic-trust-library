@@ -308,8 +308,8 @@ It returns `AuthenticatedTrajectoryContext(state_bytes, trusted_keys_bytes,
 evidence_bytes)` with canonical state and independently authenticated key data.
 
 State contains exactly `checked_at`, `context`, `head`, `predecessor`,
-`predecessor_context` and `migration`, plus `advancement` when the agent moves up
-a generation. The current context and check second must
+`predecessor_context` and `migration`, plus `predecessor_rules` from the third
+record on and `advancement` when the agent moves up a generation. The current context and check second must
 match the installed expectation. `head` is the independently authenticated
 complete final-head binding from the RFC, including final record hash and
 commit intent. The resolver must verify the actual required commitment protocol,
@@ -325,6 +325,13 @@ event timestamps. Key metadata uses the shared purpose-bound JWK projection
 described above. Signing validity is checked at the event/Oracle times; history
 does not expire simply because the signing key later reaches its validity end.
 Current revocation and evidence admissibility remain resolver obligations.
+
+A pair of records shows the birth and the generation step of those two records only.
+From the third record on, the resolver must therefore add `predecessor_rules` to its
+state: the `verification_rules` value that a verified result gave for the predecessor.
+Store it with each accepted head. If it is missing, or names an older rule set, the
+result is `TRAJECTORY_HISTORY_REQUIRED`. Verify the chain again from its first record
+to repair that. This member is a Library format.
 
 Every record's lineage stage must derive from its generation, and a generation
 may not fall or rise by more than one between adjacent records. KTP-IDENTITY also
@@ -346,9 +353,10 @@ to its state for such a record:
 | Member | Meaning |
 |---|---|
 | `generation` | The generation being left |
-| `started_at` | When that generation began, as a record timestamp |
-| `resilience_score` | The agent's current Resilience Score |
-| `critical_violations` | Count in this generation. Must be 0. |
+| `started_at` | When that generation began, as a record timestamp. Never after the predecessor. Generation 0 begins with an ordinary first record. |
+| `as_of` | The timestamp of the record that makes the step |
+| `resilience_score` | The agent's Resilience Score at `as_of`, not at the time of this check |
+| `critical_violations` | Count from `started_at` to `as_of`. Must be 0. |
 
 | Step | Minimum days |
 |---|---|
@@ -359,14 +367,18 @@ to its state for such a record:
 
 The floor is the deployment's to declare. Supply `advancement_profile_bytes` with
 `id`, `version`, `formula: "generation-advancement-v1"` and `minimum_resilience`,
-seven numbers for steps 0 to 6. Zero is a valid floor. The RFC has no schema field
+seven numbers for steps 0 to 6. Name its digest as `advancement_profile_digest` in
+the approved context, as for the sponsorship profiles. The two must match. Zero is a
+valid floor. The RFC has no schema field
 for it, so this profile is a Library format. Without the profile, without the
 evidence, or beyond generation 7, the step is `TRAJECTORY_INVALID`.
 
 A verified step does not settle the agent's new identifier. From generation 3 the
 Agent URI contains the generation, while a chain keeps one agent. The RFC does not
-say how the two fit together. A proof for the new generation under the old URI is
-refused, so in practice an agent stays at generation 2 until the RFC answers.
+say how the two fit together. This verifier checks the record alone, so the record of
+such a step can be `TRAJECTORY_VERIFIED`. The Trust Proof checks then refuse a proof
+that claims the new generation under the old URI. In practice an agent therefore
+stays at generation 2 until the RFC answers.
 
 ### The first record
 
