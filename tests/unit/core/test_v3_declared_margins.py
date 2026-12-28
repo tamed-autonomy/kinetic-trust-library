@@ -35,7 +35,8 @@ class DeclaredMarginTests(unittest.TestCase):
         for demand, supervision in ((12, "stable"), (17, "metacognitive"), (20, "assisted"), (26, "regulated")):
             with self.subTest(demand=demand):
                 result = self.deployment(demand).evaluate()
-                self.assertEqual((result.reason, result.supervision), ("NATIVE_PREREQUISITES_VALID", supervision))
+                self.assertEqual((result.reason, result.supervision), (
+                    "NATIVE_PREREQUISITES_VALID" if supervision == "stable" else "SUPERVISION_POLICY_REQUIRED", supervision))
 
     def test_geometry_cannot_call_a_margin_inside_the_band_stable(self):
         result = self.deployment(20).evaluate(change_geometry=self.claim("stable"))

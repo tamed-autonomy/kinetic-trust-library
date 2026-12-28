@@ -354,6 +354,18 @@ installed reachable participants. Unknown capacity still imposes an assisted
 floor. Native restrictions, prior vetoes and magnitude ceilings continue to bind.
 Actual current condition loss, rather than a generic false availability bit,
 determines whether the continuing invocation requires the software stop path.
+
+A reachable supervisor has not agreed yet. When the software decision ends at a
+middle level, the native result must hold [evidence that the supervision took
+place](native-v3-evaluation.md#evidence-that-supervision-took-place) at that same
+level. Otherwise the decision ends with `SOFTWARE_SUPERVISION_REQUIRED`. A
+software decision can raise the level, so pass the final level to the native
+evaluation as `minimum_supervision`. Both installed policies must declare the same
+`supervision_participants`. `commit_conditions_bytes` carries the level and the
+digests of the statements and of the current state, not the statements: they can
+name a person. The signed decision does not list the statements, because they
+follow the native result that the decision is bound to.
+`InstalledSoftwareCheckpointVerifier.evaluate` asks for them again at each check.
 These outcomes never independently authorize effects.
 
 

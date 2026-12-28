@@ -37,6 +37,7 @@ from .zone_mass import InstalledZoneMassCeiling, ZONE_MASS_CEILING
 from .trust_tier import software_trust_tier, tier_allows_action
 from .wire_precision import project_wire_trust, wire_bound, wire_number
 from .native_envelope import declared_supervision_floor
+from .supervision_evidence import InstalledSupervisionVerifier, SupervisionAssessment, SUPERVISION_KINDS, check_presented
 from ._source_outage import consult
 from .execution_observation import _name
 
@@ -82,6 +83,8 @@ class NativeEvaluationResult:
     soul_authorities: tuple[str, ...]
     # The state after this reading, for the product to store. None when nothing was read.
     hibernation: HibernationState | None
+    # Who agreed to a middle level. None at stable, or when nobody could be asked.
+    supervision_evidence: SupervisionAssessment | None
 
     def __init__(self,*args,**kwargs):
         raise TypeError("native evaluation results are derived by an installed verifier")
@@ -125,8 +128,10 @@ class NativeEvaluationResult:
         """Name the checks this deployment left out, whatever the result.
 
         Leaving out ``repair``, ``ambient``, ``proof_revocation`` or
-        ``hibernation`` refuses every action. Each other check is needed only by a deployment that declares or
-        claims it. An absent check says nothing about whether it would pass.
+        ``hibernation`` refuses every action. Leaving out ``supervision`` refuses
+        every action at a middle level. Each other check is needed only by a
+        deployment that declares or claims it. An absent check says nothing about
+        whether it would pass.
         """
         policy = self.verifier
         installed = dict(
@@ -135,7 +140,8 @@ class NativeEvaluationResult:
             federation=policy.federation_verifier, hibernation=policy.hibernation_source, human_eligibility=policy.human_verifier,
             normative_demand=policy.normative_demand_verifier,
             proof_revocation=policy.association_verifier.proof_verifier.revocation_source,
-            readiness_threshold=policy.readiness_verifier.threshold_policy, repair=policy.repair_verifier)
+            readiness_threshold=policy.readiness_verifier.threshold_policy, repair=policy.repair_verifier,
+            supervision=policy.supervision_verifier)
         return tuple(name for name, value in installed.items() if not value)
 
 
@@ -164,6 +170,8 @@ class InstalledNativeEvaluationVerifier:
     hibernation_source: Callable[..., AuthenticatedHibernationState | None] | None = None
     # KTP-ENFORCE requires one of every zone. ``settings_missing`` reports its absence.
     zone_mass: InstalledZoneMassCeiling | None = None
+    # Checks that a middle level was satisfied. Without it such an action is refused.
+    supervision_verifier: InstalledSupervisionVerifier | None = None
 
     def __post_init__(self):
         if (type(self.association_verifier) is not InstalledRequestAssociationVerifier
@@ -255,24 +263,38 @@ class InstalledNativeEvaluationVerifier:
                 or human.receiving_zone!=self.readiness_verifier.readiness_verifier.receiving_zone
                 or human.conformance_level!=self.readiness_verifier.readiness_verifier.conformance_level):
             raise ValidationError("human eligibility policy differs from native deployment/receiving zone/level")
+        supervision=self.supervision_verifier
+        if supervision is not None and (type(supervision) is not InstalledSupervisionVerifier
+                or supervision.deployment_profile_bytes!=deployment or supervision.algorithm!=self.association_verifier.algorithm
+                or _parse_jcs_object(supervision.profile_bytes)["zone_id"]!=self.readiness_verifier.readiness_verifier.receiving_zone
+                or supervision.human_verifier is not None
+                and supervision.human_verifier.conformance_level!=self.readiness_verifier.readiness_verifier.conformance_level):
+            raise ValidationError("supervision policy differs from native deployment/receiving zone/level")
 
     def verify(self, request_bytes: bytes, association_bytes: bytes, compact_proof: str, *,
                decision_bytes: bytes, attestation_bytes: bytes, invocation_evidence: bytes,
                now: int, clock_healthy: bool, geometry_body_bytes: bytes | None = None,
                adjudication_token: bytes | None = None,
                adjudication_tokens: tuple[tuple[str,bytes], ...] = (),
-               human_claims_bytes: bytes | None = None) -> NativeEvaluationResult:
+               human_claims_bytes: bytes | None = None,
+               supervision_statements: tuple[tuple[str,bytes], ...] = (),
+               supervision_human_claims: tuple[tuple[str,bytes], ...] = (),
+               minimum_supervision: str = "stable") -> NativeEvaluationResult:
+        """Evaluate one request. ``minimum_supervision`` can raise the level, never lower it."""
         return self._evaluate(request_bytes,association_bytes,compact_proof,decision_bytes=decision_bytes,
             attestation_bytes=attestation_bytes,invocation_evidence=invocation_evidence,now=now,clock_healthy=clock_healthy,
             geometry_body_bytes=geometry_body_bytes,adjudication_token=adjudication_token,adjudication_tokens=adjudication_tokens,
-            human_claims_bytes=human_claims_bytes,existing_association=None)
+            human_claims_bytes=human_claims_bytes,existing_association=None,supervision_statements=supervision_statements,
+            supervision_human_claims=supervision_human_claims,minimum_supervision=minimum_supervision)
 
     def revalidate_existing(self,previous,*,reservation_verifier,invocation_evidence,now,clock_healthy,
-            decision_bytes=None,attestation_bytes=None,adjudication_token=None,adjudication_tokens=(),human_claims_bytes=None):
+            decision_bytes=None,attestation_bytes=None,adjudication_token=None,adjudication_tokens=(),human_claims_bytes=None,
+            supervision_statements=None,supervision_human_claims=None,minimum_supervision="stable"):
         """Recheck current gates for the original reserved invocation only.
 
         No ordinary acceptance/reserve, new grant, request ID or effect occurs.
-        Supporting original deadlines remain binding.
+        Supporting original deadlines remain binding. The supervision level never
+        falls below the earlier one, and its statements are checked again.
         """
         from .existing_association import InstalledExistingAssociationVerifier
         if (type(previous) is not NativeEvaluationResult or previous.verifier is not self
@@ -280,6 +302,9 @@ class InstalledNativeEvaluationVerifier:
                 or type(reservation_verifier) is not InstalledExistingAssociationVerifier
                 or reservation_verifier.association_verifier is not self.association_verifier):
             raise ValidationError("native current use requires the original installed evaluation and reservation policy")
+        evidence=previous.supervision_evidence
+        if supervision_statements is None:supervision_statements=() if evidence is None else evidence.presented_statements
+        if supervision_human_claims is None:supervision_human_claims=() if evidence is None else evidence.presented_human_claims
         association=reservation_verifier.verify(previous.association,invocation_evidence=invocation_evidence,now=now,clock_healthy=clock_healthy)
         return self._evaluate(previous.association.canonical_request_bytes,previous.association.canonical_association_bytes,
             previous.association.compact_proof,decision_bytes=previous.readiness.decision_bytes if decision_bytes is None else decision_bytes,
@@ -288,16 +313,21 @@ class InstalledNativeEvaluationVerifier:
             geometry_body_bytes=None if self.association_verifier.crosses_trust_boundary else previous.canonical_geometry_bytes,
             adjudication_token=adjudication_token,adjudication_tokens=adjudication_tokens,
             human_claims_bytes=previous.human.claims_bytes if human_claims_bytes is None and previous.human is not None else human_claims_bytes,
-            existing_association=association)
+            existing_association=association,supervision_statements=supervision_statements,
+            supervision_human_claims=supervision_human_claims,minimum_supervision=_stricter(previous.supervision,minimum_supervision))
 
     def _evaluate(self,request_bytes,association_bytes,compact_proof,*,decision_bytes,attestation_bytes,invocation_evidence,
-            now,clock_healthy,geometry_body_bytes,adjudication_token,adjudication_tokens,human_claims_bytes,existing_association):
+            now,clock_healthy,geometry_body_bytes,adjudication_token,adjudication_tokens,human_claims_bytes,existing_association,
+            supervision_statements,supervision_human_claims,minimum_supervision):
         import rfc8785
         if not _time(now):raise ValidationError("native evaluation requires trusted current time")
         if (type(adjudication_tokens) is not tuple or len(adjudication_tokens)>256
                 or any(type(item) is not tuple or len(item)!=2 or type(item[0]) is not str
                        or type(item[1]) is not bytes for item in adjudication_tokens)):
             raise ValidationError("adjudication candidates require immutable gate/token pairs")
+        _stricter("stable",minimum_supervision)
+        check_presented(supervision_statements,"supervision statements")
+        check_presented(supervision_human_claims,"human supervision claims")
         candidates=dict(adjudication_tokens)
         declared={_parse_jcs_object(policy.profile_bytes)["gate_id"] for policy in self.adjudication_verifiers}
         if (len(candidates)!=len(adjudication_tokens) or not candidates.keys()<=declared
@@ -319,6 +349,7 @@ class InstalledNativeEvaluationVerifier:
         live_reading=None
         soul_authorities=()
         hibernation=None
+        supervised=None
         def result(reason,supervision="silent_veto",expiry=None):
             readiness_input_digests=None
             if readiness is not None:
@@ -332,7 +363,8 @@ class InstalledNativeEvaluationVerifier:
                 ("association",association),("readiness",readiness),("expires_at",expiry),("adjudication",adjudication),
                 ("adjudications",adjudications),("boundary",boundary),("repair",repair),("ambient",ambient),("federation",federation),
                 ("normative_demand",normative_demand),("human",human),("readiness_input_digests",readiness_input_digests),
-                ("live_reading_bytes",live_reading),("soul_authorities",soul_authorities),("hibernation",hibernation)):
+                ("live_reading_bytes",live_reading),("soul_authorities",soul_authorities),("hibernation",hibernation),
+                ("supervision_evidence",supervised)):
                 object.__setattr__(value,name,member)
             return value
         if association.reason!=("RB_BOUND" if existing_association is None else "RB_CURRENT"):return result(association.reason)
@@ -540,6 +572,8 @@ class InstalledNativeEvaluationVerifier:
             owed = software[0].standing_assessment.sponsor_obligations
             if owed is not None:
                 expiry = min(expiry, owed.expires_at)
+        # Supervision is a floor: the caller's own tier may raise it, never lower it.
+        level=_stricter(projected["supervision"],minimum_supervision)
         policies=self.adjudication_verifiers if self.adjudication_verifier is None else (self.adjudication_verifier,)
         if policies:
             operation = {name:value for name,value in actual.items() if name not in ("version", "demand", "classification_profile")}
@@ -550,10 +584,19 @@ class InstalledNativeEvaluationVerifier:
             adjudications=current
             if self.adjudication_verifier is not None:adjudication=adjudications[0]
             if any(value.gate_required and not value.gate_satisfied for value in adjudications):
-                return result("ADJ_GATE_UNSATISFIED", projected["supervision"])
+                return result("ADJ_GATE_UNSATISFIED", level)
             expiry=min((expiry,*(value.expires_at for value in adjudications if value.gate_required)))
+        # KTP-ENFORCE, Enforcement Flow: a middle level permits only after its supervision took place.
+        if level in SUPERVISION_KINDS:
+            if self.supervision_verifier is None:return result("SUPERVISION_POLICY_REQUIRED",level)
+            operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
+            supervised=consult("supervision",self.supervision_verifier.evaluate,supervision_statements,level=level,
+                actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy,human_claims=supervision_human_claims)
+            if supervised is None:return result("SUPERVISION_UNAVAILABLE",level)
+            if not supervised.satisfied:return result(supervised.reason,level)
+            expiry=min(expiry,supervised.expires_at)
         if association.expires_at is not None:expiry=min(expiry,association.expires_at)
-        return result("NATIVE_PREREQUISITES_VALID",projected["supervision"],expiry)
+        return result("NATIVE_PREREQUISITES_VALID",level,expiry)
 
 
     def _software_requested(self, actual):
@@ -678,6 +721,13 @@ class InstalledNativeEvaluationVerifier:
                 or any(getattr(stored, name) != value for name, value in agent.items())):
             return None, "HIBERNATION_UNAVAILABLE"
         return advance_hibernation(stored.previous, effective_trust=effective_trust, soul_clear=soul_clear, now=now), None
+
+
+def _stricter(level, minimum):
+    """Return the stricter of two levels. No caller can ask for a veto."""
+    if type(minimum) is not str or minimum not in _LEVELS[:-1]:
+        raise ValidationError("the minimum supervision must be a level that can be satisfied")
+    return max(level, minimum, key=_LEVELS.index)
 
 
 def _live_reading(core, deployment, now):

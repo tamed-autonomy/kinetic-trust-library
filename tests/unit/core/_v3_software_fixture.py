@@ -22,7 +22,7 @@ def evidence_fixture(operation=None,deployment=None,now=1000,zone="zone:software
         observation_time_resolution_ms=1000,operation_classes={op["operation"]:"write"},
         repair_dependent_classes=["write"] if repair_dependent else [],novelty_domains={"write":"domain:validated-operation"},
         supervision_participants={"assisted":[dict(id="peer:consensus",kind="automated",capability="consensus")],
-                                 "regulated":[dict(id="human:approval",kind="human",capability="approval")]})
+                                 "regulated":[dict(id="approver:external",kind="automated",capability="approval")]})
     binding=dict(request_id=op["request_id"],actor_id=requesting_principal,workload_id=op["actor"],authority_class="class:coordination",
         operation_id=op["operation"],resource_id=op["resource"],enforcement_destination="destination:service-tenant-route",
         parameters_digest=_digest(op["parameters"],"sha256"),identity_session_digest=_digest({"actual_session":"session:a"},"sha256"),
