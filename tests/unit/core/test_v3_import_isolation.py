@@ -1,43 +1,60 @@
-"""The native implementation must survive removal of the legacy public root."""
-import ast,importlib.util,subprocess,sys,unittest
+"""Every module loads by itself, and no import names a module that is not there."""
+import ast
+from importlib.util import find_spec, resolve_name
 from pathlib import Path
+import subprocess
+import sys
+import unittest
+
+import kinetic_trust_library
+
+
+PACKAGE = Path(kinetic_trust_library.__file__).resolve().parent
+
+
+def module_name(source):
+    parts = source.relative_to(PACKAGE.parent).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
 class NativeImportIsolationTests(unittest.TestCase):
-    def test_native_modules_load_with_legacy_runtime_blocked(self):
-        package=Path(next(iter(importlib.util.find_spec("kinetic_trust_library").submodule_search_locations)))
-        script='''
-import importlib,importlib.abc,importlib.machinery,sys,types
-root=types.ModuleType("kinetic_trust_library")
-root.__path__=[sys.argv[1]]
-root.__package__="kinetic_trust_library"
-root.__spec__=importlib.machinery.ModuleSpec("kinetic_trust_library",loader=None,is_package=True)
-sys.modules[root.__name__]=root
-class BlockLegacy(importlib.abc.MetaPathFinder):
-    def find_spec(self,fullname,path=None,target=None):
-        if any(fullname==prefix or fullname.startswith(prefix+".") for prefix in (
-                "kinetic_trust_library.models","kinetic_trust_library.proofs","kinetic_trust_library.core")):
-            raise ImportError("native v3 attempted legacy runtime import: "+fullname)
-sys.meta_path.insert(0,BlockLegacy())
-for name in ("kinetic_trust_library.v3","kinetic_trust_library.v3.api","kinetic_trust_library.v3.person_claims",
-        "kinetic_trust_library.v3.software_stop_resolution","kinetic_trust_library.v3.software_issuance",
-        "kinetic_trust_library.v3.native_issuance","kinetic_trust_library.v3.consequential_evidence",
-        "kinetic_trust_library.v3.effect_budget","kinetic_trust_library.v3.consequential_release"):
-    importlib.import_module(name)
-'''
-        result=subprocess.run([sys.executable,"-c",script,str(package)],capture_output=True,text=True)
-        self.assertEqual(result.returncode,0,result.stderr)
+    @unittest.skipUnless(all(find_spec(name) for name in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs")
+    def test_every_module_loads_in_a_fresh_interpreter(self):
+        names = [module_name(source) for source in sorted(PACKAGE.rglob("*.py"))]
+        self.assertIn("kinetic_trust_library.v3.api", names)
+        script = "import importlib, sys\nfor name in sys.argv[1:]: importlib.import_module(name)\n"
+        result = subprocess.run(
+            [sys.executable, "-c", script, *names], capture_output=True, text=True,
+            env={"PYTHONPATH": str(PACKAGE.parent), "PYTHONDONTWRITEBYTECODE": "1"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_native_code_has_no_deferred_legacy_runtime_imports(self):
-        package=Path(next(iter(importlib.util.find_spec("kinetic_trust_library").submodule_search_locations)))
-        violations=[]
-        prefixes=("kinetic_trust_library.models","kinetic_trust_library.proofs","kinetic_trust_library.core")
-        for source in (package/"v3").glob("*.py"):
-            for node in ast.walk(ast.parse(source.read_text())):
-                names=[]
-                if isinstance(node,ast.ImportFrom):
-                    base=importlib.util.resolve_name("."*node.level+(node.module or ""),"kinetic_trust_library.v3")
-                    names=[base,*(base+"."+n.name for n in node.names if n.name!="*")]
-                elif isinstance(node,ast.Import):names=[n.name for n in node.names]
-                if any(name==p or name.startswith(p+".") for name in names for p in prefixes):violations.append((source.name,node.lineno))
-        self.assertEqual(violations,[])
+    def test_every_import_of_this_package_names_a_module_that_exists(self):
+        # A deferred import inside a function would otherwise fail only when it is called.
+        missing, checked = [], 0
+        for source in sorted(PACKAGE.rglob("*.py")):
+            name = module_name(source)
+            package = name if source.name == "__init__.py" else name.rpartition(".")[0]
+            for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+                if isinstance(node, ast.ImportFrom):
+                    targets = [resolve_name("." * node.level + (node.module or ""), package)]
+                elif isinstance(node, ast.Import):
+                    targets = [alias.name for alias in node.names]
+                else:
+                    continue
+                for target in targets:
+                    if target.partition(".")[0] != "kinetic_trust_library":
+                        continue
+                    checked += 1
+                    try:
+                        found = find_spec(target) is not None
+                    except ModuleNotFoundError:
+                        found = False
+                    if not found:
+                        missing.append((name, node.lineno, target))
+        self.assertGreater(checked, 100)
+        self.assertEqual(missing, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -41,7 +41,5 @@ class RFCRefreshTests(unittest.TestCase):
         archive=ROOT/"spec/proposals/archive/2026-10-29-pre-refresh"
         old=json.loads((archive/"trust-proof-composed-v3.json").read_text())
         self.assertIn("/v2/",old["$defs"]["ktpClaims"]["properties"]["context"]["anyOf"][0]["$ref"])
-        frozen=json.loads((ROOT/"spec/v2.1.0/schemas/risk-factors.json").read_text())
         prior=json.loads((archive/"risk-factors-v2.json").read_text())
-        self.assertEqual(prior,frozen)
-        self.assertIn("moment_criticality",frozen["required"])
+        self.assertIn("moment_criticality",prior["required"])

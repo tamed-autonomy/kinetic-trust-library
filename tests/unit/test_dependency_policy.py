@@ -1,4 +1,5 @@
 import ast
+from importlib.util import find_spec
 import os
 from pathlib import Path
 import re
@@ -9,6 +10,7 @@ import tomllib
 import unittest
 
 import kinetic_trust_library
+from kinetic_trust_library import errors
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,6 +24,13 @@ FORBIDDEN_IMPORT_ROOTS = {
     "sqlite3",
     "sqlalchemy",
 }
+REMOVED_MODULES = (
+    "adapters", "core", "models", "proofs", "protocols", "soul_constraint", "trajectory",
+)
+MAINTAINED_DOCUMENTS = (
+    "README.md", "CONTEXT.md", "CONTRIBUTING.md", "docs/releasing.md",
+    "docs/native-v3-usage.md", "docs/traceability/library-contracts.md",
+)
 
 
 def source_boundary_violations(root: Path) -> tuple[str, ...]:
@@ -102,8 +111,6 @@ def source_boundary_violations(root: Path) -> tuple[str, ...]:
 
     for source_path in sorted(root.rglob("*.py")):
         relative_path = source_path.relative_to(root)
-        if relative_path == Path("adapters/cryptography.py"):
-            continue
         tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=source_path)
         BoundaryVisitor(relative_path).visit(tree)
 
@@ -146,11 +153,12 @@ class DependencyPolicyTests(unittest.TestCase):
         )
 
         matrix = 'python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]'
-        base_job = workflow.split("\n  base:\n", 1)[1].split("\n  crypto:\n", 1)[0]
-        crypto_job = workflow.split("\n  crypto:\n", 1)[1].split("\n  package:\n", 1)[0]
+        base_job = workflow.split("\n  base:\n", 1)[1].split("\n  package:\n", 1)[0]
         package_job = workflow.split("\n  package:\n", 1)[1]
         self.assertEqual(base_job.count(matrix), 1)
-        self.assertEqual(crypto_job.count(matrix), 1)
+        self.assertIn('".[v3-proofs]"', base_job)
+        self.assertIn("tools/check_json_members.py", base_job)
+        self.assertIn("--start-dir tests/unit", base_job)
         self.assertNotIn("matrix:", package_job)
         self.assertIn('python-version: "3.11"', package_job)
         self.assertIn("python -m build", workflow)
@@ -168,12 +176,12 @@ class DependencyPolicyTests(unittest.TestCase):
         required = workflow.split("\n  required:\n", 1)[1]
         self.assertIn("    name: required\n", required)
         self.assertIn("    if: ${{ always() }}\n", required)
-        self.assertIn("    needs: [base, crypto, package]\n", required)
+        jobs = re.findall(r"^  ([a-z0-9-]+):$", workflow.split("\njobs:\n", 1)[1], re.MULTILINE)
+        self.assertEqual(jobs, ["base", "package", "required"])
+        self.assertIn("    needs: [base, package]\n", required)
         self.assertIn("          BASE_RESULT: ${{ needs.base.result }}\n", required)
-        self.assertIn("          CRYPTO_RESULT: ${{ needs.crypto.result }}\n", required)
         self.assertIn("          PACKAGE_RESULT: ${{ needs.package.result }}\n", required)
         self.assertIn('          test "$BASE_RESULT" = success\n', required)
-        self.assertIn('          test "$CRYPTO_RESULT" = success\n', required)
         self.assertIn('          test "$PACKAGE_RESULT" = success\n', required)
         self.assertNotIn("skipped", required)
         self.assertNotIn("neutral", required)
@@ -305,6 +313,24 @@ class DependencyPolicyTests(unittest.TestCase):
             (ROOT / "docs" / "releasing.md").read_text(encoding="utf-8"),
         )
 
+    def test_maintained_docs_name_nothing_that_was_removed(self):
+        removed = re.compile(
+            r"kinetic_trust_library[./](?:" + "|".join(REMOVED_MODULES) + r")\b"
+            r"|\btests_crypto\b|\btests_provider\b|compile_catalog|spec/v2\.1\.0"
+            r"|library\[cryptography\]|\.\[cryptography\]"
+        )
+        for name in MAINTAINED_DOCUMENTS:
+            with self.subTest(document=name):
+                self.assertEqual(removed.findall((ROOT / name).read_text(encoding="utf-8")), [])
+
+    def test_maintained_docs_link_only_to_files_that_exist(self):
+        link = re.compile(r"\]\((?!https?:|mailto:|#)([^)#\s]+)")
+        for name in MAINTAINED_DOCUMENTS:
+            document = ROOT / name
+            for target in link.findall(document.read_text(encoding="utf-8")):
+                with self.subTest(document=name, target=target):
+                    self.assertTrue((document.parent / target).exists())
+
     def test_core_source_boundary_reports_forbidden_runtime_access(self):
         source = """\
 import requests
@@ -352,7 +378,7 @@ importlib.metadata.entry_points()
     def test_core_source_boundary_has_no_forbidden_runtime_access(self):
         self.assertEqual(source_boundary_violations(PACKAGE_DIRECTORY), ())
 
-    def test_metadata_has_dependency_free_base_and_explicit_proof_extras(self):
+    def test_metadata_has_dependency_free_base_and_one_proof_extra(self):
         with (ROOT / "pyproject.toml").open("rb") as source:
             project = tomllib.load(source)["project"]
 
@@ -366,7 +392,6 @@ importlib.metadata.entry_points()
         self.assertEqual(
             project["optional-dependencies"],
             {
-                "cryptography": ["cryptography>=50.0.0,<51"],
                 "v3-proofs": [
                     "cryptography>=50.0.0,<51",
                     "rfc8785>=0.1.4,<0.2",
@@ -377,6 +402,22 @@ importlib.metadata.entry_points()
 
     def test_old_source_namespace_is_absent(self):
         self.assertFalse((ROOT / "src/kinetic_trust_core").exists())
+
+    def test_the_2_1_modules_are_gone(self):
+        for name in REMOVED_MODULES:
+            with self.subTest(module=name):
+                self.assertIsNone(find_spec(f"kinetic_trust_library.{name}"))
+        for name in ("tests_crypto", "tests_provider", "spec/v2.1.0", "tools/compile_catalog.py"):
+            with self.subTest(path=name):
+                self.assertFalse((ROOT / name).exists())
+
+    def test_only_errors_that_can_be_raised_are_declared(self):
+        self.assertEqual(
+            set(errors.__all__),
+            {"KTPError", "ValidationError", "ConfigurationError", "ProofFormatError"},
+        )
+        for name in errors.__all__:
+            self.assertTrue(issubclass(getattr(errors, name), errors.KTPError))
 
     def test_base_imports_do_not_attempt_to_import_cryptography(self):
         script = r'''\
@@ -398,12 +439,9 @@ from pathlib import Path
 expected = Path(os.environ["KTP_EXPECTED_PACKAGE_DIRECTORY"]).resolve()
 actual = Path(kinetic_trust_library.__file__).resolve().parent
 assert actual == expected, (actual, expected)
-import kinetic_trust_library.models
-import kinetic_trust_library.core
-import kinetic_trust_library.protocols
-import kinetic_trust_library.proofs
-import kinetic_trust_library.adapters
-import kinetic_trust_library.adapters.cryptography
+import kinetic_trust_library.v3.api
+import kinetic_trust_library.agent_identity
+import kinetic_trust_library.errors
 assert not any(
     name == "cryptography" or name.startswith("cryptography.")
     for name in sys.modules

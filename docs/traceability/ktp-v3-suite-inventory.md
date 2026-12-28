@@ -2,9 +2,8 @@
 
 The lifecycle and execution checkpoint builds on Library `678957a`. The baseline is
 [RFC v3.0.0](https://github.com/nmcitra/ktp-rfc/tree/v3.0.0/specifications/conformance)
-at `34408d4a77834fa32fec87c9dc5ce484b06401ba`. Of the 35 artifacts, 33 match
-`spec/proposals` byte for byte.
-ROS2 matches in the v2 catalogue. Oracle consensus is absent from the Library.
+at `34408d4a77834fa32fec87c9dc5ce484b06401ba`. Of the 35 artifacts, 34 match
+`spec/proposals` byte for byte. Oracle consensus is absent from the Library.
 The inventory includes role metadata, conditional profiles and deployment
 requirements. File counts do not measure release readiness.
 
@@ -43,11 +42,11 @@ All coverage is scoped to the behavior described.
 | oracle-consensus-v1 | absent | D with L verification | native_capabilities, deployment_declaration adjacent | 32 cases if mesh claimed. Ordinary path rejects optional mesh. Need real fault and restart schedules for a claim. |
 | outage-safety-v1 | exact | L/S/D | tagged_outage_safety, proof_expiry | Wheel O01–07, O13–14, O27, O29 ordinary checks. Model quorum and recheck the original proof. Verify actual caching, forwarding, safe transitions, effects and the O29 deployment matrix separately. Emergency remains outside scope. |
 | person-standing-v1 | exact | L/D | tagged_person_standing | Wheel 16 of 18 at Library boundaries. PS04 and PS11 require product evidence. |
-| por-friction-boundaries-v3 | exact | L/D | installed_standing, test_por_v3_proposal.py | Wheel loops 18 boundaries. Recheck installed scoring with authenticated historical facts. |
+| por-friction-boundaries-v3 | exact | L/D | installed_standing | Wheel loops 18 boundaries. Recheck installed scoring with authenticated historical facts. |
 | readiness-lifecycle-v1 | exact | L/S/D | readiness + _v3_readiness_lifecycle.py | Wheel 16 of 30 at Basic/Standard. Remaining 14 need external schedules or empirical evidence. |
 | recognition-v1 | exact | L/D | recognition | Wheel RC01–03. Confirm governance evidence. |
 | request-binding-v1 | exact | L/S/D | request_association, proof_binding_digest_proposal | Wheel 63 cases, 70 associations and 2 known answers. Durable admission and cross-zone transport remain external. |
-| ros2-reference-v0.1 | v2 path | L/D | test_pinned_vectors.py | Seven identical vectors run through the existing test adapter. A native v3 ROS2 deployment claim needs separate evidence. |
+| ros2-reference-v0.1 | exact | L/D | tagged_ros2 | Seven vectors run on the native envelope: decision, supervision, margin and known capacity. The test holds the open reference formulas. `tightenedAtMost` binds the provider that proposes a tighter speed. A ROS2 deployment claim needs separate evidence. |
 | software-substrate-execution-v1 | exact | L/S/D | tagged_software, readiness, software_source_contract | Wheel S01–56 across 40 evidence and restriction projections, 8 signed consumption cases, 5 signature and binding cases and 3 freshness checks. Calibration, live observation and enforcement remain external. |
 | trajectory-lifecycle-v3 | exact | L/D | tagged_trajectory_lifecycle | Wheel 22 of 28. T06, T10, T23–25 and T28 need transition, lineage, atomic activation, membership, archive or stronger assurance evidence. Snapshot checks cannot establish durable recovery. |
 | trajectory-signatures-v3 | exact | L/D | trajectory | Wheel verifies 2 signed Level 2 records. See lifecycle row for separate cutover checks. |

@@ -9,8 +9,8 @@ Sources may raise, and the digests that bind them together.
 Requests, operations and complete proofs have their own digest functions.
 Modules below `kinetic_trust_library.v3` can still change, so import from
 them only what this guide names. Install the `v3-proofs` extra for canonical
-JSON, schema and cryptographic operations. The prerelease still includes historical modules
-for the v2 examples. Native evaluation uses the v3 contracts throughout.
+JSON, schema and cryptographic operations. The 2.1 modules are gone; see
+[moving from 2.1](#clean-break-migration-and-final-tag).
 
 In this guide, "the Service", "the host", "the caller" and "the consuming
 product" all mean the application that adopts the Library. They do not mean the
@@ -102,13 +102,15 @@ does not renew them. The next recheck can be earlier than signed-artifact expiry
 
 ## Clean-break migration and final tag
 
-| Existing 2.1 usage | Native candidate replacement |
+| 2.1 usage, now removed | Native replacement |
 | --- | --- |
 | Root `DeploymentProfile` / `EvaluationRequest` objects | Explicit native canonical declarations, actual reconstructed complete operation and installed typed evidence graph. No conversion/default shim. |
 | Legacy risk context/weights | The five declared native Risk Factors; missing measurement stays unknown/restrictive. Criticality belongs to demand. |
 | Legacy proof claim/model/parser | Pinned closed native proof schema, explicit subject kind, current Root binding and exact complete proof/request association. |
 | A single positive component result | Composed current prerequisites, actual grant/template, applicable conditional software checks and Service commit conditions. |
 | Software-only standing/proof assumptions | Separate signed-act standing, person proof, eligibility and independently reviewed human measurements. |
+| `core.evaluate`, `models`, `proofs`, `protocols`, `soul_constraint`, `trajectory` | No module of these names. The [contract table](traceability/library-contracts.md) lists what covers each part of the RFC now. |
+| The PyCA signer and verifier with the `cryptography` extra | Your own signing adapter, and verification inside `InstalledProofVerifier` with the `v3-proofs` extra. The `cryptography` extra is gone. |
 
 The prerelease package root and RFC pin already target v3.0.0. Final release
 qualification still requires applicable tagged cases, installed-package checks,

@@ -1,11 +1,14 @@
 """One import place holds everything a product needs to install the evaluator."""
 import ast
+import contextlib
 import hashlib
 from importlib import import_module
 from importlib.util import find_spec
 import inspect
+import io
 from pathlib import Path
 import pkgutil
+import re
 import unittest
 
 import kinetic_trust_library
@@ -38,6 +41,14 @@ class PublicSurfaceTests(unittest.TestCase):
         for name in api.__all__:
             self.assertIs(getattr(kinetic_trust_library, name), getattr(api, name), name)
         self.assertEqual(set(kinetic_trust_library.__all__) - set(api.__all__), {"validate_absolute_uri", "__version__"})
+
+    def test_the_readme_example_runs_and_prints_what_it_says(self):
+        text = (Path(__file__).parents[3] / "README.md").read_text(encoding="utf-8")
+        example, = re.findall(r"```python\n(.*?)```", text, re.DOTALL)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            exec(compile(example, "README.md", "exec"), {})
+        self.assertEqual(output.getvalue().strip(), re.search(r"\)   # (.*)", example)[1])
 
     def test_the_package_keeps_no_second_partial_list(self):
         """`kinetic_trust_library.v3` once offered 28 names, some of them absent from the API."""

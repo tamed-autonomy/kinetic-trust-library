@@ -1973,8 +1973,7 @@ unknown novelty domains and capacity-veto code are described in
 component coverage are recorded in
 [traceability/v3-release-set.md](traceability/v3-release-set.md).
 The artifact/profile identifiers are versioned with no earlier-wire fallback.
-The implementation remains provisional; the official package/released RFC pin
-stays at 2.1.0 until final adoption.
+The implementation remains provisional.
 
 
 ## November 7 source reconciliation

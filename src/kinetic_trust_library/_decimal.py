@@ -10,11 +10,6 @@ KTP_CONTEXT = Context(prec=34)
 MAX_DECIMAL_SIGNIFICANT_DIGITS = 34
 MIN_DECIMAL_ADJUSTED_EXPONENT = -6143
 MAX_DECIMAL_ADJUSTED_EXPONENT = 6144
-# With public A bounded to 100 and the smallest canonical positive E equal to
-# 1E-6143, the exact Kinetic Envelope margin 1-A/E may have adjusted exponent
-# 6145. At precision 34, the smallest nonzero positive margin is 1E-34.
-MIN_DERIVED_MARGIN_ADJUSTED_EXPONENT = -34
-MAX_DERIVED_MARGIN_ADJUSTED_EXPONENT = 6145
 MAX_DECIMAL_TEXT_LENGTH = 128
 _MAX_INTEGER_MAGNITUDE = 10**MAX_DECIMAL_SIGNIFICANT_DIGITS
 
@@ -70,20 +65,3 @@ def as_decimal(
     if maximum_value is not None and result > maximum_value:
         raise ValidationError(f"{name} is above its maximum")
     return result
-
-
-def require_derived_margin(value: object) -> Decimal:
-    """Validate an internally derived exact margin without widening inputs."""
-
-    if type(value) is not Decimal or not value.is_finite():
-        raise ValidationError("derived margin must be an exact finite Decimal")
-    if len(value.as_tuple().digits) > MAX_DECIMAL_SIGNIFICANT_DIGITS:
-        raise ValidationError("derived margin exceeds decimal precision")
-    if not value.is_zero() and (
-        value.adjusted() < MIN_DERIVED_MARGIN_ADJUSTED_EXPONENT
-        or value.adjusted() > MAX_DERIVED_MARGIN_ADJUSTED_EXPONENT
-    ):
-        raise ValidationError("derived margin exceeds its closed exponent range")
-    if value > 1:
-        raise ValidationError("derived margin must not exceed one")
-    return value
