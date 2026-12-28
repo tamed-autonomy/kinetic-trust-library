@@ -6,6 +6,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library.v3.core_claims import NativeCoreClaimsSource
+from kinetic_trust_library.v3.trust_tier import tier_allows_action
 from kinetic_trust_library.v3.wire_precision import wire_number
 
 
@@ -145,8 +146,8 @@ class CoreClaimsTests(unittest.TestCase):
                 if expected=="TP_CLEAR":
                     # Raw action history through signed issuance and the actual operation.
                     self.assertEqual(body["capacity"]["E"], claims["e_trust"])
-                    self.assertTrue(core.capacity.passes_tier_check("Write (logs)"))
-                    self.assertFalse(core.capacity.passes_tier_check("Admin (security)"))
+                    self.assertTrue(tier_allows_action(core.capacity.measured_tier,"Write (logs)"))
+                    self.assertFalse(tier_allows_action(core.capacity.measured_tier,"Admin (security)"))
                     self.assertEqual(body["result"]["tightenedConstraints"]["ceilings"],[{"magnitude":"max_calls","max":8}])
                     authority.prior="regulated"
                     regulated=json.loads(geometry.produce(evaluated_at=1030))

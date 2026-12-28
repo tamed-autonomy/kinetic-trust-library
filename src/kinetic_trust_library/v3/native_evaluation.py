@@ -30,8 +30,9 @@ from .installed_standing import NativeStandingAssessment
 from .installed_soul import NativeSoulAssessment
 from .soul import SoulGateState
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
-from .trust_tier import classify_trust_tier, tier_allows_action
-from .wire_precision import wire_bound
+from .human_eligibility import InstalledHumanEligibilityVerifier, HumanEligibilityResult
+from .trust_tier import ZONE_MASS_CEILING, software_trust_tier, tier_allows_action
+from .wire_precision import wire_bound, wire_floor
 from .native_envelope import declared_supervision_floor
 from ._source_outage import consult
 
@@ -69,6 +70,7 @@ class NativeEvaluationResult:
     ambient: AmbientRepairAssessment | None
     federation: FederationAssessment | None
     normative_demand: NormativeDemandAssessment | None
+    human: HumanEligibilityResult | None
     readiness_input_digests: tuple[str,str] | None
 
     def __init__(self,*args,**kwargs):
@@ -86,7 +88,8 @@ class NativeEvaluationResult:
         installed = dict(
             adjudication=policy.adjudication_verifier or policy.adjudication_verifiers,
             ambient=policy.ambient_verifier, boundary=policy.boundary_verifier,
-            federation=policy.federation_verifier, normative_demand=policy.normative_demand_verifier,
+            federation=policy.federation_verifier, human_eligibility=policy.human_verifier,
+            normative_demand=policy.normative_demand_verifier,
             readiness_threshold=policy.readiness_verifier.threshold_policy, repair=policy.repair_verifier)
         return tuple(name for name, value in installed.items() if not value)
 
@@ -108,6 +111,10 @@ class InstalledNativeEvaluationVerifier:
     normative_classifier_profile_bytes: bytes | None = None
     execution_profile: str = ORDINARY_NATIVE_EXECUTION_PROFILE
     software_source: SoftwareEvaluationSource | None = None
+    # A person's request needs this policy. Without it the request is refused.
+    human_verifier: InstalledHumanEligibilityVerifier | None = None
+    # Exact authenticated requesters, other than the acting agent, that are software.
+    software_requesters: tuple[str, ...] = ()
 
     def __post_init__(self):
         if (type(self.association_verifier) is not InstalledRequestAssociationVerifier
@@ -178,19 +185,29 @@ class InstalledNativeEvaluationVerifier:
                 or _parse_jcs_object(self.federation_verifier.profile_bytes)["receiving_zone"]!=self.readiness_verifier.readiness_verifier.receiving_zone
                 or _parse_jcs_object(self.federation_verifier.profile_bytes).get("standing_binding")!="admission-digest-ceiling-v1"):
             raise ValidationError("federation policy differs from native deployment/receiving zone or admission binding")
+        if (type(self.software_requesters) is not tuple or len(set(self.software_requesters))!=len(self.software_requesters)
+                or any(type(name) is not str or not name or name.lower().startswith("person:") for name in self.software_requesters)):
+            raise ValidationError("software requesters must be distinct identities and never a person")
+        human=self.human_verifier
+        if human is not None and (type(human) is not InstalledHumanEligibilityVerifier
+                or human.deployment_profile_bytes!=deployment
+                or human.receiving_zone!=self.readiness_verifier.readiness_verifier.receiving_zone
+                or human.conformance_level!=self.readiness_verifier.readiness_verifier.conformance_level):
+            raise ValidationError("human eligibility policy differs from native deployment/receiving zone/level")
 
     def verify(self, request_bytes: bytes, association_bytes: bytes, compact_proof: str, *,
                decision_bytes: bytes, attestation_bytes: bytes, invocation_evidence: bytes,
                now: int, clock_healthy: bool, geometry_body_bytes: bytes | None = None,
                adjudication_token: bytes | None = None,
-               adjudication_tokens: tuple[tuple[str,bytes], ...] = ()) -> NativeEvaluationResult:
+               adjudication_tokens: tuple[tuple[str,bytes], ...] = (),
+               human_claims_bytes: bytes | None = None) -> NativeEvaluationResult:
         return self._evaluate(request_bytes,association_bytes,compact_proof,decision_bytes=decision_bytes,
             attestation_bytes=attestation_bytes,invocation_evidence=invocation_evidence,now=now,clock_healthy=clock_healthy,
             geometry_body_bytes=geometry_body_bytes,adjudication_token=adjudication_token,adjudication_tokens=adjudication_tokens,
-            existing_association=None)
+            human_claims_bytes=human_claims_bytes,existing_association=None)
 
     def revalidate_existing(self,previous,*,reservation_verifier,invocation_evidence,now,clock_healthy,
-            decision_bytes=None,attestation_bytes=None,adjudication_token=None,adjudication_tokens=()):
+            decision_bytes=None,attestation_bytes=None,adjudication_token=None,adjudication_tokens=(),human_claims_bytes=None):
         """Recheck current gates for the original reserved invocation only.
 
         No ordinary acceptance/reserve, new grant, request ID or effect occurs.
@@ -208,10 +225,12 @@ class InstalledNativeEvaluationVerifier:
             attestation_bytes=previous.readiness.readiness.attestation_bytes if attestation_bytes is None else attestation_bytes,
             invocation_evidence=invocation_evidence,now=now,clock_healthy=clock_healthy,
             geometry_body_bytes=None if self.association_verifier.crosses_trust_boundary else previous.canonical_geometry_bytes,
-            adjudication_token=adjudication_token,adjudication_tokens=adjudication_tokens,existing_association=association)
+            adjudication_token=adjudication_token,adjudication_tokens=adjudication_tokens,
+            human_claims_bytes=previous.human.claims_bytes if human_claims_bytes is None and previous.human is not None else human_claims_bytes,
+            existing_association=association)
 
     def _evaluate(self,request_bytes,association_bytes,compact_proof,*,decision_bytes,attestation_bytes,invocation_evidence,
-            now,clock_healthy,geometry_body_bytes,adjudication_token,adjudication_tokens,existing_association):
+            now,clock_healthy,geometry_body_bytes,adjudication_token,adjudication_tokens,human_claims_bytes,existing_association):
         import rfc8785
         if not _time(now):raise ValidationError("native evaluation requires trusted current time")
         if (type(adjudication_tokens) is not tuple or len(adjudication_tokens)>256
@@ -235,6 +254,7 @@ class InstalledNativeEvaluationVerifier:
         ambient=None
         federation=None
         normative_demand=None
+        human=None
         def result(reason,supervision="silent_veto",expiry=None):
             readiness_input_digests=None
             if readiness is not None:
@@ -247,7 +267,7 @@ class InstalledNativeEvaluationVerifier:
                 ("tightened_constraints_bytes",constraints),("canonical_geometry_bytes",raw),
                 ("association",association),("readiness",readiness),("expires_at",expiry),("adjudication",adjudication),
                 ("adjudications",adjudications),("boundary",boundary),("repair",repair),("ambient",ambient),("federation",federation),
-                ("normative_demand",normative_demand),("readiness_input_digests",readiness_input_digests)):
+                ("normative_demand",normative_demand),("human",human),("readiness_input_digests",readiness_input_digests)):
                 object.__setattr__(value,name,member)
             return value
         if association.reason!=("RB_BOUND" if existing_association is None else "RB_CURRENT"):return result(association.reason)
@@ -274,6 +294,19 @@ class InstalledNativeEvaluationVerifier:
             elif _parse_jcs_object(self.association_verifier.proof_verifier.expected_context_bytes)["ring_depth"]>0:
                 return result("BOUNDARY_TOPOLOGY")
             if not boundary.allowed:return result(boundary.reason)
+        # KTP-ENFORCE, Enforcement Flow: no human policy, no human request.
+        executor=_parse_jcs_object(association.proof_verification.authenticated_payload_bytes)["ktp"].get("subject_kind")
+        if executor!="software_agent" or not self._software_requested(actual):
+            if self.human_verifier is None:return result("HUMAN_POLICY_REQUIRED")
+            if type(human_claims_bytes) is not bytes:return result("HUMAN_CLAIMS_REQUIRED")
+            operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
+            human=consult("human eligibility",self.human_verifier.evaluate,human_claims_bytes,actual_operation=operation,
+                evaluated_at=now,clock_healthy=clock_healthy)
+            if human is None:return result("HUMAN_UNAVAILABLE")
+            if human.reason!="HUMAN_ELIGIBLE":return result(human.reason)
+            # Direct human execution needs its own reviewed adapter.
+            if executor!="software_agent" or _parse_jcs_object(human.decision_body_bytes)["actor_type"]!="agent":
+                return result("HUMAN_EXECUTOR_ADAPTER_REQUIRED")
         # KTP-REPAIR (Standing) bars an actor with an unreconciled breach. Without both
         # policies nobody asked, and KTP-CORE 6.8 keeps an unanswered input from permitting.
         if self.repair_verifier is None or self.ambient_verifier is None:return result("REPAIR_POLICY_REQUIRED")
@@ -424,6 +457,7 @@ class InstalledNativeEvaluationVerifier:
         if boundary is not None:expiry=min(expiry,boundary.expires_at)
         expiry=min(expiry,repair.expires_at,ambient.expires_at)
         if federation is not None:expiry=min(expiry,federation.expires_at)
+        if human is not None:expiry=min(expiry,human.expires_at)
         if now>=expiry:return result("NATIVE_EVALUATION_EXPIRED")
         # The rest of the live reading depends on the gates above.
         if claims["ktp"].get("subject_kind") == "software_agent":
@@ -447,6 +481,14 @@ class InstalledNativeEvaluationVerifier:
         return result("NATIVE_PREREQUISITES_VALID",projected["supervision"],expiry)
 
 
+    def _software_requested(self, actual):
+        """Tell whether software made this request. An unidentified requester did not.
+
+        KTP-CORE asks for an authenticated principal type, "not a request label",
+        so an Agent URI alone does not make its holder software. The acting agent
+        is software because its own proof says so.
+        """
+        return actual["subject"] == actual["actor"] or actual["subject"] in self.software_requesters
 
     def _software_scope(self, actual):
         """Return the operation bytes with the digests that live evidence must carry."""
@@ -509,10 +551,18 @@ class InstalledNativeEvaluationVerifier:
                     or wire_bound(demand.demand, up=True) != Decimal(str(actual["demand"]["value"]))):
                 return "SOFTWARE_CORE_BINDING"
             capacity = core.capacity
-            if (capacity is None or capacity.relation != "below"
-                    or not capacity.passes_tier_check(action_class)
-                    or proof["e_trust"] is None
-                    or not tier_allows_action(classify_trust_tier(proof["e_trust"]), action_class)):
+            if (capacity is None or capacity.relation != "below" or not capacity.capacity_known
+                    or proof["e_trust"] is None):
+                return "SOFTWARE_TIER_RESTRICTED"
+            # The signed proof and the live reading must each open the tier.
+            ceilings = {item["ceiling"]: item["value"] for item in proof["applicable_ceilings"]}
+            tiers = (
+                software_trust_tier(proof["e_trust"], risk=proof["r"], generation=proof["generation"],
+                                    zone_ceiling=ceilings.get(ZONE_MASS_CEILING)),
+                software_trust_tier(wire_floor(capacity.measured_effective_trust), risk=wire_bound(core.risk.measured_risk, up=True),
+                                    generation=_parse_jcs_object(standing.authenticated_body_bytes)["generation"],
+                                    zone_ceiling=dict(standing.base.ceilings).get(ZONE_MASS_CEILING)))
+            if not all(tier_allows_action(tier, action_class) for tier in tiers):
                 return "SOFTWARE_TIER_RESTRICTED"
             # Conditions may have worsened since this geometry was evaluated.
             floor = declared_supervision_floor(

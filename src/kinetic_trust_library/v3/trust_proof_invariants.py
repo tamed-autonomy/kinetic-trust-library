@@ -65,6 +65,8 @@ def _invariants_hold(
         generation = ktp["generation"]
         if type(generation) is not int or generation < 0 or lineage != parts[1]:
             return False
+        if ktp.get("sponsor") == subject:
+            return False
         if lineage == "sponsored":
             if generation > 2:
                 return False

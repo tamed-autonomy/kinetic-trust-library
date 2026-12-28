@@ -299,6 +299,10 @@ class InstalledSoftwareConsumptionVerifier:
             # The original audit evidence behind both states, which only the host can read.
             repair_evidence_digest=raw_digest(native_result.repair.source_evidence_bytes),
             ambient_evidence_digest=raw_digest(native_result.ambient.source_evidence_bytes),
+            # Digests only: eligibility records are personal information.
+            human_eligibility=None if native_result.human is None else dict(
+                decision_digest=raw_digest(native_result.human.decision_body_bytes),
+                current_context_digest=raw_digest(native_result.human.authenticated_context_bytes)),
             adjudication_gates=gate_conditions,
             native_graph_revalidation_required=True,
             evidence_frame=_parse_jcs_object(e.frame_bytes),evidence_digest=body["evidence_digest"],expires_at=expiry))

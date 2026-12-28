@@ -89,7 +89,10 @@ class NativeCoreClaimsSource:
                 or self.standing.evaluated_at != self.context.evaluated_at
                 or self.core.standing_assessment is not None and self.core.standing_assessment is not self.standing):
             raise ValidationError("Core claim assessments belong to another invocation")
-        RootProofBinding(self.standing.roots, metadata["zone"], self.no_credit_reason)
+        binding = RootProofBinding(self.standing.roots, metadata["zone"], self.no_credit_reason)
+        # KTP-IDENTITY, Sponsorship binding: the claim equals the validated bond's sponsor.
+        if "sponsor" in metadata and metadata["sponsor"] not in binding.bonded_sponsors():
+            raise ValidationError("a sponsor claim requires an authenticated bond that names the sponsor")
         if self.core.risk is not None:
             selected = self.context.enclosure_profile_bytes is not None
             assessed = self.core.enclosure_assessment is not None

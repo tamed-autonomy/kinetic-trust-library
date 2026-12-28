@@ -357,6 +357,11 @@ asserts that there were none. Without a tuple the bond is `unverifiable` and
 gives no credit; if the stake exceeds what remains it is `invalid_instrument`.
 A cross-zone bond uses the inventory of its selected sponsorship policy instead.
 
+An ended bond still names the accountable sponsor of an agent, without credit, but
+only if it was valid as posted. `RootAssessment.bond_terms_verified` tells which.
+Return the same two facts for an ended bond, a cross-zone one included. Without
+them it establishes no sponsor.
+
 Person scores use that standing directly; exposure and capacity still establish
 applicable instrument validity but do not rank person instruments. Invalid,
 expired, unavailable and zero-exposure instruments give no credit. A valid
@@ -392,6 +397,26 @@ tier. The source must authenticate the underlying records and classification.
 
 The existing modeled Service example requires this source before it can
 return valid software prerequisites with this Library revision.
+
+A score of 85 does not open Admin by itself. KTP-ENFORCE 5.1.1 also asks for a
+risk below 0.10, generation 7 or higher, and a zone Mass Ceiling of at least 95.
+The evaluator checks all of them twice: in the signed proof and in the live
+reading. The standing source supplies the zone's ceiling as `zone_mass` in
+`additional_ceilings`. If it is missing, the ceiling is unknown and every Admin
+action is refused with `SOFTWARE_TIER_RESTRICTED`. A person needs the risk
+condition but not the generation or zone condition; pass the measured risk as
+`zone_risk` to `assess_person_tier_and_capacity`.
+
+Three points follow this Library's reading, because the RFC is not settled:
+
+- `Read (sensitive)` covers credentials, keys and PHI. KTP-ENFORCE gives Analyst
+  "Read (all)" in its capability matrix, but its tier descriptions bar both Analyst
+  and Operator from credentials. This Library follows the bar and requires Admin for
+  the whole class, so personal data in this class needs Admin too.
+- "Extensive Proof of Resilience" has no number, so nothing checks it beyond the
+  score's own resilience share.
+- KTP-CORE limitation L20 says the recommended zone ceilings of 92 and 90 leave
+  no software Admin in those zones. This Library keeps the limit of 95.
 
 ## Standard threshold participation evidence
 

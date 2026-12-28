@@ -37,14 +37,20 @@ def history(*groups):
 
 class NativeDeployment:
     def __init__(self, *, edit=None, thresholds=dict(veto=0, assisted_floor=.05, metacognitive_floor=.1, allow=.2),
-                 federated=False, level=2):
+                 federated=False, level=2, generation=7, requester=None, human_level=None):
         import rfc8785
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
         from tests.unit.core._v3_declaration_fixture import complete_core_declaration
 
         self.vectors = json.loads((Path(__file__).parents[3] / "spec/proposals/demand-supplier-v1.json").read_text())
-        self.operation = dict(self.vectors["operation"], actor="agent:guarantor:7gen:optimized:a1b2c3d4")
+        self.generation = generation
+        self.lineage = "sponsored" if generation < 3 else "independent" if generation < 7 else "guarantor"
+        family = "acme" if generation < 3 else f"{generation}gen"
+        self.operation = dict(self.vectors["operation"], actor=f"agent:{self.lineage}:{family}:optimized:a1b2c3d4")
+        self.software_requesters = () if requester is not None else (self.operation["subject"],)
+        if requester is not None:
+            self.operation["subject"] = requester
         self.private = Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
         self.key = dict(kid="fixture-key", alg="EdDSA", kty="OKP", crv="Ed25519", revoked=False,
                         not_before=800, not_after=2000,
@@ -52,6 +58,12 @@ class NativeDeployment:
         self.level = level
         self.deployment = complete_core_declaration(deepcopy(self.vectors["deployment_profile"]), self.operation)
         self._declare_readiness()
+        from tests.unit.core._v3_human_fixture import human_fixture
+        self.human_level = level if human_level is None else human_level
+        self.human_evidence = human_fixture(self.operation, ZONE, self.human_level)
+        profile = self.human_evidence["profile"]
+        self.deployment["human_policy"] = dict(
+            mode="operation-eligibility-v1", profile_id=profile["profile_id"], version=profile["version"], digest=digest(profile))
         if edit is not None:
             edit(self.deployment)
         self.raw = rfc8785.dumps(self.deployment)
@@ -68,6 +80,8 @@ class NativeDeployment:
         self.live_stress = None
         self.action_class = "Write (logs)"
         self.additional_ceilings = {}
+        self.live_additional_ceilings = None
+        self.live_generation = None
         self.prior = "stable"
         self.federation = None
         self.federation_state = None
@@ -81,6 +95,52 @@ class NativeDeployment:
         from tests.unit.core._v3_breach_fixture import breach_free_zone
         self.zone = breach_free_zone(self.operation, self.deployment, now=NOW, zone=ZONE)
         self.live_breach = None
+        self.instrument = None
+        self.instrument_bytes = None  # Replaces the encoded instrument when set.
+        self.instrument_events = ()
+        self.posting = {}  # What the registry established when the bond was posted.
+        self.sponsor = None
+        self.human = None
+        self.human_claims = None
+
+    def attest(self):
+        """Model a current external attestation at full strength."""
+        self.instrument = dict(
+            id="attestation-1", kind="external_attestation", subject=self.operation["actor"], issuer="urn:fixture:attestor",
+            start_time=900, end_time=2000, chain_length=1, root_person="person:root",
+            terminator=dict(kind="employer", reference="urn:fixture:employer"),
+            inputs=dict(exposure_class="fixture liability", declared_exposure=100, anchored_capacity=100))
+
+    def bond(self, sponsor):
+        """Model a signed bond that names this agent's sponsor."""
+        self.sponsor = sponsor
+        self.instrument = dict(
+            id="bond-1", kind="sponsorship_bond", subject=self.operation["actor"], issuer=sponsor,
+            start_time=900, end_time=2000, chain_length=1, root_person="person:root",
+            terminator=dict(kind="employer", reference="urn:fixture:employer"),
+            inputs=dict(sponsor_e_base=80, stake_percentage=20))
+
+    def expire_delegation(self, expires_at):
+        """Shorten the modeled delegation and record it as the current one."""
+        import rfc8785
+        delegation = self.human_evidence["claims"]["delegations"][0]
+        delegation.update(expires_at=expires_at, version=2)
+        self.human_evidence["context"]["active_delegations"][delegation["delegation_id"]] = digest(delegation)
+        self.human_claims = rfc8785.dumps(self.human_evidence["claims"])
+
+    def require_human_eligibility(self):
+        """Install the eligibility check with modeled, currently qualifying evidence."""
+        import rfc8785
+        from kinetic_trust_library.v3.human_eligibility import AuthenticatedHumanContext, InstalledHumanEligibilityVerifier
+        modeled = self.human_evidence
+
+        class Source:
+            def resolve(self, **kwargs):
+                return AuthenticatedHumanContext(*(rfc8785.dumps(modeled[n]) for n in ("request", "context")), b"fixture-human")
+
+        self.human = InstalledHumanEligibilityVerifier(
+            self.raw, rfc8785.dumps(modeled["profile"]), Source(), self.human_level, ZONE, "service-recovery")
+        self.human_claims = rfc8785.dumps(modeled["claims"])
 
     # Installed readiness policy and evidence.
     def _declare_readiness(self):
@@ -152,10 +212,22 @@ class NativeDeployment:
     def roots(self):
         import rfc8785
         from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
-        return select_assessed_roots((), context_bytes=rfc8785.dumps(dict(
-            subject=self.operation["actor"], subject_profile="software", generation=7, lineage="guarantor",
+        from kinetic_trust_library.v3.installed_root import AuthenticatedRootInstrument, InstalledRootVerifier
+        events, bonded = self.instrument_events, self.instrument is not None and self.instrument["kind"] == "sponsorship_bond"
+        posting = dict(dict(issuer_zone=ZONE, sponsor_ial=3, sponsor_commitments=()), **self.posting) if bonded else {}
+
+        class Registry:
+            def verify(self, evidence, **kwargs):
+                return AuthenticatedRootInstrument(evidence, events, **posting)
+
+        facts = dict(context_bytes=rfc8785.dumps(dict(
+            subject=self.operation["actor"], subject_profile="software", generation=self.generation, lineage=self.lineage,
             hop_bound=self.deployment["external_root"]["hop_bound"], deployment_digest=digest(self.deployment))),
-            evaluated_at=NOW, algorithm="sha256")
+            evaluated_at=NOW)
+        candidates = () if self.instrument is None else (
+            InstalledRootVerifier(Registry(), "sha256").evaluate(
+                self.instrument_bytes or rfc8785.dumps(self.instrument), **facts),)
+        return select_assessed_roots(candidates, algorithm="sha256", **facts)
 
     def core(self, *, live=False):
         import rfc8785
@@ -174,7 +246,7 @@ class NativeDeployment:
         soul_state, stress, demand, acts = (current(n) for n in ("soul", "stress", "demand", "history"))
         operation, deployment = self.operation, self.deployment
         veto = rfc8785.dumps(dict(soul=1, constraint_type="ocap", authority="urn:ktp:authority:fixture"))
-        additional = self.additional_ceilings
+        additional, generation = (current(n) for n in ("additional_ceilings", "generation"))
 
         class Soul:
             def query(self, *, required_frameworks, **kwargs):
@@ -190,7 +262,7 @@ class NativeDeployment:
 
         class Standing:
             def verify(self, *args, **kwargs):
-                body = dict(subject=operation["actor"], generation=7, identity_assurance_level=3,
+                body = dict(subject=operation["actor"], generation=generation, identity_assurance_level=3,
                             trajectory_length=20000, resilience_history=acts, additional_ceilings=additional)
                 return AuthenticatedStandingEvidence(rfc8785.dumps(dict(body, peer_score=0)))
 
@@ -231,15 +303,25 @@ class NativeDeployment:
             native_schema_bundle(), rfc8785.dumps({key["kid"]: key}), rfc8785.dumps(dict(
                 issuer=key["issuer"], audience=self.operation["audience"], zone=ZONE, subject=self.operation["actor"],
                 subject_kind="software_agent", required_ceilings={}, ring_depth=0)),
-            ("EdDSA",), RootProofBinding(roots, ZONE))
+            ("EdDSA",), RootProofBinding(roots, ZONE, self.no_credit_reason(roots)))
+
+    @staticmethod
+    def no_credit_reason(roots):
+        """Name why the modeled registry gives no root credit."""
+        if roots.selected is not None or not roots.candidates:
+            return "missing"
+        return json.loads(roots.candidates[0].projection_bytes)["reason"]
 
     def claims(self):
         import rfc8785
         from kinetic_trust_library.v3.core_claims import NativeCoreClaimsSource
         core, standing, context, classified = self.core()
-        metadata = rfc8785.dumps(dict(iss="https://oracle.example.com", aud=self.operation["audience"],
-                                      jti="native-fixture-proof", exp=1007 if self.federation else 1008, zone=ZONE, advancement_floor=0))
-        return NativeCoreClaimsSource(core, standing, context, metadata), classified
+        metadata = dict(iss="https://oracle.example.com", aud=self.operation["audience"], jti="native-fixture-proof",
+                        exp=1007 if self.federation else 1008, zone=ZONE, advancement_floor=0)
+        if self.sponsor is not None:
+            metadata["sponsor"] = self.sponsor
+        return NativeCoreClaimsSource(core, standing, context, rfc8785.dumps(metadata),
+                                      self.no_credit_reason(standing.roots)), classified
 
     def issue(self, claims=None):
         from kinetic_trust_library.v3.native_issuance import InstalledProofIssuer
@@ -275,6 +357,12 @@ class NativeDeployment:
 
         return NativeGeometrySource(claims, classified, compact, verifier, rfc8785.dumps(self.geometry_profile()),
                                     Authority(), "native-decision", True)
+
+    @staticmethod
+    def core_trust(result):
+        """Read the effective trust that the signed proof carries."""
+        raw = result.association.proof_verification.authenticated_payload_bytes
+        return json.loads(raw)["ktp"]["e_trust"]
 
     def threshold_policy(self):
         """Model two of three Oracles signing exactly what is asked of them."""
@@ -346,7 +434,8 @@ class NativeDeployment:
             InstalledGeometryVerifier(Reproduction(), verifier, "sha256"), NOW, 1006,
             boundary_verifier=InstalledBoundaryVerifier(self.raw, Boundary(), "sha256"),
             repair_verifier=self.zone.repair, ambient_verifier=self.zone.ambient,
-            federation_verifier=self.federation, software_source=Software())
+            federation_verifier=self.federation, software_source=Software(),
+            human_verifier=self.human, software_requesters=self.software_requesters)
         if change_policy is not None:
             policy = change_policy(policy)
         association = rfc8785.dumps(dict(
@@ -357,4 +446,4 @@ class NativeDeployment:
         return policy.verify(
             request_bytes, association, compact, decision_bytes=rfc8785.dumps(decide(compact)),
             attestation_bytes=attestation, invocation_evidence=b"fixture-invocation", now=NOW, clock_healthy=True,
-            geometry_body_bytes=body)
+            geometry_body_bytes=body, human_claims_bytes=self.human_claims)

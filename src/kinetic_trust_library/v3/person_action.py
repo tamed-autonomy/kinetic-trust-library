@@ -13,7 +13,7 @@ from kinetic_trust_library._decimal import DecimalLike, as_decimal
 from kinetic_trust_library.errors import ValidationError
 
 
-from .trust_tier import classify_trust_tier, tier_allows_action
+from .trust_tier import person_trust_tier, tier_allows_action
 
 
 _LEDGER_ACTS = frozenset(("bond_posted", "attestation_issued", "approval", "veto_clear"))
@@ -36,11 +36,13 @@ def assess_person_tier_and_capacity(
     action_risk: DecimalLike,
     action_class: str | None = None,
     ledger_act: str | None = None,
+    zone_risk: DecimalLike | None = None,
 ) -> PersonActionChecks:
     """Check the two person-specific boundaries using authenticated inputs.
 
     Exactly one of an executed action class and a signed ledger act is needed.
     The caller must authenticate the adapter's E and classify the actual act.
+    ``zone_risk`` is the measured R; without it no Admin action passes.
     """
     if (action_class is None) == (ledger_act is None):
         raise ValidationError("person check requires one action class or ledger act")
@@ -48,7 +50,7 @@ def assess_person_tier_and_capacity(
         raise ValidationError("unknown person ledger act")
     operational = as_decimal(operational_e, name="person operational E", minimum=0, maximum=100)
     risk = as_decimal(action_risk, name="person action risk", minimum=0, maximum=100)
-    tier = classify_trust_tier(effective_trust)
+    tier = person_trust_tier(effective_trust, risk=zone_risk)
     tier_checked = action_class is not None
     tier_passed = not tier_checked or tier_allows_action(tier, action_class)
     capacity_passed = risk <= operational
