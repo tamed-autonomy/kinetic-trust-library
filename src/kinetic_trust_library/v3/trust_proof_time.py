@@ -7,6 +7,7 @@ after trusted key/context lookup. A true result is not proof acceptance.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
 
 
 _MAX_SAFE_INTEGER = 2**53 - 1
@@ -14,6 +15,21 @@ _MAX_SAFE_INTEGER = 2**53 - 1
 
 def _safe_time(value: object) -> bool:
     return type(value) is int and 0 <= value <= _MAX_SAFE_INTEGER
+
+
+def oracle_key_life_allowed(not_before: int, not_after: int) -> bool:
+    """Check the two-year limit of KTP-CRYPTO, Oracle Signing Keys.
+
+    The limit is the same UTC date and time two calendar years later. A key that
+    starts on 29 February ends by 28 February, since the RFC gives a maximum.
+    """
+    try:
+        start = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=not_before)
+        day = 28 if (start.month, start.day) == (2, 29) else start.day
+        last = start.replace(year=start.year + 2, day=day)
+    except (OverflowError, ValueError):
+        return False  # Beyond the calendar, so no life can be shown.
+    return not_after - not_before <= (last - start).total_seconds()
 
 
 def trust_proof_time_valid(
@@ -24,7 +40,7 @@ def trust_proof_time_valid(
     key_not_before: int,
     key_not_after: int,
 ) -> bool:
-    """Check v3 NumericDates, ten-second lifetime, clock and key interval.
+    """Check v3 NumericDates, ten-second lifetime, clock, key interval and key life.
 
     Caller supplies authenticated clock and key binding. This predicate does
     not parse or verify a JWS and must not be used as an authorization gate.
@@ -43,7 +59,8 @@ def trust_proof_time_valid(
     ):
         return False
     return (
-        0 < expires_at - issued_at <= 10
+        oracle_key_life_allowed(key_not_before, key_not_after)
+        and 0 < expires_at - issued_at <= 10
         and issued_at <= now < expires_at
         and key_not_before <= issued_at
         and expires_at <= key_not_after

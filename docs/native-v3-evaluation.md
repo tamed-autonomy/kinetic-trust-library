@@ -91,9 +91,22 @@ the geometry's word for them. A signed geometry whose own A and E leave a margin
 at or below `m_veto` must report `silent_veto` (`DG_ORDER`); between `m_veto`
 and `m_allow` it must report at least `metacognitive` (`DG_CONSTRAINTS`). Which
 of the middle levels applies belongs to the geometry profile, so the evaluator
-checks only that minimum. It also projects the current Core reading: when that
-now requires stricter supervision than the geometry carries, the result is
-`SOFTWARE_SUPERVISION_RAISED` and a new geometry is needed.
+checks only that minimum. It also projects the current Core reading, in the order
+of KTP-CORE 6.7:
+
+- `TRUST_INSUFFICIENT`: the action no longer fits, the margin is at or below
+  `m_veto`, or an input is unknown.
+- `SOFTWARE_TIER_RESTRICTED`: the action fits, but the tier does not allow it.
+- `SOFTWARE_SUPERVISION_RAISED`: the reading requires stricter supervision than the
+  geometry carries, so a new geometry is needed.
+
+`NativeEvaluationResult.live_reading_bytes` holds the numbers behind that result:
+`evaluated_at`, `undefined_inputs` and, when capacity is known, `risk` and a
+`capacity` with the same members as the geometry's. `risk` and `E` are rounded as in
+the proof and the geometry, so equal inputs give equal numbers. Record it with every refusal.
+`canonical_geometry_bytes` is signed evidence from an earlier moment and can still
+show a pass. The value is `None` when a check stopped the evaluation before the
+reading was used.
 
 A software evidence profile may tighten the deployment's margins but not loosen
 or omit them. This is a Library reading of KTP-CORE Section 6.7, not published
@@ -195,7 +208,10 @@ checked-at time equal the current evaluation second. Authenticated key entries
 bind `kid`, `subject`, `zone_id`, `purpose`, `alg`, `kty`, `crv`, public JWK
 coordinates, `not_before`, `not_after`, and `revoked: false`. Assessor and decision
 purposes are respectively `ktp-readiness-attestation-v1` and
-`ktp-readiness-decision-v1`.
+`ktp-readiness-decision-v1`. An Ed25519 or Ed448 key with a non-canonical encoding
+or of small order is refused, because anyone could sign with it. The same check
+covers Trust Proof, trajectory and privacy keys. An encoding that is no point on the
+curve is refused too, since it can never verify a signature.
 
 `InstalledReadinessDecisionVerifier(readiness_verifier, proof_verifier,
 threshold_policy=None)` cannot be built at Level 2 or 3 without a

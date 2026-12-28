@@ -1,4 +1,4 @@
-"""Provider-neutral ES256 and Ed25519 representation checks."""
+"""Provider-neutral ES256, Ed25519 and Ed448 representation checks."""
 
 _P256_ORDER = int(
     "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
@@ -46,6 +46,9 @@ _ED25519_SMALL_ORDER_ENCODINGS = frozenset(
 )
 
 
+_ED448_FIELD_PRIME = 2**448 - 2**224 - 1
+
+
 class _PublicKeyShapeError(Exception):
     """A provider-neutral public-key representation is structurally invalid."""
 
@@ -82,6 +85,36 @@ def validate_ed25519_public_key(public_key: bytes, /) -> None:
     if len(public_key) != 32:
         raise _PublicKeyShapeError("Ed25519 public key must contain exactly 32 bytes")
     _validate_ed25519_point_encoding(public_key, failure=_PublicKeyShapeError)
+
+
+def validate_ed448_public_key(public_key: bytes, /) -> None:
+    if type(public_key) is not bytes:
+        raise _PublicKeyShapeError("Ed448 public key must be exact immutable bytes")
+    if len(public_key) != 57:
+        raise _PublicKeyShapeError("Ed448 public key must contain exactly 57 bytes")
+    # The last byte holds only the sign of x (RFC 8032, 5.2.2).
+    y = int.from_bytes(public_key[:56], "little")
+    if public_key[56] & 0x7F or y >= _ED448_FIELD_PRIME:
+        raise _PublicKeyShapeError("Ed448 point encoding is noncanonical")
+    # The curve's four points of small order have y = 0, 1 or -1.
+    if y in (0, 1, _ED448_FIELD_PRIME - 1):
+        raise _PublicKeyShapeError("Ed448 point encoding has small order")
+    # RFC 8032, 5.2.3: x² = (y² - 1) / (d·y² - 1), with d = -39081.
+    if not _is_square((y * y - 1) * (-39081 * y * y - 1), _ED448_FIELD_PRIME):
+        raise _PublicKeyShapeError("Ed448 encoding is no point on the curve")
+
+
+def require_ed25519_curve_point(public_key: bytes, /) -> None:
+    """Refuse an encoding that passed the checks above but belongs to no point."""
+    y = int.from_bytes(public_key, "little") & ((1 << 255) - 1)
+    # RFC 8032, 5.1.3: x² = (y² - 1) / (d·y² + 1), with d = -121665/121666.
+    if not _is_square((y * y - 1) * (-121665 * y * y + 121666) * 121666, _ED25519_FIELD_PRIME):
+        raise _PublicKeyShapeError("Ed25519 encoding is no point on the curve")
+
+
+def _is_square(value: int, prime: int) -> bool:
+    """Apply Euler's criterion. A quotient is a square exactly when the product is."""
+    return pow(value % prime, (prime - 1) // 2, prime) == 1
 
 
 def validate_ed25519_signature(signature: bytes, /) -> None:

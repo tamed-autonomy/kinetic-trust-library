@@ -71,7 +71,7 @@ class Chain:
         from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
         seed = len(self.keys) + 1
         key = dict(kid=kid, subject=subject, purpose=purpose, zone_id="zone-test", crv=curve,
-                   revoked=False, not_before=0, not_after=2000000000)
+                   revoked=False, not_before=1780000000, not_after=1840000000)
         if curve == "P-256":
             private = ec.derive_private_key(seed, ec.SECP256R1())
             numbers = private.public_key().public_numbers()

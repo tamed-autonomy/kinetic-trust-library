@@ -14,6 +14,7 @@ from kinetic_trust_library._signature_shapes import (
     _SignatureShapeError,
     validate_ed25519_public_key,
     validate_ed25519_signature,
+    validate_ed448_public_key,
     validate_es256_public_key,
     validate_es256_signature,
 )
@@ -79,7 +80,8 @@ def trust_proof_signature_valid(
                 return False
             public_bytes = _decode_segment(trusted_key["x"], name="key x")
             if curve == "Ed448":
-                if len(public_bytes) != 57 or len(signature) != 114:
+                validate_ed448_public_key(public_bytes)
+                if len(signature) != 114:
                     return False
                 public_key = ed448.Ed448PublicKey.from_public_bytes(public_bytes)
             else:

@@ -52,13 +52,15 @@ class DeclaredMarginTests(unittest.TestCase):
 
     def test_live_core_stricter_than_the_geometry_is_refused(self):
         # Live effective trust falls to 23.1, then 22.2; both still pass the action tier.
-        for demand, stress, geometry in ((12, .23, "stable"), (20, .26, "assisted")):
+        # The second leaves a margin of 0.099, at or below the declared veto margin.
+        for demand, stress, geometry, reason in ((12, .23, "stable", "SOFTWARE_SUPERVISION_RAISED"),
+                                                 (20, .26, "assisted", "TRUST_INSUFFICIENT")):
             installed = self.deployment(demand)
             with self.subTest(demand=demand):
                 self.assertEqual(installed.evaluate().supervision, geometry)
                 installed.live_stress = dict.fromkeys(installed.deployment["risk_factors"], stress)
                 result = installed.evaluate()
-                self.assertEqual((result.reason, result.supervision), ("SOFTWARE_SUPERVISION_RAISED", "silent_veto"))
+                self.assertEqual((result.reason, result.supervision), (reason, "silent_veto"))
 
     def test_consumer_profiles_cannot_loosen_declared_margins(self):
         import rfc8785

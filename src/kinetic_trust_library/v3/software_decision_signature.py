@@ -10,6 +10,7 @@ from kinetic_trust_library._jws_encoding import _decode_segment
 from .software_decision_shape import parse_software_decision
 from .trust_proof_json import _parse_jcs_object
 from .trust_proof_signature import trust_proof_signature_valid
+from .record_algorithms import BASE_CURVES,STRONG_CURVES,record_algorithms,record_key_valid
 from .root_lifecycle import _time
 from .execution_observation import _name,_digest as is_digest
 
@@ -17,25 +18,13 @@ from .execution_observation import _name,_digest as is_digest
 SOFTWARE_DECISION_PURPOSE="ktp-software-substrate-decision-v1"
 
 
-def _software_public_key_valid(key):
-    from kinetic_trust_library._signature_shapes import (
-        validate_ed25519_public_key,validate_es256_public_key,_PublicKeyShapeError)
-    try:
-        if key.get("alg")=="EdDSA" and (key.get("kty"),key.get("crv"))==("OKP","Ed25519"):
-            validate_ed25519_public_key(_decode_segment(key["x"],name="software key x"))
-        elif key.get("alg")=="ES256" and (key.get("kty"),key.get("crv"))==("EC","P-256"):
-            x=_decode_segment(key["x"],name="software key x");y=_decode_segment(key["y"],name="software key y")
-            if len(x)!=32 or len(y)!=32:return False
-            validate_es256_public_key(b"\x04"+x+y)
-            from cryptography.hazmat.primitives.asymmetric import ec
-            ec.EllipticCurvePublicNumbers(int.from_bytes(x,"big"),int.from_bytes(y,"big"),ec.SECP256R1()).public_key()
-        else:return False
-    except (ProofFormatError,_PublicKeyShapeError,KeyError,TypeError,ValueError):return False
-    return True
+# Each signing formula names its curves. SHA-384 bindings need the strong one.
+STRONG_FORMULA="software-decision-es384-ed448-v1"
+_FORMULA_CURVES={"software-decision-es256-ed25519-v1":BASE_CURVES,STRONG_FORMULA:STRONG_CURVES}
 
 
 def _software_key_authorized(key,p,body,now):
-    return (type(key) is dict and _name(key.get("kid")) and key.get("alg") in p["algorithms"] and _software_public_key_valid(key)
+    return (type(key) is dict and _name(key.get("kid")) and key.get("alg") in p["algorithms"] and record_key_valid(key,_FORMULA_CURVES[p["formula"]])
         and key.get("revoked") is False and key.get("purpose")==SOFTWARE_DECISION_PURPOSE
         and key.get("subject")==body["issuer_id"] and body["issuer_id"] in p["issuer_ids"] and key.get("zone_id")==p["zone"]
         and _time(key.get("not_before")) and _time(key.get("not_after"))
@@ -69,11 +58,12 @@ class InstalledSoftwareDecisionSignatureVerifier:
         _parse_jcs_object(self.trusted_keys_bytes);p=_parse_jcs_object(self.profile_bytes)
         if (set(p)!={"id","version","zone","formula","execution_profile_digest","policy_digest","issuer_ids","algorithms"}
                 or not _name(p["id"]) or not _name(p["zone"]) or not _time(p["version"]) or p["version"]==0
-                or p["formula"]!="software-decision-es256-ed25519-v1"
+                or type(p["formula"]) is not str or p["formula"] not in _FORMULA_CURVES
                 or not is_digest(p["execution_profile_digest"]) or not is_digest(p["policy_digest"])
+                or (p["formula"]!=STRONG_FORMULA and any(p[n].startswith("sha384:") for n in ("execution_profile_digest","policy_digest")))
                 or type(p["issuer_ids"]) is not list or not p["issuer_ids"] or any(not _name(i) for i in p["issuer_ids"])
                 or len(set(p["issuer_ids"]))!=len(p["issuer_ids"]) or type(p["algorithms"]) is not list or not p["algorithms"]
-                or any(type(a) is not str or a not in ("ES256","EdDSA") for a in p["algorithms"])
+                or any(type(a) is not str or a not in record_algorithms(_FORMULA_CURVES[p["formula"]]) for a in p["algorithms"])
                 or len(set(p["algorithms"]))!=len(p["algorithms"])):
             raise ValidationError("invalid installed classical software signing profile")
 
@@ -95,7 +85,7 @@ class InstalledSoftwareDecisionSignatureVerifier:
                 payload=_decode_segment(pieces[1],name="software signature payload")
                 if payload!=rfc8785.dumps({k:v for k,v in body.items() if k!="signature"}):
                     raise ValidationError("software signature payload does not match complete original decision")
-                # Reuse only the strict raw ES256/Ed25519 JWS cryptographic
+                # Reuse only the strict raw JWS cryptographic
                 # primitive, after independently checking this distinct purpose.
                 verified=trust_proof_signature_valid(body["signature"],algorithm=key["alg"],trusted_key=key)
                 if verified:expiry=body["expires_at"];key_expiry=key["not_after"]

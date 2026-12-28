@@ -288,8 +288,8 @@ source; echoing a candidate into this context does not establish a fact.
 The verifier binds the canonical complete signed consumption decision and actual
 operation, requester/executor, parameters, destination and request fingerprint.
 It checks safe integer Unix seconds, interval order, current Source validity,
-observation freshness, exact canonical JWS payload/header and real ES256 or
-Ed25519 signature under the installed evidence role. Historical correlation does
+observation freshness, exact canonical JWS payload/header and a real signature
+under the installed evidence role (see [record signatures](#record-signatures)). Historical correlation does
 not claim the consumed authorization is still valid.
 
 A verified `withheld` record covering the complete protected path and required
@@ -437,6 +437,12 @@ reading. The standing source supplies the zone's ceiling as `zone_mass` in
 action is refused with `SOFTWARE_TIER_RESTRICTED`. A person needs the risk
 condition but not the generation or zone condition; pass the measured risk as
 `zone_risk` to `assess_person_tier_and_capacity`.
+That function reports `TRUST_INSUFFICIENT` when a person has no operational trust
+left, even for an act without risk. It checks capacity before the tier, so an act that
+fails both is `TRUST_INSUFFICIENT`. It accepts all five signed act kinds. A
+contested decision depends on neither check, because KTP-CORE 5.1.1 never makes
+standing a condition for explanation, correction or review. Pass `None` for its
+measurements; the function reads none of them and reports `None` for the tier and capacity.
 
 Three points follow this Library's reading, because the RFC is not settled:
 
@@ -494,7 +500,39 @@ the resulting aggregate with Python's Ed25519 verifier. Live enrollment,
 key custody, transcript collection, and an actual Standard deployment claim
 require separate operational evidence.
 
+## Record signatures
+
+Decision Geometry carriers, software decisions and action evidence are signed
+records that travel beside the Trust Proof. The deployment's digest algorithm
+sets which keys may sign them:
+
+| Digest algorithm | Accepted keys |
+| --- | --- |
+| SHA-256 | ES256 (P-256), ES384 (P-384), EdDSA (Ed25519 or Ed448) |
+| SHA-384 | ES384 (P-384), EdDSA (Ed448) |
+
+Level 3 requires both the SHA-384 digests and the stronger keys. The RFC also allows
+SHA-384 at the lower levels, where it does not ask for these keys. These interfaces
+do not know the level, so the Library requires the stronger keys whenever the digests
+are SHA-384.
+
+An algorithm list that does not fit is refused at installation. A key on the wrong
+curve is refused when it is used. The software signature profile also names its
+curves through its formula: `software-decision-es256-ed25519-v1` for P-256 and
+Ed25519, and `software-decision-es384-ed448-v1` for P-384 and Ed448. A SHA-384
+deployment must install the second one.
+
+KTP-CRYPTO also asks for hybrid signatures at Level 3. The RFC does not say how
+these records carry one, so this Library supplies hybrid signatures for the Trust
+Proof only.
+
 ## Live proof keys and rotation
+
+An Oracle signing key may be valid for at most two calendar years: until the same
+UTC date and time two years after `not_before`. A key that starts on 29 February ends
+by 28 February. That leap-day rule is this Library's choice. A proof signed
+with a longer-lived key is refused as `TP_TIME`, and a trajectory attestation as
+`TRAJECTORY_INVALID`. Agent keys have no such limit: they follow the agent.
 
 An installed proof verifier can take a `key_source` and an empty static key
 object. The source returns `AuthenticatedProofKeys` for the requested issuer,

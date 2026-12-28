@@ -32,7 +32,7 @@ class InstalledSoftwareDecisionIssuer:
 
     def __post_init__(self):
         if (type(self.consumer) is not InstalledSoftwareConsumptionVerifier or not callable(getattr(self.claim_source,"produce",None))
-                or not callable(getattr(self.signer,"sign",None)) or self.algorithm not in ("ES256","EdDSA") or not _name(self.kid)):
+                or not callable(getattr(self.signer,"sign",None)) or self.algorithm not in self.consumer.signing_algorithms or not _name(self.kid)):
             raise ValidationError("installed software consumer, claim authority and private signing adapter required")
 
     def issue(self,native_result,*,actual_operation,evaluated_at,clock_healthy,previous_assessment=None):

@@ -82,6 +82,63 @@ class PersonStandingTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.compose(ceilings={"trajectory_length":70},trajectory_length=999)
 
+    def test_zero_operational_trust_is_a_veto_even_for_a_zero_risk_act(self):
+        from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
+        for act in (dict(action_class="Heartbeat"), dict(ledger_act="approval")):
+            with self.subTest(**act):
+                result = assess_person_tier_and_capacity(effective_trust=90, operational_e=0, action_risk=0, **act)
+                self.assertEqual((result.capacity_passed, result.silent_veto, result.veto_reason),
+                                 (False, True, "TRUST_INSUFFICIENT"))
+                self.assertFalse(assess_person_tier_and_capacity(
+                    effective_trust=90, operational_e=1, action_risk=0, **act).silent_veto)
+
+    def test_a_contest_never_depends_on_standing(self):
+        """KTP-CORE 5.1.1: standing is never a prerequisite for explanation, correction or review."""
+        from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
+        for operational, risk in ((0, 0), (0, 40), (10, 40)):
+            with self.subTest(operational=operational, risk=risk):
+                facts = dict(effective_trust=0, operational_e=operational, action_risk=risk)
+                contest = assess_person_tier_and_capacity(ledger_act="decision_contested", **facts)
+                self.assertEqual((contest.capacity_checked, contest.silent_veto, contest.veto_reason), (False, False, None))
+                approval = assess_person_tier_and_capacity(ledger_act="approval", **facts)
+                self.assertEqual((approval.capacity_checked, approval.veto_reason), (True, "TRUST_INSUFFICIENT"))
+
+    def test_a_contest_needs_no_measurement_and_reports_none(self):
+        from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
+        for facts in (dict(effective_trust=None, operational_e=None, action_risk=None),
+                      dict(effective_trust=60, operational_e=50, action_risk=10, zone_risk="0.5"),
+                      dict(effective_trust=-1, operational_e="unreadable", action_risk=1000)):
+            with self.subTest(facts=facts):
+                contest = assess_person_tier_and_capacity(ledger_act="decision_contested", **facts)
+                self.assertEqual((contest.tier, contest.tier_checked, contest.capacity_e, contest.capacity_checked, contest.capacity_passed),
+                                 (None, False, None, False, None))
+                self.assertEqual((contest.silent_veto, contest.veto_reason), (False, None))
+        for name in ("effective_trust", "operational_e", "action_risk"):
+            facts = dict(dict(effective_trust=60, operational_e=50, action_risk=10), **{name: None})
+            for act in (dict(ledger_act="approval"), dict(action_class="Heartbeat")):
+                with self.subTest(unknown=name, act=act), self.assertRaises(ValidationError):
+                    assess_person_tier_and_capacity(**facts, **act)
+
+    def test_lost_capacity_is_reported_before_the_tier(self):
+        """KTP-CORE 6.7 checks capacity first."""
+        from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
+        for operational, risk in ((0, 0), (10, 40)):
+            both = assess_person_tier_and_capacity(effective_trust=0, operational_e=operational, action_risk=risk, action_class="Write (logs)")
+            self.assertEqual((both.capacity_passed, both.veto_reason), (False, "TRUST_INSUFFICIENT"))
+        tier = assess_person_tier_and_capacity(effective_trust=0, operational_e=50, action_risk=10, action_class="Write (logs)")
+        self.assertEqual((tier.capacity_passed, tier.veto_reason), (True, "TIER_RESTRICTION"))
+
+    def test_every_signed_act_kind_can_be_checked(self):
+        from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
+        from kinetic_trust_library.v3.person_standing import ACT_KINDS
+        self.assertIn("decision_contested", ACT_KINDS)
+        for kind in ACT_KINDS:
+            with self.subTest(kind=kind):
+                self.assertFalse(assess_person_tier_and_capacity(
+                    effective_trust=60, operational_e=50, action_risk=10, ledger_act=kind).silent_veto)
+        with self.assertRaises(ValidationError):
+            assess_person_tier_and_capacity(effective_trust=60, operational_e=50, action_risk=10, ledger_act="other")
+
     def test_person_action_vectors_keep_tier_and_adapter_capacity_separate(self):
         from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
         cases={c["id"]:c for c in json.loads((Path(__file__).parents[3]/"spec/proposals/person-standing-v1.json").read_bytes())["vectors"]}

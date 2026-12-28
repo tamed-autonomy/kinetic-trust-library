@@ -1,4 +1,34 @@
 """Compose software checks with the real signed native readiness fixture."""
+def check_strong_signature(test,v,f,issuer,claims,combined,operation):
+    """The ES384/Ed448 formula issues and consumes; a SHA-384 deployment requires it."""
+    import json,rfc8785
+    from dataclasses import replace
+    from kinetic_trust_library.errors import ValidationError
+    from kinetic_trust_library.v3.demand_supplier import _digest
+    from tests.unit.core._v3_record_signer import record_signer
+    original=dict(f["key"]);registered=f["state"]["signing_keys_digest"]
+    strong=dict(json.loads(v.signature_profile_bytes),formula="software-decision-es384-ed448-v1",algorithms=["ES384","EdDSA"])
+    consumer=replace(v,signature_profile_bytes=rfc8785.dumps(strong),
+        profile_bytes=rfc8785.dumps(dict(json.loads(v.profile_bytes),signature_profile_digest=_digest(strong,"sha256"))))
+    for curve in ("P-384","Ed448"):
+        jwk,private=record_signer(curve)
+        f["key"].pop("y",None);f["key"].update(jwk)
+        f["state"]["signing_keys_digest"]=_digest({f["key"]["kid"]:f["key"]},"sha256")
+        class Signer:
+            def sign(self,message,**kwargs):return private(message)
+        with test.subTest(software_signature=curve):
+            issued=replace(issuer,consumer=consumer,signer=Signer(),algorithm=jwk["alg"]).issue(
+                combined,actual_operation=operation,evaluated_at=1000,clock_healthy=True)
+            test.assertTrue(issued.verification.conditional_consumption)
+            with test.assertRaises(ValidationError):replace(issuer,signer=Signer(),algorithm=jwk["alg"]).issue(
+                combined,actual_operation=operation,evaluated_at=1000,clock_healthy=True)
+    f["key"].clear();f["key"].update(original);f["state"]["signing_keys_digest"]=registered
+    evidence=v.evidence_verifier
+    evidence=replace(evidence,algorithm="sha384",profile_bytes=rfc8785.dumps(dict(json.loads(evidence.profile_bytes),
+        deployment_digest=_digest(json.loads(evidence.deployment_profile_bytes),"sha384"))))
+    with test.assertRaisesRegex(ValidationError,"requires the ES384/Ed448"):replace(v,evidence_verifier=evidence)
+
+
 def check_consumption(test,native,combined,operation,deployment,checkpoint_inputs):
     import hashlib,json,rfc8785
     from dataclasses import replace
@@ -167,6 +197,7 @@ def check_consumption(test,native,combined,operation,deployment,checkpoint_input
     issued=issuer.issue(combined,actual_operation=operation,evaluated_at=1000,clock_healthy=True)
     test.assertTrue(issued.verification.conditional_consumption)
     test.assertEqual(calls,[("EdDSA",key["kid"])])
+    check_strong_signature(test,v,f,issuer,Claims(),combined,operation)
     for patch in (dict(crv="Ed448"),dict(kty="EC"),dict(x="AA")):
         original_key=dict(f["key"]);f["key"].update(patch)
         f["state"]["signing_keys_digest"]=_digest({f["key"]["kid"]:f["key"]},"sha256")
