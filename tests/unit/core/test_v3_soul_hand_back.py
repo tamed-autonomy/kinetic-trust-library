@@ -146,7 +146,9 @@ class SoulHandBackTests(unittest.TestCase):
 
     def test_a_stop_must_say_which_evaluation_issued_it(self):
         for live_soul in ("veto", None):
-            self.refused("CLEARANCE_STOP_EVALUATION", live_soul=live_soul, omit_evaluation=True, **self.POLICY)
+            for stop in (self.POLICY, self.REVOKED):
+                with self.subTest(live_soul=live_soul, stop=stop):
+                    self.refused("CLEARANCE_STOP_EVALUATION", live_soul=live_soul, omit_evaluation=True, **stop)
         for broken in ("yes", {}, dict(self.EARLIER, extra=1), dict(self.EARLIER, proof_digest="other"), dict(self.EARLIER, evaluated_at=True),
                        dict(self.EARLIER, evaluated_at=1001), dict(self.EARLIER, soul_stop="clear"), dict(self.EARLIER, soul_authorities=None),
                        dict(self.EARLIER, soul_authorities=["urn:a"]), dict(self.EARLIER, soul_stop="veto", soul_authorities=[1])):
