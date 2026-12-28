@@ -53,9 +53,52 @@ class RootAssessment:
     federated_sponsorship: FederatedSponsorshipAssessment | None
     issuer_zone: str | None
     person_standing_bytes: bytes | None
+    # The bond was valid as posted, whether or not it gives credit now.
+    bond_terms_verified: bool
 
     def __init__(self, *args, **kwargs):
         raise TypeError("RootAssessment is derived by an installed root verifier")
+
+
+def _posted_stake(body, authenticated, *, check_inventory):
+    """Return the stake percentage and the exact amount that a bond posted."""
+    inputs = body["inputs"]
+    sponsor = as_decimal(inputs["sponsor_e_base"], name="sponsor standing", minimum=0, maximum=100)
+    stake = as_decimal(inputs["stake_percentage"], name="stake", minimum=1, maximum=50)
+    posted = calculate_person_stake if body["issuer"].startswith("person:") else calculate_sponsor_stake
+    amount = posted(sponsor_base=sponsor, stake_percentage=stake, sponsor_ial=authenticated.sponsor_ial)
+    if check_inventory:
+        # KTP-IDENTITY 6.3: a bond stakes only what remains after every other bond.
+        held = authenticated.sponsor_commitments
+        if type(held) is not tuple:
+            raise RootVerificationFailure("unverifiable")
+        capital = project_sponsor_capital(sponsor_base=sponsor, bonds=held, now=body["start_time"])
+        if capital.overcommitted or amount > capital.available_base:
+            raise RootVerificationFailure("invalid_instrument")
+    return stake, amount
+
+
+def _bond_was_valid(authenticated) -> bool:
+    """Tell whether a bond without credit now was valid as posted.
+
+    A lapse is reported before the stake is checked, so its reason alone does
+    not show that the bond ever bound its sponsor.
+    """
+    try:
+        body = _parse_jcs_object(authenticated.body_bytes)
+        issuer = body["issuer"]
+        if (body["kind"] != "sponsorship_bond" or type(issuer) is not str or not issuer or issuer == body["subject"]
+                or not _time(body["start_time"]) or not _time(body["end_time"]) or body["start_time"] >= body["end_time"]):
+            return False
+        undeclared = body.get("chain_length") is None or body.get("terminator") is None
+        root = body.get("root_person")
+        if issuer.startswith("person:") and root != issuer and not (undeclared and root is None):
+            return False
+        with localcontext(Context(prec=34)):
+            _posted_stake(body, authenticated, check_inventory=True)
+        return True
+    except (RootVerificationFailure, ValidationError, ProofFormatError, KeyError, TypeError, ValueError):
+        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,21 +220,10 @@ class InstalledRootVerifier:
                             raise RootVerificationFailure("invalid_instrument")
                     elif "sponsorship_repair_profile_digest" in context:
                         raise RootVerificationFailure("invalid_instrument")
-                    sponsor = as_decimal(inputs["sponsor_e_base"], name="sponsor standing", minimum=0, maximum=100)
-                    stake = as_decimal(inputs["stake_percentage"], name="stake", minimum=1, maximum=50)
-                    posted = calculate_person_stake if person_sponsor else calculate_sponsor_stake
-                    amount = posted(sponsor_base=sponsor, stake_percentage=stake, sponsor_ial=authenticated.sponsor_ial)
-                    if federated_sponsorship is None:
-                        # KTP-IDENTITY 6.3: a bond stakes only what remains after
-                        # every other bond. The cross-zone policy checks its own.
-                        held = authenticated.sponsor_commitments
-                        if type(held) is not tuple:
-                            raise RootVerificationFailure("unverifiable")
-                        capital = project_sponsor_capital(sponsor_base=sponsor, bonds=held, now=body["start_time"])
-                        if capital.overcommitted or amount > capital.available_base:
-                            raise RootVerificationFailure("invalid_instrument")
-                    else:
-                        # Check the original stake before applying the receiver's measure.
+                    # The cross-zone policy checks its own inventory.
+                    stake, amount = _posted_stake(body, authenticated, check_inventory=federated_sponsorship is None)
+                    if federated_sponsorship is not None:
+                        # The original stake is checked. Now apply the receiver's measure.
                         amount = federated_sponsorship.root_sponsor_basis * Fraction(stake) / 100
                     exact_score = amount * 2
                     score = Decimal(exact_score.numerator) / Decimal(exact_score.denominator)
@@ -255,6 +287,8 @@ class InstalledRootVerifier:
                             ("score_numerator", exact_score.numerator), ("score_denominator", exact_score.denominator),
                             ("authenticated_body_bytes", None if authenticated is None else authenticated.body_bytes),
                             ("events", () if authenticated is None else authenticated.events),("sponsorship_repair",sponsorship_repair),
-                            ("federated_sponsorship",federated_sponsorship),("issuer_zone",None if authenticated is None else authenticated.issuer_zone),("person_standing_bytes",person_standing_bytes)):
+                            ("federated_sponsorship",federated_sponsorship),("issuer_zone",None if authenticated is None else authenticated.issuer_zone),("person_standing_bytes",person_standing_bytes),
+                            ("bond_terms_verified", projection["kind"] == "sponsorship_bond"
+                             or authenticated is not None and _bond_was_valid(authenticated))):
             object.__setattr__(result, name, value)
         return result

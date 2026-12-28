@@ -197,7 +197,9 @@ coordinates, `not_before`, `not_after`, and `revoked: false`. Assessor and decis
 purposes are respectively `ktp-readiness-attestation-v1` and
 `ktp-readiness-decision-v1`.
 
-`InstalledReadinessDecisionVerifier(readiness_verifier, proof_verifier).verify`
+`InstalledReadinessDecisionVerifier(readiness_verifier, proof_verifier,
+threshold_policy=None)` cannot be built at Level 2 or 3 without a
+`threshold_policy`; Level 1 needs none. Its `verify` method
 accepts complete canonical sidecar and attestation bytes, a derived
 `RequestAssociationResult`, and current time/clock health. It requires
 `RB_BOUND`, freshly queries readiness again, re-verifies the exact ordinary
@@ -209,16 +211,18 @@ before protected effects, and apply their declared safe transition on lost
 conditions. No cached positive readiness result can replace the live query.
 
 The standalone assessment verifier supports the reference's classical strength
-checks, including P-384/Ed448 for Level 3. Sidecar composition currently rejects
-Level 3 because the ordinary proof verifier does not yet establish that
-cryptographic profile. Threshold, hybrid, key-custody and broader conformance
-requirements remain separate implementation gates.
+checks, including P-384/Ed448 for Level 3. At Level 3 the sidecar also needs an
+ordinary proof verifier with an installed hybrid signature source, and its
+threshold policy is 3-of-5. Key custody and broader conformance requirements
+remain the deployment's.
 
 ## Combined native evaluation
 
 `InstalledNativeEvaluationVerifier(association_verifier, readiness_verifier,
 local_geometry_verifier=None, local_evaluated_at=None,
-local_profile_expires_at=None)` composes the paths above. Association, readiness
+local_profile_expires_at=None, repair_verifier=None, ambient_verifier=None, ...)`
+composes the paths above. Always install `repair_verifier` and `ambient_verifier`:
+without both, every action is refused as `REPAIR_POLICY_REQUIRED`. Association, readiness
 and local geometry must use the same installed ordinary proof verifier. Local
 use requires an independently installed geometry verifier, trusted evaluation
 time and profile-expiry ceiling. Protected use consumes the exact signed carrier
@@ -416,12 +420,14 @@ the result:
 
 | Requester (`subject` of the operation) | What happens |
 |---|---|
-| The acting agent itself, or another canonical Agent URI | Software. No human policy is needed. |
+| The acting agent itself | Software, because its own proof says so. No human policy is needed. |
 | An identity listed in `software_requesters` | Software. The deployment vouches for it. |
 | Anything else, `person:` included | A person. `human_verifier` and `human_claims_bytes` are required. |
 
-List a scheduler or a pipeline in `software_requesters` only after authenticating
-it. A `person:` identity is refused there. An unidentified requester counts as a
+List a scheduler, a pipeline or another agent in `software_requesters` only after
+authenticating it. KTP-CORE asks for an authenticated principal type, "not a
+request label", so the form of an Agent URI is not enough. A `person:` identity is
+refused there. An unidentified requester counts as a
 person, because KTP-CORE 6.8 forbids an unknown input from leading to permission.
 
 | Reason | Meaning |
@@ -436,7 +442,13 @@ else: the result can expire sooner, but supervision and ceilings stay the same, 
 the agent still needs its own proof, readiness and grants. The software commit
 conditions carry digests of the eligibility decision and its context, never the
 personal records. `revalidate_existing` asks again with the same claims unless the
-caller sends newer ones.
+caller sends newer ones. `InstalledSoftwareCheckpointVerifier.evaluate` and
+`InstalledConsequentialReleaseVerifier.evaluate` accept the same
+`human_claims_bytes`, for a delegation or a record that was replaced.
+
+This replaces `combine_human_origin` and `HumanOriginEvaluationResult`, which are
+removed. They let a caller skip the check. Install the policy as `human_verifier`,
+send the claims with `verify`, and read the outcome from `result.human`.
 
 Direct human execution still requires the RFC's separately reviewed human
 authorization/capacity adapter. This Library does not synthesize software
@@ -1093,16 +1105,23 @@ matters; record hashes do not supply event order. Duplicate anchors and omitted
 window intervals fail validation. Explicit zero or no accountable roots
 establishes zero.
 
-A zone that never had a breach has complete windows and no backlog, so its
-records demonstrate nothing yet. KTP-REPAIR, Declared Repair Capacity, does not
-say what such a zone may use. This Library uses the declared capacity until the
-zone's own records show less. `demonstrated_capacity` stays `None`, so a reader
-can tell a declared rate from a proven one. This is a Library choice, not a
-requirement of the RFC, and it can change when the RFC settles the question. A
-zone that declares no capacity, or supplies no window, still has unknown
-capacity. So has a zone with a breach open now: pass the authenticated open stock
-as `open_stock`, and per class as `open_stock_by_class`. Only a stated zero lets
-the declaration stand; a missing value leaves the capacity unknown.
+When none of the supplied windows held a backlog, the zone's records demonstrate
+nothing. KTP-REPAIR, Declared Repair Capacity, does not say what such a zone may
+use. This Library uses the declared capacity while no breach is open.
+`demonstrated_capacity` stays `None`, so a reader can tell a declared rate from a
+proven one. This is a Library choice, not a requirement of the RFC, and it can
+change when the RFC settles the question.
+
+The rule looks only at the declared recovery windows. It covers a new zone, and
+also a zone that repaired an earlier backlog and then stayed quiet for all of
+them: its declaration counts again, even if it once demonstrated less. A zone that
+knows its rate to be lower must lower its declaration.
+
+A zone that declares no capacity, or supplies no window, still has unknown
+capacity. So has a zone with a breach open now. `open_stock`, and per class
+`open_stock_by_class`, is the authenticated stock after current arrivals and
+anchored closures, not only what earlier windows carried over. Only a stated zero
+lets the declaration stand; a missing value leaves the capacity unknown.
 
 `reference_criticality_valid` evaluates the informative reference condition
 `K > 1/(1-sqrt(g))` by exact rational comparison, avoiding rounded square roots.
@@ -1186,8 +1205,8 @@ unknown. Pooled and class debt are separate views, never additive stock counts.
 This named reference composition is not a universal RFC formula or a claim that
 all 41 source cases pass. Recovery tiers and rule-repair amendments remain
 implementation work. A zone or class with no backlog in its complete windows and
-no carried stock uses its declared capacity, as described above. The RFC does not settle this
-case, so this is Library's choice. It does not turn the declaration into measured
+no open breach uses its declared capacity, as described above. The RFC does not settle this
+case, so this is a Library choice. It does not turn the declaration into measured
 throughput.
 
 `repair_recovery.project_recovery` now provides a pure exact recovery-tier

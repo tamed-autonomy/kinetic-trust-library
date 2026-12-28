@@ -7,7 +7,7 @@ the released v2 registry is unchanged and is not selected as a fallback.
 from dataclasses import dataclass
 from importlib.resources import files
 import json
-from kinetic_trust_library.errors import ValidationError
+from kinetic_trust_library.errors import ProofFormatError, ValidationError
 from .complete_proof_verifier import InstalledSchemaBundle
 from .assessed_root_selection import AssessedRootSelection
 from .root_lifecycle import _time
@@ -122,20 +122,23 @@ class RootProofBinding:
         A bond that failed validation, or has not begun, answers nothing.
         """
         return frozenset(
-            body["issuer"] for body, reason in self._bonds()
-            if reason is None or reason in _ENDED_BOND_REASONS
-            and _time(body.get("start_time")) and body["start_time"] <= self.selection.evaluated_at)
+            body["issuer"] for body, candidate in self._bonds()
+            if candidate.bond_terms_verified and body["start_time"] <= self.selection.evaluated_at
+            and _parse_jcs_object(candidate.projection_bytes).get("reason") in _ENDED_BOND_REASONS | {None})
 
     def _bonds(self):
-        """Yield each authentic bond for this subject with the reason it gives no credit, if any."""
+        """Yield each authentic, readable bond for this subject with its assessment."""
         subject = _parse_jcs_object(self.selection.context_bytes)["subject"]
         for candidate in self.selection.candidates:
             if candidate.authenticated_body_bytes is None:
                 continue
-            body = _parse_jcs_object(candidate.authenticated_body_bytes)
+            try:
+                body = _parse_jcs_object(candidate.authenticated_body_bytes)
+            except (ProofFormatError, ValidationError):
+                continue  # It can neither establish nor contradict a sponsor.
             if (body.get("kind") == "sponsorship_bond" and body.get("subject") == subject
                     and type(body.get("issuer")) is str and body["issuer"] != subject):
-                yield body, _parse_jcs_object(candidate.projection_bytes).get("reason")
+                yield body, candidate
 
 
 __all__ = ["native_schema_bundle", "RootProofBinding"]
