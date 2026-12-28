@@ -2,10 +2,12 @@
 
 KTP-CRYPTO allows ES256, ES384 and EdDSA. Level 3 requires ES384 and Ed448, and
 the trajectory companion, which the evidence contracts follow, refuses weaker
-choices there. A deployment with SHA-384 digests is a Level 3 deployment, so it
-accepts only P-384 and Ed448 keys. Hybrid signatures on these records are not
-settled by the RFC and are not supplied.
+choices there. These interfaces do not know the deployment's level, and the RFC
+also allows SHA-384 digests below Level 3. As a Library restriction, SHA-384
+digests always need P-384 or Ed448 keys. Hybrid signatures on these records are
+not settled by the RFC and are not supplied.
 """
+from kinetic_trust_library.errors import ProofFormatError
 from ._jws_keys import public_key
 
 
@@ -30,6 +32,6 @@ def record_key_valid(key, curves):
         return False
     try:
         public_key(key)
-    except (ValueError, TypeError):
+    except (ProofFormatError, ValueError, TypeError):
         return False
     return True

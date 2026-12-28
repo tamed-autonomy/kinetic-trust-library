@@ -2,6 +2,7 @@
 
 KTP-CRYPTO Level 3 requires ES384 and Ed448. The trajectory companion, whose
 algorithm rules the evidence contract applies, refuses weaker choices there.
+Asking the same of SHA-384 at lower levels is the Library's own restriction.
 """
 from dataclasses import replace
 from importlib.util import find_spec
@@ -104,6 +105,18 @@ class GeometryCarrierAlgorithmTests(unittest.TestCase):
         keys["evaluator"]["curve"] = "P-256"
         changed = replace(issuer.verifier, trusted_keys_bytes=rfc8785.dumps(keys))
         self.assertEqual(changed.verify(compact, now=self.now, clock_healthy=True).reason, "DG_CARRIER_KEY")
+
+
+    def test_an_unreadable_key_is_refused_not_raised(self):
+        import rfc8785
+        issuer = self.issuer("P-384")
+        compact = issuer.issue(now=self.now, clock_healthy=True).compact
+        for unreadable in ("not base64!", "AB", "AB=", None, 7):
+            keys = json.loads(issuer.verifier.trusted_keys_bytes)
+            keys["evaluator"]["x"] = unreadable
+            with self.subTest(x=unreadable):
+                changed = replace(issuer.verifier, trusted_keys_bytes=rfc8785.dumps(keys))
+                self.assertEqual(changed.verify(compact, now=self.now, clock_healthy=True).reason, "DG_CARRIER_KEY")
 
 
 @unittest.skipUnless(all(find_spec(n) for n in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs")

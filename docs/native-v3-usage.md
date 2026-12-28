@@ -493,7 +493,12 @@ sets which keys may sign them:
 | Digest algorithm | Accepted keys |
 | --- | --- |
 | SHA-256 | ES256 (P-256), ES384 (P-384), EdDSA (Ed25519 or Ed448) |
-| SHA-384 (Level 3) | ES384 (P-384), EdDSA (Ed448) |
+| SHA-384 | ES384 (P-384), EdDSA (Ed448) |
+
+Level 3 requires both the SHA-384 digests and the stronger keys. The RFC also allows
+SHA-384 at the lower levels, where it does not ask for these keys. These interfaces
+do not know the level, so the Library requires the stronger keys whenever the digests
+are SHA-384.
 
 An algorithm list that does not fit is refused at installation. A key on the wrong
 curve is refused when it is used. The software signature profile also names its
