@@ -30,15 +30,19 @@ def _inventory(values):
     return set(values)
 
 
-def _completed_before_vote(record,name,members):
-    """Check one optional piece of evidence; say whether it was complete by the vote."""
+def _completed_before_vote(record,name,members,anchors):
+    """Check one optional piece of evidence; say whether it covers this proposal and was complete by the vote.
+
+    ``anchors`` holds the records already used by other evidence. This adds its own.
+    """
     evidence=record.get(name)
     if evidence is None:return False
-    if (type(evidence) is not dict or set(evidence)!=members|{"anchor","completed_at"}
-            or any(not _name(evidence[k]) for k in members|{"anchor"}) or not _time(evidence["completed_at"])
-            or evidence["anchor"] in (record["vote_anchor"],record["governor_anchor"])):
+    if (type(evidence) is not dict or set(evidence)!=members|{"proposal_digest","anchor","completed_at"}
+            or any(not _name(evidence[k]) for k in members|{"anchor"}) or not is_digest(evidence["proposal_digest"])
+            or not _time(evidence["completed_at"]) or evidence["anchor"] in anchors):
         raise ValidationError("amendment evidence requires its own original record")
-    return evidence["completed_at"]<=record["voted_at"]
+    anchors.add(evidence["anchor"])
+    return evidence["proposal_digest"]==record["proposal_digest"] and evidence["completed_at"]<=record["voted_at"]
 
 
 @dataclass(frozen=True,slots=True,init=False)
@@ -67,7 +71,8 @@ def assess_forward_amendment(record,*,evaluation_started_at,council_members,meas
     override an immutable rule or a measured capacity veto.
 
     A record may add external_review and impact_assessment. The RFC requires
-    them for some effects; here each must be complete by the vote.
+    them for some effects; here each must name this proposal, have its own
+    record and be complete by the vote.
     """
     members=_inventory(council_members);sources=_inventory(measurement_sources)
     if (not members or not _time(evaluation_started_at) or not _name(expected_rule_id)
@@ -97,8 +102,9 @@ def assess_forward_amendment(record,*,evaluation_started_at,council_members,meas
             raise ValidationError("distinct original measurement references required")
         measurement_ids.add(m["id"]);anchors.add(m["anchor"])
         measurement_sources_valid=measurement_sources_valid and m["source"] in sources
-    reviewed=_completed_before_vote(record,"external_review",{"reviewer"}) and record["external_review"]["reviewer"] not in members
-    assessed=_completed_before_vote(record,"impact_assessment",set())
+    anchors|={record["vote_anchor"],record["governor_anchor"]}
+    reviewed=_completed_before_vote(record,"external_review",{"reviewer"},anchors) and record["external_review"]["reviewer"] not in members
+    assessed=_completed_before_vote(record,"impact_assessment",set(),anchors)
     constraints=((not effects&NINETY_PERCENT_EFFECTS or len(approvers)*10>=len(members)*9)
         and (EXTERNAL_REVIEW_EFFECT not in effects or reviewed)
         and (IMPACT_ASSESSMENT_EFFECT not in effects or assessed))

@@ -1292,11 +1292,12 @@ well as the charter's own approval threshold:
 | Classified effect | Condition |
 |---|---|
 | `reduce-transparency`, `reduce-governor-accountability` | At least 90% of the council approves |
-| `change-dispute-process` | `external_review`: `reviewer`, `anchor`, `completed_at`. The reviewer is not on the council. |
-| `increase-e-base-limits` | `impact_assessment`: `anchor`, `completed_at` |
+| `change-dispute-process` | `external_review`: `reviewer`, `proposal_digest`, `anchor`, `completed_at`. The reviewer is not on the council. |
+| `increase-e-base-limits` | `impact_assessment`: `proposal_digest`, `anchor`, `completed_at` |
 
-The RFC does not say when the review must be complete. The Library asks for both
-records by the time of the vote. An unmet condition gives `AMENDMENT_INVALID`, not
+Each record must name the proposal that was voted on and have an audit anchor of
+its own. The RFC does not say when the review must be complete. The Library asks for
+both records by the time of the vote. An unmet condition gives `AMENDMENT_INVALID`, not
 `AMENDMENT_VOID`, and the old rule stands. The trusted provider still classifies
 the effect, so a change mislabelled `ordinary-change` is not detected here.
 An open rule yields an obligation rather than an invented automatic action

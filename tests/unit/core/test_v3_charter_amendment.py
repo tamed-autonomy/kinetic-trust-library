@@ -137,22 +137,39 @@ class CharterAmendmentTests(unittest.TestCase):
 
     def test_changing_the_dispute_process_needs_an_external_review(self):
         effects = ("change-dispute-process",)
-        review = dict(reviewer="reviewer:outside", anchor="audit:review", completed_at=31*86400)
+        review = dict(reviewer="reviewer:outside", proposal_digest=fixture()["proposal_digest"], anchor="audit:review", completed_at=31*86400)
         self.assertFalse(self.council(5, 5, effects=effects).valid)
         self.assertFalse(self.council(5, 5, effects=effects, external_review=None).valid)
         self.assertTrue(self.council(5, 4, effects=effects, external_review=review).valid)
         self.assertFalse(self.council(5, 5, effects=effects, external_review=dict(review, reviewer="council:5")).valid)
         self.assertFalse(self.council(5, 5, effects=effects, external_review=dict(review, completed_at=31*86400+1)).valid)
-        for broken in (dict(review, anchor="audit:vote"), dict(review, extra=1), dict(review, completed_at="now"), "yes"):
+        # A review of an earlier proposal does not cover this one.
+        self.assertFalse(self.council(5, 5, effects=effects, external_review=dict(review, proposal_digest="sha256:"+"b"*64)).valid)
+        without = {name: value for name, value in review.items() if name != "proposal_digest"}
+        for broken in (dict(review, anchor="audit:vote"), dict(review, extra=1), dict(review, completed_at="now"), "yes",
+                       without, dict(review, proposal_digest="other")):
             with self.subTest(broken=broken), self.assertRaises(ValidationError):
                 self.council(5, 5, effects=effects, external_review=broken)
 
     def test_raising_e_base_limits_needs_an_impact_assessment(self):
         effects = ("increase-e-base-limits",)
-        assessment = dict(anchor="audit:impact", completed_at=31*86400)
+        assessment = dict(proposal_digest=fixture()["proposal_digest"], anchor="audit:impact", completed_at=31*86400)
         self.assertFalse(self.council(5, 5, effects=effects).valid)
         self.assertTrue(self.council(5, 4, effects=effects, impact_assessment=assessment).valid)
         self.assertFalse(self.council(5, 5, effects=effects, impact_assessment=dict(assessment, completed_at=31*86400+1)).valid)
         for broken in (dict(assessment, anchor=""), dict(assessment, anchor="audit:governor"), {}, True):
             with self.subTest(broken=broken), self.assertRaises(ValidationError):
                 self.council(5, 5, effects=effects, impact_assessment=broken)
+        self.assertFalse(self.council(5, 5, effects=effects, impact_assessment=dict(assessment, proposal_digest="sha256:"+"b"*64)).valid)
+
+    def test_each_piece_of_evidence_has_its_own_record(self):
+        effects = ("change-dispute-process", "increase-e-base-limits")
+        common = dict(proposal_digest=fixture()["proposal_digest"], completed_at=31*86400)
+        review = dict(common, reviewer="reviewer:outside", anchor="audit:review")
+        measured = (dict(id="measure:a", source="zone-records", anchor="audit:measure"),)
+        self.assertTrue(self.council(5, 5, effects=effects, external_review=review, measurements_cited=measured,
+                                     impact_assessment=dict(common, anchor="audit:impact")).valid)
+        for shared in ("audit:review", "audit:measure"):
+            with self.subTest(shared=shared), self.assertRaises(ValidationError):
+                self.council(5, 5, effects=effects, external_review=review, measurements_cited=measured,
+                             impact_assessment=dict(common, anchor=shared))
