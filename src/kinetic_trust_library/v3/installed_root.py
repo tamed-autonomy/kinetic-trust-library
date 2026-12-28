@@ -53,7 +53,8 @@ class RootAssessment:
     federated_sponsorship: FederatedSponsorshipAssessment | None
     issuer_zone: str | None
     person_standing_bytes: bytes | None
-    # The bond was valid as posted, whether or not it gives credit now.
+    # This deployment could accept the bond when it was posted, whether or not it
+    # gives credit now.
     bond_terms_verified: bool
 
     def __init__(self, *args, **kwargs):
@@ -78,27 +79,21 @@ def _posted_stake(body, authenticated, *, check_inventory):
     return stake, amount
 
 
-def _bond_was_valid(authenticated) -> bool:
-    """Tell whether a bond without credit now was valid as posted.
-
-    A lapse is reported before the stake is checked, so its reason alone does
-    not show that the bond ever bound its sponsor.
-    """
-    try:
-        body = _parse_jcs_object(authenticated.body_bytes)
-        issuer = body["issuer"]
-        if (body["kind"] != "sponsorship_bond" or type(issuer) is not str or not issuer or issuer == body["subject"]
-                or not _time(body["start_time"]) or not _time(body["end_time"]) or body["start_time"] >= body["end_time"]):
-            return False
-        undeclared = body.get("chain_length") is None or body.get("terminator") is None
-        root = body.get("root_person")
-        if issuer.startswith("person:") and root != issuer and not (undeclared and root is None):
-            return False
-        with localcontext(Context(prec=34)):
-            _posted_stake(body, authenticated, check_inventory=True)
-        return True
-    except (RootVerificationFailure, ValidationError, ProofFormatError, KeyError, TypeError, ValueError):
-        return False
+def _check_bond_parties(body, context):
+    """Refuse a bond that this sponsor cannot post or this subject cannot use."""
+    issuer, generation = body["issuer"], context.get("generation")
+    if type(issuer) is not str or not issuer or issuer == body["subject"]:
+        raise RootVerificationFailure("invalid_instrument")
+    person_sponsor, root = issuer.startswith("person:"), body.get("root_person")
+    undeclared = body.get("chain_length") is None or body.get("terminator") is None
+    if person_sponsor and root != issuer and not (undeclared and root is None):
+        raise RootVerificationFailure("invalid_instrument")
+    if context.get("subject_profile") == "person":
+        usable = person_sponsor and not set(context) & {"generation", "lineage", "mass_ceiling", "mitosis"}
+    else:
+        usable = context.get("lineage") == "sponsored" and type(generation) is int and 0 <= generation <= 2
+    if not usable or context.get("proof_sponsor", issuer) != issuer:
+        raise RootVerificationFailure("invalid_instrument")
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +113,55 @@ class InstalledRootVerifier:
                 or self.federated_sponsorship_verifier.algorithm!=self.algorithm
                 or _parse_jcs_object(self.federated_sponsorship_verifier.profile_bytes).get("root_binding")!="credit-digest-ceiling-v1"):
             raise ValidationError("root and cross-zone sponsorship policies differ")
+
+    def _bond_policies(self, authenticated, context):
+        """Return the receiving zone, the cross-zone policy and the opening policy of a bond."""
+        home, cross_zone = authenticated.issuer_zone, None
+        if type(home) is not str or not home:
+            raise RootVerificationFailure("unverifiable")
+        receiver = context.get("receiving_zone")
+        if receiver is None and self.federated_sponsorship_verifier is not None:
+            receiver = _parse_jcs_object(self.federated_sponsorship_verifier.profile_bytes)["receiving_zone"]
+        if receiver is None:
+            receiver = home
+        if type(receiver) is not str or not receiver:
+            raise RootVerificationFailure("invalid_instrument")
+        if receiver != home:
+            cross_zone = self.federated_sponsorship_verifier
+            if (cross_zone is None or context.get("federated_sponsorship_profile_digest")
+                    != _digest(_parse_jcs_object(cross_zone.profile_bytes), self.algorithm)):
+                raise RootVerificationFailure("invalid_instrument")
+        if self.sponsorship_repair_verifier is None and "sponsorship_repair_profile_digest" in context:
+            raise RootVerificationFailure("invalid_instrument")
+        return receiver, cross_zone, self.sponsorship_repair_verifier
+
+    def _bond_was_valid(self, authenticated, context, evidence, federated, repair, **facts) -> bool:
+        """Tell whether a bond without credit now was valid as posted.
+
+        A lapse is reported before anything else about the bond is checked, so its
+        reason alone does not show that the bond ever bound its sponsor. What a
+        policy cannot confirm about the opening is not shown.
+        """
+        try:
+            body = _parse_jcs_object(authenticated.body_bytes)
+            if (body["kind"] != "sponsorship_bond" or not _time(body["start_time"]) or not _time(body["end_time"])
+                    or body["start_time"] >= body["end_time"]):
+                return False
+            _check_bond_parties(body, context)
+            _, cross_zone, opening = self._bond_policies(authenticated, context)
+            with localcontext(Context(prec=34)):
+                _posted_stake(body, authenticated, check_inventory=cross_zone is None)
+            if cross_zone is not None:
+                federated = federated or cross_zone.evaluate(evidence, clock_healthy=True, **facts)
+                if (not federated.opening_valid or federated.home_zone != authenticated.issuer_zone
+                        or federated.authenticated_bond_body_bytes != authenticated.body_bytes):
+                    return False
+            if opening is not None:
+                repair = repair or opening.evaluate(evidence, clock_healthy=True, **facts)
+                return repair.eligible and repair.authenticated_bond_body_bytes == authenticated.body_bytes
+            return True
+        except (RootVerificationFailure, ValidationError, ProofFormatError, KeyError, TypeError, ValueError):
+            return False
 
     def evaluate(self, evidence: bytes, *, context_bytes: bytes, evaluated_at: int) -> RootAssessment:
         import rfc8785
@@ -176,33 +220,11 @@ class InstalledRootVerifier:
             inputs = body["inputs"]
             with localcontext(Context(prec=34)):
                 if kind == "sponsorship_bond":
-                    generation = context.get("generation")
-                    if subject_kind == "software" and (context.get("lineage") != "sponsored"
-                            or type(generation) is not int or not 0 <= generation <= 2):
-                        raise RootVerificationFailure("invalid_instrument")
-                    if type(body["issuer"]) is not str or body["issuer"] == body["subject"]:
-                        raise RootVerificationFailure("invalid_instrument")
-                    person_sponsor = body["issuer"].startswith("person:")
-                    if person_sponsor and body.get("root_person") != body["issuer"]:
-                        raise RootVerificationFailure("invalid_instrument")
-                    if subject_kind == "person" and (not person_sponsor
-                            or set(context)&{"generation","lineage","mass_ceiling","mitosis"}):
-                        raise RootVerificationFailure("invalid_instrument")
-                    if "proof_sponsor" in context and context["proof_sponsor"] != body["issuer"]:
-                        raise RootVerificationFailure("invalid_instrument")
-                    if type(authenticated.issuer_zone) is not str or not authenticated.issuer_zone:
-                        raise RootVerificationFailure("unverifiable")
-                    receiver=context.get("receiving_zone")
-                    if receiver is None and self.federated_sponsorship_verifier is not None:
-                        receiver=_parse_jcs_object(self.federated_sponsorship_verifier.profile_bytes)["receiving_zone"]
-                    if receiver is None:receiver=authenticated.issuer_zone
-                    if type(receiver) is not str or not receiver:raise RootVerificationFailure("invalid_instrument")
-                    if receiver!=authenticated.issuer_zone:
-                        policy=self.federated_sponsorship_verifier
-                        if (policy is None or context.get("federated_sponsorship_profile_digest")!=_digest(_parse_jcs_object(policy.profile_bytes),self.algorithm)):
-                            raise RootVerificationFailure("invalid_instrument")
+                    _check_bond_parties(body, context)
+                    receiver, cross_zone, opening = self._bond_policies(authenticated, context)
+                    if cross_zone is not None:
                         in_adapter=True
-                        federated_sponsorship=policy.evaluate(evidence,context_bytes=context_bytes,evaluated_at=evaluated_at,clock_healthy=True)
+                        federated_sponsorship=cross_zone.evaluate(evidence,context_bytes=context_bytes,evaluated_at=evaluated_at,clock_healthy=True)
                         in_adapter=False
                         if (not federated_sponsorship.active or federated_sponsorship.receiving_zone!=receiver
                                 or federated_sponsorship.home_zone!=authenticated.issuer_zone
@@ -210,16 +232,14 @@ class InstalledRootVerifier:
                                 or "proof_exp" in context and context["proof_exp"]>federated_sponsorship.expires_at):
                             raise RootVerificationFailure("invalid_instrument")
                         projection["end_time"]=min(body["end_time"],federated_sponsorship.ends_at)
-                    if self.sponsorship_repair_verifier is not None:
+                    if opening is not None:
                         in_adapter=True
-                        sponsorship_repair=self.sponsorship_repair_verifier.evaluate(evidence,context_bytes=context_bytes,
+                        sponsorship_repair=opening.evaluate(evidence,context_bytes=context_bytes,
                             evaluated_at=evaluated_at,clock_healthy=True)
                         in_adapter=False
                         if (not sponsorship_repair.eligible or sponsorship_repair.authenticated_bond_body_bytes!=authenticated.body_bytes
                                 or "proof_exp" in context and context["proof_exp"]>sponsorship_repair.expires_at):
                             raise RootVerificationFailure("invalid_instrument")
-                    elif "sponsorship_repair_profile_digest" in context:
-                        raise RootVerificationFailure("invalid_instrument")
                     # The cross-zone policy checks its own inventory.
                     stake, amount = _posted_stake(body, authenticated, check_inventory=federated_sponsorship is None)
                     if federated_sponsorship is not None:
@@ -289,6 +309,8 @@ class InstalledRootVerifier:
                             ("events", () if authenticated is None else authenticated.events),("sponsorship_repair",sponsorship_repair),
                             ("federated_sponsorship",federated_sponsorship),("issuer_zone",None if authenticated is None else authenticated.issuer_zone),("person_standing_bytes",person_standing_bytes),
                             ("bond_terms_verified", projection["kind"] == "sponsorship_bond"
-                             or authenticated is not None and _bond_was_valid(authenticated))):
+                             or authenticated is not None and self._bond_was_valid(
+                                 authenticated, context, evidence, federated_sponsorship, sponsorship_repair,
+                                 context_bytes=context_bytes, evaluated_at=evaluated_at))):
             object.__setattr__(result, name, value)
         return result

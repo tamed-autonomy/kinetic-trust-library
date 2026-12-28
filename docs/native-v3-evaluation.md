@@ -353,7 +353,7 @@ to its state for such a record:
 | Member | Meaning |
 |---|---|
 | `generation` | The generation being left |
-| `started_at` | When that generation began, as a record timestamp. Never after the predecessor. Generation 0 begins with an ordinary first record. |
+| `started_at` | When that generation began, as a record timestamp. Never after the predecessor. Generation 0 begins with an ordinary first record. If the predecessor stepped into the generation, it began with the predecessor. |
 | `as_of` | The timestamp of the record that makes the step |
 | `resilience_score` | The agent's Resilience Score at `as_of`, not at the time of this check |
 | `critical_violations` | Count from `started_at` to `as_of`. Must be 0. |
