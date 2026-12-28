@@ -30,6 +30,7 @@ WEAK = {
     "Ed448 order 4": ("Ed448", point(0, size=57)),
     "Ed448 order 4 with a sign": ("Ed448", point(0, sign=1, size=57)),
     "Ed448 second spelling of the identity": ("Ed448", point(P448 + 1, size=57)),
+    "Ed448 second spelling of a real point": ("Ed448", point(P448 + 5, size=57)),
     "Ed448 unused bits": ("Ed448", point(5 + 2**449, size=57)),
 }
 
