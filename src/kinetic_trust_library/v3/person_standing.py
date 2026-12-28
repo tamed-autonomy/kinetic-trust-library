@@ -14,7 +14,7 @@ from .execution_observation import _name
 
 
 ACT_KINDS=frozenset(("bond_posted","attestation_issued","approval","veto_clear","decision_contested"))
-PERSON_CEILINGS=frozenset(("ial","trajectory_length","adversity","external_root_missing","repair_reentry"))
+PERSON_CEILINGS=frozenset(("ial","trajectory_length","adversity","external_root_missing","repair_reentry","sponsor_penalty"))
 
 
 @dataclass(frozen=True,slots=True,init=False)

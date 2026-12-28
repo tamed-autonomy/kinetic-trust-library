@@ -367,6 +367,18 @@ class TaggedFederationTests(unittest.TestCase):
         self.assertEqual(not result.active, expected["zone-b"]["lentStandingWithdrawn"])
         self.assertIsNone(result.root_sponsor_basis)
 
+    def test_fd28_home_charges_the_sponsor_on_the_receivers_attestation(self):
+        from kinetic_trust_library.v3 import api
+        given, expected = self.cases["FD28"]
+        # The case names no stake, severity or rate; these are modeled.
+        finding = api.BondViolation(given["event"]["zoneBAttestation"], "MODERATE", 950, False)
+        bond = api.BondCapital("bond:new", 18, 0, 1, 900, 1100, violated=given["event"]["breach"])
+        # Nothing here asks whether the receiving zone withdrew its lent standing.
+        home = api.project_sponsor_obligations(
+            sponsor_base=90, obligations=(api.SponsorObligation(bond, 1, (finding,)),), now=960)
+        self.assertEqual([item.cause for item in home.penalties], [expected["zone-a"]["on"]])
+        self.assertEqual(home.base_after_penalty < 90, expected["zone-a"]["penaltyAssessed"])
+
     def test_fd29_severance_ends_lent_credit_only(self):
         given, expected = self.cases["FD29"]
         state, body, evaluate = sponsored(given)

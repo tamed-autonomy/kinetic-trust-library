@@ -119,6 +119,12 @@ class NativeCoreClaimsSource:
                 if (enclosure is None or enclosure.profile_bytes != self.context.enclosure_profile_bytes
                         or type(metadata["exp"]) is not int or metadata["exp"] > enclosure.expires_at):
                     raise ValidationError("proof cannot outlive or omit its enclosure assessment")
+        obligations = self.standing.sponsor_obligations
+        if self.standing.obligations_unknown:
+            raise ValidationError("SPONSOR_OBLIGATIONS_REQUIRED")
+        if obligations is not None and (obligations.zone != metadata["zone"] or type(metadata["exp"]) is not int
+                                        or metadata["exp"] > obligations.expires_at):
+            raise ValidationError("Core proof cannot outlive its sponsor obligations or take them from another zone")
 
     def wire_trust(self) -> WireTrust | None:
         """Return the numbers this proof carries for a Core that reached risk."""

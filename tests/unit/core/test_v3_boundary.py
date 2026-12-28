@@ -145,7 +145,9 @@ class BoundaryTests(unittest.TestCase):
             lineage="guarantor",hop_bound=p["external_root"]["hop_bound"],deployment_digest=_digest(p,"sha256"))),evaluated_at=1030,algorithm="sha256")
         soul=InstalledSoulVerifier(raw,Soul(),"sha256").evaluate(actual_operation=op,evaluated_at=1030)
         environment=InstalledEnvironmentVerifier(raw,Environment(),"sha256").evaluate(b"modeled",actual_operation=op,evaluated_at=1030)
-        standing=InstalledStandingVerifier(raw,Standing(),"sha256").evaluate(b"modeled",roots=roots,actual_operation=op,evaluated_at=1030)
+        from tests.unit.core._v3_sponsor_obligations import obligations_policy
+        standing=InstalledStandingVerifier(raw,Standing(),"sha256",
+            sponsor_obligations_verifier=obligations_policy((),deployment=json.loads(raw),zone="zone-1")).evaluate(b"modeled",roots=roots,actual_operation=op,evaluated_at=1030)
         source_vectors=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-v1.json").read_text())
         demand_evidence=InstalledDemandVerifier(raw,rfc8785.dumps(source_vectors["supplier_profile_payload"]),
             rfc8785.dumps(source_vectors["verification_profile_payload"]),Demand(),"sha256").evaluate(b"unavailable",

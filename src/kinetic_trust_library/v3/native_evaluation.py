@@ -537,6 +537,9 @@ class InstalledNativeEvaluationVerifier:
             failure = software_failure
             if failure is not None:
                 return result(failure)
+            owed = software[0].standing_assessment.sponsor_obligations
+            if owed is not None:
+                expiry = min(expiry, owed.expires_at)
         policies=self.adjudication_verifiers if self.adjudication_verifier is None else (self.adjudication_verifier,)
         if policies:
             operation = {name:value for name,value in actual.items() if name not in ("version", "demand", "classification_profile")}
@@ -617,8 +620,12 @@ class InstalledNativeEvaluationVerifier:
                 return "SOFTWARE_HISTORY_REQUIRED", live, hibernation
             if _admission(standing.federation) != _admission(federation):
                 return "SOFTWARE_ADMISSION_REQUIRED", live, hibernation
-            demand = core.classified_demand
+            if standing.obligations_unknown:
+                return "SPONSOR_OBLIGATIONS_REQUIRED", live, hibernation
+            demand, owed = core.classified_demand, standing.sponsor_obligations
+            zone = self.readiness_verifier.readiness_verifier.receiving_zone
             if (standing.evaluated_at != now
+                    or owed is not None and owed.zone != zone
                     or standing.operation_digest != operation_digest
                     or standing.deployment_digest != deployment_digest
                     or standing.zone_mass != self.zone_mass

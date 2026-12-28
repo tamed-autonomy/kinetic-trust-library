@@ -19,7 +19,13 @@ from .trust_tier import classify_trust_tier
 
 # Who the agent is: roots, sponsorship, history and standing.
 from .root_lifecycle import RootLifecycleEvent
-from .sponsorship_capital import BondCapital
+from .sponsorship_capital import (
+    BondCapital, BondViolation, SponsorObligation, calculate_bond_penalty,
+    project_sponsor_capital, project_sponsor_obligations, transfer_ancestral_liabilities,
+)
+from .installed_sponsor_obligations import (
+    AuthenticatedSponsorObligations, InstalledSponsorObligationsVerifier,
+)
 from .installed_root import (
     AuthenticatedRootInstrument, InstalledRootVerifier, RootVerificationFailure,
 )
@@ -218,13 +224,17 @@ __all__ = (
     "AuthenticatedTrustMeasurement", "calculate_trust_velocity", "InstalledZoneMassCeiling",
     "classify_trust_tier",
     # Who the agent is: roots, sponsorship, history and standing.
-    "RootLifecycleEvent", "BondCapital", "AuthenticatedRootInstrument", "InstalledRootVerifier",
-    "RootVerificationFailure", "AuthenticatedRootInventory", "InstalledLiveRootVerifier",
-    "RootInventoryUnavailable", "select_assessed_roots", "AuthenticatedSponsorshipContext",
-    "InstalledSponsorshipRepairVerifier", "AuthenticatedFederatedSponsorshipContext",
-    "InstalledFederatedSponsorshipVerifier", "AuthenticatedGenesisSponsorship",
-    "AuthenticatedTrajectoryContext", "InstalledTrajectoryVerifier",
-    "TrajectoryStateUnavailable", "AuthenticatedStandingEvidence", "InstalledStandingVerifier",
+    "RootLifecycleEvent", "BondCapital", "BondViolation", "SponsorObligation",
+    "calculate_bond_penalty", "project_sponsor_capital", "project_sponsor_obligations",
+    "transfer_ancestral_liabilities", "AuthenticatedSponsorObligations",
+    "InstalledSponsorObligationsVerifier", "AuthenticatedRootInstrument",
+    "InstalledRootVerifier", "RootVerificationFailure", "AuthenticatedRootInventory",
+    "InstalledLiveRootVerifier", "RootInventoryUnavailable", "select_assessed_roots",
+    "AuthenticatedSponsorshipContext", "InstalledSponsorshipRepairVerifier",
+    "AuthenticatedFederatedSponsorshipContext", "InstalledFederatedSponsorshipVerifier",
+    "AuthenticatedGenesisSponsorship", "AuthenticatedTrajectoryContext",
+    "InstalledTrajectoryVerifier", "TrajectoryStateUnavailable",
+    "AuthenticatedStandingEvidence", "InstalledStandingVerifier",
     "AuthenticatedPersonStandingContext", "InstalledPersonStandingVerifier",
     # What the environment allows: sensors, breaches, Soul and demand.
     "AuthenticatedEnvironmentEvidence", "InstalledEnvironmentVerifier",

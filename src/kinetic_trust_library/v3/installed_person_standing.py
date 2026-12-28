@@ -15,6 +15,8 @@ from .demand_operation import canonical_demand_operation_bytes,digest_demand_ope
 from .demand_supplier import _digest
 from .root_lifecycle import _time
 from .execution_observation import _name
+from .installed_sponsor_obligations import (
+    InstalledSponsorObligationsVerifier,SponsorObligationsAssessment,SPONSOR_PENALTY_CEILING)
 
 
 @dataclass(frozen=True,slots=True)
@@ -34,6 +36,8 @@ class PersonStandingAssessment:
     evaluated_at: int
     expires_at: int
     action_permitted: bool
+    # None when nobody asked what this person owes as a sponsor.
+    sponsor_obligations: SponsorObligationsAssessment | None
 
     def __init__(self,*args,**kwargs):raise TypeError("installed person standing requires current authenticated evidence")
 
@@ -54,6 +58,7 @@ class InstalledPersonStandingVerifier:
     profile_bytes: bytes
     context_source: object
     algorithm: str
+    sponsor_obligations_verifier: InstalledSponsorObligationsVerifier | None = None
 
     def __post_init__(self):
         if (type(self.deployment_profile_bytes) is not bytes or type(self.profile_bytes) is not bytes
@@ -67,6 +72,10 @@ class InstalledPersonStandingVerifier:
                 or type(dp.get("external_root")) is not dict or type(dp["external_root"].get("hop_bound")) is not int
                 or not 1<=dp["external_root"]["hop_bound"]<=12):
             raise ValidationError("person standing requires explicit zero-peer and provisional trajectory policies")
+        owed=self.sponsor_obligations_verifier
+        if owed is not None and (type(owed) is not InstalledSponsorObligationsVerifier or owed.zone!=p["zone"]
+                or owed.deployment_profile_bytes!=self.deployment_profile_bytes or owed.algorithm!=self.algorithm):
+            raise ValidationError("sponsor obligations and person standing must share a zone, deployment and digest algorithm")
 
     def evaluate(self,*,roots,actual_operation,evaluated_at,clock_healthy):
         if type(roots) is not AssessedRootSelection or not _time(evaluated_at) or clock_healthy is not True:
@@ -104,6 +113,7 @@ class InstalledPersonStandingVerifier:
                 expiry=min(expiry,facts["expires_at"],_parse_jcs_object(candidate.projection_bytes)["end_time"])
 
         ceilings = s["ceilings"].copy()
+        if SPONSOR_PENALTY_CEILING in ceilings:raise ValidationError("the ledger cannot supply a sponsor's penalty")
         if roots.selected is None:
             # Carry Core's no-credit ceiling even when the ledger omits it.
             cap = as_decimal(ceilings.get("external_root_missing", 70),
@@ -133,11 +143,19 @@ class InstalledPersonStandingVerifier:
                     raise ValidationError("selected person institution differs from authenticated Root ranking standing")
                 institutional_standing=institution["standing"]
                 expiry=min(expiry,institution["expires_at"],root["end_time"])
-        standing=calculate_person_standing(subject=op["actor"],zone=p["zone"],signed_acts=tuple(s["signed_acts"]),
-            por_contribution=s["por_contribution"],terminator_standing=institutional_standing,ceilings=ceilings,
-            zone_risk=s["zone_risk"],evaluated_at=evaluated_at,trajectory_length=s["trajectory_length"])
+        def compose():
+            return calculate_person_standing(subject=op["actor"],zone=p["zone"],signed_acts=tuple(s["signed_acts"]),
+                por_contribution=s["por_contribution"],terminator_standing=institutional_standing,ceilings=ceilings,
+                zone_risk=s["zone_risk"],evaluated_at=evaluated_at,trajectory_length=s["trajectory_length"])
+        standing=compose();obligations=None
+        if self.sponsor_obligations_verifier is not None:
+            obligations=self.sponsor_obligations_verifier.evaluate(actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
+            expiry=min(expiry,obligations.expires_at)
+            if obligations.total_penalty:
+                ceilings[SPONSOR_PENALTY_CEILING]=obligations.standing_left(standing.base_trust)
+                standing=compose()
         result=object.__new__(PersonStandingAssessment)
         for k,v in dict(standing=standing,roots=roots,operation_bytes=op_bytes,profile_bytes=self.profile_bytes,
                 authenticated_state_bytes=source.state_bytes,source_evidence_bytes=source.evidence_bytes,
-                evaluated_at=evaluated_at,expires_at=expiry,action_permitted=False).items():object.__setattr__(result,k,v)
+                evaluated_at=evaluated_at,expires_at=expiry,action_permitted=False,sponsor_obligations=obligations).items():object.__setattr__(result,k,v)
         return result

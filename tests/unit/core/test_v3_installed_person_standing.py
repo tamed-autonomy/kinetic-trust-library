@@ -39,7 +39,9 @@ def fixture(deployment=None,ceilings=()):
         terminator=dict(identity=body["terminator"],standing=80,anchor="audit:institution",as_of=now,expires_at=now+3))
     class Source:
         def resolve(self,**kwargs):return AuthenticatedPersonStandingContext(rfc8785.dumps(state),b"modeled signed acts, complete ledger and institutional standing")
-    v=InstalledPersonStandingVerifier(rfc8785.dumps(dp),rfc8785.dumps(p),Source(),"sha256")
+    from tests.unit.core._v3_sponsor_obligations import obligations_policy
+    v=InstalledPersonStandingVerifier(rfc8785.dumps(dp),rfc8785.dumps(p),Source(),"sha256",
+        obligations_policy((),deployment=dp,zone=p["zone"]))
     return dict(v=v,state=state,roots=roots,op=op,now=now,profile=p,dp=dp)
 
 

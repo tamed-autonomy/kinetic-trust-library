@@ -81,7 +81,10 @@ class CoreClaimsTests(unittest.TestCase):
                     subject=operation["actor"], generation=7, identity_assurance_level=3,
                     trajectory_length=20000, resilience_history=history, peer_score=0,
                     additional_ceilings={})))
-        standing = InstalledStandingVerifier(raw, Standing(), "sha256", require_resilience_history=True).evaluate(
+        from tests.unit.core._v3_sponsor_obligations import obligations_policy
+        standing = InstalledStandingVerifier(
+            raw, Standing(), "sha256", require_resilience_history=True,
+            sponsor_obligations_verifier=obligations_policy((), deployment=json.loads(raw), zone="zone:alpha")).evaluate(
             b"standing", roots=roots, actual_operation=operation, evaluated_at=1030)
         self.assertTrue(standing.resilience_history_verified)
         demand_verifier=InstalledDemandVerifier(raw,rfc8785.dumps(vectors["supplier_profile_payload"]),
