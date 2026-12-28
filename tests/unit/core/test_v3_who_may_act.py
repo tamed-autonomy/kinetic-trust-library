@@ -221,6 +221,28 @@ class SponsorTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValidationError, "sponsor"):
                     installed.evaluate()
 
+    def test_a_sound_bond_that_this_zone_does_not_accept_establishes_no_sponsor(self):
+        """A bond from another zone needs a cross-zone policy, whatever its own terms."""
+        import json
+        import rfc8785
+        from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
+        from kinetic_trust_library.v3.installed_root import AuthenticatedRootInstrument, InstalledRootVerifier
+        from kinetic_trust_library.v3.native_proof_profile import RootProofBinding
+        installed = self.sponsored()
+
+        class Registry:
+            def verify(self, evidence, **kwargs):
+                return AuthenticatedRootInstrument(evidence, (), issuer_zone="zone:home", sponsor_ial=3, sponsor_commitments=())
+
+        for receiving_zone, reason, sponsors in (("zone:home", "missing", {self.SPONSOR}), ("zone:other", "invalid_instrument", set())):
+            with self.subTest(receiving_zone=receiving_zone):
+                facts = dict(evaluated_at=1000, context_bytes=rfc8785.dumps(
+                    dict(json.loads(installed.roots().context_bytes), receiving_zone=receiving_zone)))
+                candidate = InstalledRootVerifier(Registry(), "sha256").evaluate(rfc8785.dumps(installed.instrument), **facts)
+                self.assertTrue(candidate.bond_terms_verified)
+                held = select_assessed_roots((candidate,), algorithm="sha256", **facts)
+                self.assertEqual(RootProofBinding(held, receiving_zone, reason).bonded_sponsors(), sponsors)
+
     def test_an_unreadable_instrument_does_not_break_a_proof_without_credit(self):
         import json
         import rfc8785
