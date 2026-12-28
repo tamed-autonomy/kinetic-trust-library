@@ -37,8 +37,10 @@ MIGRATION_TYPE = 'ktp-trajectory-migration-v3'
 READINESS_TYPE = 'ktp-readiness-attestation-v1'
 READINESS_DECISION_TYPE = 'ktp-readiness-decision-v1'
 PRIVACY_EVIDENCE_TYPE = 'ktp-privacy-evidence-v1'
+# A format of this Library. The RFC names the fields of an attestation, not how to sign them.
+RESILIENCE_TYPE = 'ktp-resilience-attestation-v1'
 SIGNATURE_PURPOSES = (AGENT_TYPE, ORACLE_TYPE, MIGRATION_TYPE,
-                      READINESS_TYPE, READINESS_DECISION_TYPE, PRIVACY_EVIDENCE_TYPE)
+                      READINESS_TYPE, READINESS_DECISION_TYPE, PRIVACY_EVIDENCE_TYPE, RESILIENCE_TYPE)
 MAX_INTEGER = 2**53 - 1
 DERIVED = {'agent_signature', 'oracle_attestation', 'record_hash'}
 # Orders of the NIST curves; low-s follows KTP-CRYPTO's malleability rule.

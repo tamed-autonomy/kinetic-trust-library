@@ -47,6 +47,8 @@ class TrajectoryChainResult:
     # The record at which checking stopped, or None if no single record is at fault.
     failed_index: int | None
     canonical_records: tuple[bytes, ...] | None
+    # The final hash of each of these records, in the same order.
+    record_hashes: tuple[str, ...] | None
     head_bytes: bytes | None
     # Keep this with the accepted head to continue from here later.
     checkpoint_bytes: bytes | None
@@ -175,7 +177,7 @@ class InstalledTrajectoryChainVerifier:
             steps = _advancements(state["advancements"])
             limits = None if installed.continuity_profile_bytes is None else _continuity_profile(installed.continuity_profile_bytes)
             floors = None if installed.advancement_profile_bytes is None else _advancement_profile(installed.advancement_profile_bytes)
-            previous, names, count, started, sponsorship = None, set(), 0, None, (None, None)
+            previous, names, hashes, count, started, sponsorship = None, set(), [], 0, None, (None, None)
             for index, raw in enumerate(records):
                 if len(raw) > 262144:
                     raise t.InvalidRecord("trajectory exceeds installed byte limit")
@@ -186,6 +188,7 @@ class InstalledTrajectoryChainVerifier:
                 if record["record_id"] in names:
                     raise t.InvalidRecord("record ID is used twice")
                 names.add(record["record_id"])
+                hashes.append(record["record_hash"])
                 if previous is None and record["sequence"] != 0 or previous is None and state["checkpoint"] is not None:
                     count, started = _resume(state["checkpoint"], record)
                     if state["migration"] is not None or source.genesis_sponsorship is not None:
@@ -226,7 +229,7 @@ class InstalledTrajectoryChainVerifier:
         full = state["checkpoint"] is None
         return result(
             reason="TRAJECTORY_CHAIN_VERIFIED" if full else "TRAJECTORY_CHAIN_CONTINUED", scope="full" if full else "continued",
-            canonical_records=records, head_bytes=t.canonical(head), checkpoint_bytes=t.canonical(dict(
+            canonical_records=records, record_hashes=tuple(hashes), head_bytes=t.canonical(head), checkpoint_bytes=t.canonical(dict(
                 rules=TRAJECTORY_CHAIN_RULES, head=head, transaction_count=count, generation_started_at=started)),
             verification_rules=TRAJECTORY_RULES, transaction_count=count, generation_started_at=started,
             continuity_checked=limits is not None, genesis_sponsorship=sponsorship[0], genesis_federated_sponsorship=sponsorship[1],
