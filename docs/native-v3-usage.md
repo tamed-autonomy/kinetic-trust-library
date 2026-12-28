@@ -399,6 +399,28 @@ void, so it never names a sponsor. Both policy Sources must therefore answer for
 ended bond too, and the authenticator must return the same two facts for one. What
 cannot be confirmed establishes no sponsor.
 
+Person scores use that standing directly; exposure and capacity still establish
+applicable instrument validity but do not rank person instruments. Invalid,
+expired, unavailable and zero-exposure instruments give no credit. A valid
+institution standing of zero retains the current attestation and its zero Root
+contribution; it is not relabeled missing. Exact ties use the complete instrument
+digest and never candidate order. Software Root scoring remains unchanged.
+
+`InstalledPersonStandingVerifier` now uses the private formula identifier
+`signed-act-strongest-root-person-standing-v1` and supports concurrent current
+person instruments. It independently matches the selected institution and score,
+without summing instruments. Standing and person proof validity are bounded by
+every current scoring fact, including a weaker competitor's expiry. Missing
+person Root facts never fall back to exposure/capacity scoring or software
+lineage fields. Source completeness, institution authority and measurements,
+original signatures and actual ledger truth remain external responsibilities.
+
+The retained PS13 case and a real signed person-proof regression exercise
+terminator standings 80/90 with reversed exposure strengths, selecting 90 and
+producing base standing 69. Mixed local/imported composition is a separate MAJOR
+decision deferred beyond 3.0; no max/sum rule is inferred here.
+
+
 ### Who may open a bond, and when it closes
 
 - **Sponsor:** a person, or an agent whose identifier is `agent:guarantor:` with
@@ -422,27 +444,38 @@ cannot be confirmed establishes no sponsor.
   reaches intrinsic standing 80, a sustained for-cause claim, or a closure that your
   source authenticates. The bond's credit still ends at its expiry.
 
-Person scores use that standing directly; exposure and capacity still establish
-applicable instrument validity but do not rank person instruments. Invalid,
-expired, unavailable and zero-exposure instruments give no credit. A valid
-institution standing of zero retains the current attestation and its zero Root
-contribution; it is not relabeled missing. Exact ties use the complete instrument
-digest and never candidate order. Software Root scoring remains unchanged.
+### What a violation costs the sponsor
 
-`InstalledPersonStandingVerifier` now uses the private formula identifier
-`signed-act-strongest-root-person-standing-v1` and supports concurrent current
-person instruments. It independently matches the selected institution and score,
-without summing instruments. Standing and person proof validity are bounded by
-every current scoring fact, including a weaker competitor's expiry. Missing
-person Root facts never fall back to exposure/capacity scoring or software
-lineage fields. Source completeness, institution authority and measurements,
-original signatures and actual ledger truth remain external responsibilities.
+`InstalledSponsorObligationsVerifier` lowers a sponsor's own standing for what its
+sponsored subjects did (KTP-IDENTITY 6.4). Install it as
+`sponsor_obligations_verifier` on `InstalledStandingVerifier` and
+`InstalledPersonStandingVerifier`.
 
-The retained PS13 case and a real signed person-proof regression exercise
-terminator standings 80/90 with reversed exposure strengths, selecting 90 and
-producing base standing 69. Mixed local/imported composition is a separate MAJOR
-decision deferred beyond 3.0; no max/sum rule is inferred here.
+- **Your source** returns every bond that the actor answers for in any zone, each with
+  its signed penalty rate and its adjudicated violations. An empty list is a signed
+  statement that there are none. A foreign zone's attestation can be the finding.
+- **The amount** is severity × liable stake × penalty rate. The severities are
+  `MINOR` 0.1, `MODERATE` 0.3, `SEVERE` 0.7 and `CRITICAL` 1.0. The total comes off
+  E_base after every other ceiling, never below zero. The proof carries what is left
+  as the ceiling `sponsor_penalty`, which no other source may supply.
+- **Who needs it:** agents of generation 7 and higher, and every person, since only
+  they can sponsor. Without it no proof is issued, and the evaluator returns
+  `SPONSOR_OBLIGATIONS_REQUIRED`. A foreign agent is exempt, because its home zone
+  assesses its penalties and exports the standing that is left.
 
+`project_sponsor_obligations` also gives the standing that remains for new stakes.
+`transfer_ancestral_liabilities` gives the liabilities that pass to the sponsor of a
+sponsor that ceased to exist, at their current value. If no ancestor survives, record
+them as attached to the lineage's External Root.
+
+The RFC leaves these points open. This package chose the stricter reading:
+
+- A penalty is not capped at the collateral half of the stake (KTP-CORE L18).
+- The original stake is liable until the bond closes, and the residual after that.
+- A refused for-cause claim costs the whole collateral half.
+- A penalty does not expire. It ends when your source corrects its record.
+- A sustained claim frees the sponsor from the violation it proves. List only
+  violations that the sponsor still owes for.
 
 ## Software history and operation tier
 

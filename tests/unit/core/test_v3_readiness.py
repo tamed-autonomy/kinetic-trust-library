@@ -413,9 +413,13 @@ class ReadinessTests(unittest.TestCase):
                     deployment_digest=source_digest,
                 )), evaluated_at=evaluated_at, algorithm=algorithm)
                 admission = native.federation_verifier if self.full_deployment is None else None
+                from tests.unit.core._v3_sponsor_obligations import obligations_policy
                 standing = InstalledStandingVerifier(
                     source_bytes, History(), algorithm, require_resilience_history=True,
                     federation_verifier=admission,
+                    # A foreign agent's own zone knows what it owes.
+                    sponsor_obligations_verifier=None if admission is not None else obligations_policy(
+                        (), deployment=source_profile, zone="zone:alpha", algorithm=algorithm),
                 ).evaluate(b"authenticated-fixture-history", roots=roots,
                            actual_operation=actual_operation, evaluated_at=evaluated_at)
                 facts = dict(actual_operation=actual_operation, evaluated_at=evaluated_at)

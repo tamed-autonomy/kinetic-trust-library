@@ -18,6 +18,7 @@ from kinetic_trust_library.v3.person_action import assess_person_tier_and_capaci
 from kinetic_trust_library.v3.person_standing import calculate_imported_person_standing, calculate_person_standing
 from kinetic_trust_library.v3.sponsorship_capital import BondCapital, project_sponsor_capital
 from tests.unit.core._v3_breach_policy import breach_policy
+from tests.unit.core._v3_sponsor_obligations import obligations_policy
 from kinetic_trust_library.v3.trust_tier import classify_trust_tier
 from tests.unit.core.test_v3_installed_person_standing import fixture
 from tests.unit.core.test_v3_person_federation import fixture as federation_fixture
@@ -81,7 +82,8 @@ def person(g, *, risk=0):
     subject, zone = g["subject"], g.get("zone", sample["zone"])
     f["op"]["actor"] = subject
     f["profile"]["zone"] = zone
-    f["v"] = replace(f["v"], profile_bytes=rfc8785.dumps(f["profile"]))
+    f["v"] = replace(f["v"], profile_bytes=rfc8785.dumps(f["profile"]),
+                     sponsor_obligations_verifier=obligations_policy((), deployment=f["dp"], zone=zone))
     context = dict(json.loads(f["roots"].context_bytes), subject=subject, receiving_zone=zone)
     candidates = []
     for i, item in enumerate(g.get("root_instruments", [g])):

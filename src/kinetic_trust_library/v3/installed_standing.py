@@ -22,6 +22,8 @@ from .imported_standing import BoundedStanding
 from .wire_precision import finite_or_floor
 from .software_por import score_software_resilience
 from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
+from .installed_sponsor_obligations import (
+    InstalledSponsorObligationsVerifier, SponsorObligationsAssessment, SPONSOR_PENALTY_CEILING)
 from .zone_mass import InstalledZoneMassCeiling, ZONE_MASS_CEILING
 
 
@@ -49,6 +51,7 @@ class NativeStandingAssessment:
     repair: RepairAssessment | None
     federation: FederationAssessment | None
     zone_mass: InstalledZoneMassCeiling | None
+    sponsor_obligations: SponsorObligationsAssessment | None
 
     def __init__(self, *args, **kwargs):
         raise TypeError("NativeStandingAssessment is derived by an installed standing verifier")
@@ -61,8 +64,19 @@ class NativeStandingAssessment:
         """
         if self.zone_mass is None:
             return False
-        others = [Fraction(value) for name, value in self.base.ceilings if name != ZONE_MASS_CEILING]
+        others = [Fraction(value) for name, value in self.base.ceilings
+                  if name not in (ZONE_MASS_CEILING, SPONSOR_PENALTY_CEILING)]
         return min(self.base.raw_base, *others) > Fraction(self.zone_mass.ceiling)
+
+    @property
+    def obligations_unknown(self) -> bool:
+        """Tell whether nobody asked what an agent that can sponsor owes.
+
+        KTP-IDENTITY 8.3 lets an agent sponsor from generation 7. The home zone of a
+        foreign agent assesses its penalties, so its exported standing includes them.
+        """
+        return (self.sponsor_obligations is None and self.federation is None
+                and _parse_jcs_object(self.authenticated_body_bytes)["generation"] >= 7)
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +88,7 @@ class InstalledStandingVerifier:
     federation_verifier: InstalledFederationVerifier | None = None
     require_resilience_history: bool = False
     zone_mass: InstalledZoneMassCeiling | None = None
+    sponsor_obligations_verifier: InstalledSponsorObligationsVerifier | None = None
 
     def __post_init__(self):
         if (type(self.deployment_profile_bytes) is not bytes or self.algorithm not in ("sha256", "sha384")
@@ -92,6 +107,13 @@ class InstalledStandingVerifier:
                 or self.federation_verifier.deployment_profile_bytes!=self.deployment_profile_bytes or self.federation_verifier.algorithm!=self.algorithm
                 or _parse_jcs_object(self.federation_verifier.profile_bytes).get("standing_binding")!="admission-digest-ceiling-v1"):
             raise ValidationError("federation standing requires the same deployment and declared admission binding")
+        if self.sponsor_obligations_verifier is not None:
+            if (type(self.sponsor_obligations_verifier) is not InstalledSponsorObligationsVerifier
+                    or self.sponsor_obligations_verifier.deployment_profile_bytes != self.deployment_profile_bytes
+                    or self.sponsor_obligations_verifier.algorithm != self.algorithm):
+                raise ValidationError("sponsor obligations and standing policies must share a deployment/digest algorithm")
+            if self.federation_verifier is not None:
+                raise ValidationError("the home zone of a foreign sponsor assesses its penalties")
 
     def evaluate(self, evidence: bytes, *, roots: AssessedRootSelection,
                  actual_operation: dict, evaluated_at: int) -> NativeStandingAssessment:
@@ -109,6 +131,8 @@ class InstalledStandingVerifier:
         if self.federation_verifier is not None:
             federation=self.federation_verifier.evaluate(actual_operation=operation,evaluated_at=evaluated_at,clock_healthy=True)
             if not federation.admitted:raise ValidationError(federation.reason)
+        obligations = None if self.sponsor_obligations_verifier is None else self.sponsor_obligations_verifier.evaluate(
+            actual_operation=operation, evaluated_at=evaluated_at, clock_healthy=True)
         root_context = _parse_jcs_object(roots.context_bytes)
         if (roots.evaluated_at != evaluated_at or roots.algorithm != self.algorithm
                 or root_context.get("deployment_digest") != deployment_digest
@@ -147,7 +171,7 @@ class InstalledStandingVerifier:
                     raise ValidationError("standing adversity evidence is inconsistent")
                 por_contribution = body.get("por_contribution")
             extra = body["additional_ceilings"]
-            if (type(extra) is not dict or set(extra) & {"generation", "ial", "trajectory", "adversity", "external_root_missing","repair_reentry",ZONE_MASS_CEILING}
+            if (type(extra) is not dict or set(extra) & {"generation", "ial", "trajectory", "adversity", "external_root_missing","repair_reentry",ZONE_MASS_CEILING,SPONSOR_PENALTY_CEILING}
                     or "federated_sponsor" in extra
                     or any(type(name) is not str or name.startswith((FEDERATION_CEILING_PREFIX,SPONSOR_CREDIT_PREFIX)) for name in extra)):
                 raise ValidationError("additional ceilings cannot replace built-in ceilings")
@@ -164,10 +188,18 @@ class InstalledStandingVerifier:
                 ceilings["federated_sponsor"]=finite_or_floor(cross.sponsor_measure)
                 if cross.credit_ceiling_name is None:raise ValidationError("current cross-zone root credit lacks its declared binding")
                 ceilings[cross.credit_ceiling_name]=ceilings["federated_sponsor"]
-            base = federation.derive_standing(ceilings=ceilings,root_available=roots.selected is not None) if federation is not None else calculate_native_base_trust(
-                por_contribution=por_contribution, root_score=0 if roots.selected is None else
-                    Fraction(roots.selected.score_numerator,roots.selected.score_denominator),
-                peer_share=profile["peer_share"], peer_score=body["peer_score"], ceilings=ceilings)
+            def compose():
+                return calculate_native_base_trust(
+                    por_contribution=por_contribution, root_score=0 if roots.selected is None else
+                        Fraction(roots.selected.score_numerator,roots.selected.score_denominator),
+                    peer_share=profile["peer_share"], peer_score=body["peer_score"], ceilings=ceilings)
+            if federation is not None:
+                base = federation.derive_standing(ceilings=ceilings,root_available=roots.selected is not None)
+            else:
+                base = compose()
+                if obligations is not None and obligations.total_penalty:
+                    ceilings[SPONSOR_PENALTY_CEILING] = obligations.standing_left(base.base_trust)
+                    base = compose()
         except (KeyError, TypeError) as exc:
             raise ValidationError("standing evidence is incomplete") from exc
         result = object.__new__(NativeStandingAssessment)
@@ -175,7 +207,8 @@ class InstalledStandingVerifier:
                             ("authenticated_body_bytes", authenticated.body_bytes),
                             ("deployment_digest", deployment_digest),
                             ("operation_digest", digest_demand_operation(operation, algorithm=self.algorithm)),
-                            ("evaluated_at", evaluated_at),("repair",repair),("federation",federation),("zone_mass",self.zone_mass)):
+                            ("evaluated_at", evaluated_at),("repair",repair),("federation",federation),("zone_mass",self.zone_mass),
+                            ("sponsor_obligations",obligations)):
             object.__setattr__(result, name, value)
         return result
 

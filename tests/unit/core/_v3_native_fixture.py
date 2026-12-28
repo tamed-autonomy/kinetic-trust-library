@@ -17,6 +17,7 @@ EVALUATOR = "urn:ktp:evaluator:test"
 ZONE = "zone:alpha"
 CLASSIFIER = dict(id="urn:ktp:classifier:native-fixture", version="test-v1",
                   unit="urn:ktp:unit:action-risk-points", formula="declared fixture demand")
+SAME = object()  # The live reading finds what the issuer found.
 ORDINARY_HISTORY = ((37, 0.9, "CRISIS", 0.8), (120, 0.75, "SEVERE", 0.5))
 
 
@@ -98,6 +99,10 @@ class NativeDeployment:
         self.additional_ceilings = {}
         self.live_additional_ceilings = None
         self.live_generation = None
+        # What this agent owes as a sponsor; None when nobody asks. A foreign agent owes it at home.
+        self.sponsor_obligations = None if federated else ()
+        self.obligations_lifetime, self.obligations_zone = 100, ZONE
+        self.live_sponsor_obligations = self.live_obligations_lifetime = self.live_obligations_zone = SAME
         self.prior = "stable"
         self.federation = None
         self.federation_state = None
@@ -233,6 +238,22 @@ class NativeDeployment:
         from kinetic_trust_library import InstalledZoneMassCeiling
         return None if self.zone_mass is None else InstalledZoneMassCeiling(ZONE, self.zone_mass)
 
+    def standing_verifier(self, adapter=None, *, live=False):
+        """Return the installed standing policy; without an adapter it can only be inspected."""
+        from unittest.mock import Mock
+        from kinetic_trust_library.v3.installed_standing import InstalledStandingVerifier
+        from tests.unit.core._v3_sponsor_obligations import obligations_policy
+
+        def current(name):
+            changed = getattr(self, "live_" + name)
+            return changed if live and changed is not SAME else getattr(self, name)
+        owed = current("sponsor_obligations")
+        return InstalledStandingVerifier(
+            self.raw, Mock() if adapter is None else adapter, "sha256", require_resilience_history=True,
+            federation_verifier=self.federation, repair_verifier=self.zone.repair, zone_mass=self.zone_mass_policy(),
+            sponsor_obligations_verifier=None if owed is None else obligations_policy(
+                owed, deployment=self.deployment, zone=current("obligations_zone"), lifetime=current("obligations_lifetime")))
+
     def roots(self, at=None):
         import rfc8785
         from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
@@ -264,7 +285,7 @@ class NativeDeployment:
         from kinetic_trust_library.v3.installed_demand import DemandVerificationFailure, InstalledDemandVerifier
         from kinetic_trust_library.v3.installed_environment import AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier
         from kinetic_trust_library.v3.installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
-        from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
+        from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvidence
         from tests.unit.core._v3_declaration_fixture import fixture_boundary, modeled_factors
 
         def current(name):
@@ -307,9 +328,7 @@ class NativeDeployment:
         ).evaluate(b"unavailable", clock_healthy=True, **facts)
         classified = InstalledDemandClassifier(self.raw, Demand(), "sha256", rfc8785.dumps(CLASSIFIER)).classify(
             assessed, **facts)
-        standing = InstalledStandingVerifier(self.raw, Standing(), "sha256", require_resilience_history=True,
-                                             federation_verifier=self.federation, repair_verifier=self.zone.repair,
-                                             zone_mass=self.zone_mass_policy()).evaluate(
+        standing = self.standing_verifier(Standing(), live=live).evaluate(
             b"fixture-standing", roots=self.roots(), **facts)
         context = NativeCoreContext(
             self.raw, rfc8785.dumps(operation), self.now, "sha256",

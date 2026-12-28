@@ -128,12 +128,14 @@ class InstalledRepairTests(unittest.TestCase):
         from kinetic_trust_library.v3.installed_standing import InstalledStandingVerifier,AuthenticatedStandingEvidence
         from kinetic_trust_library.v3.core_projection import project_classified_native_core
         from kinetic_trust_library.v3.core_claims import NativeCoreClaimsSource
+        from tests.unit.core._v3_sponsor_obligations import obligations_policy
         f=core_fixture();original=f["outward"]
         v,state,op,profile,calls=fixture(json.loads(original.context.operation_bytes),json.loads(original.context.deployment_profile_bytes),1030)
         state["zone_id"]="zone-1"
         class Standing:
             def verify(self,*args,**kwargs):return AuthenticatedStandingEvidence(original.standing.authenticated_body_bytes)
-        verifier=InstalledStandingVerifier(original.context.deployment_profile_bytes,Standing(),"sha256",repair_verifier=v)
+        verifier=InstalledStandingVerifier(original.context.deployment_profile_bytes,Standing(),"sha256",repair_verifier=v,
+            sponsor_obligations_verifier=obligations_policy((),deployment=json.loads(original.context.deployment_profile_bytes),zone="zone-1"))
         standing=verifier.evaluate(b"modeled-standing",roots=original.standing.roots,actual_operation=op,evaluated_at=1030)
         self.assertEqual(standing.base.base_trust,60)
         self.assertEqual(dict(standing.base.ceilings)["repair_reentry"],60)

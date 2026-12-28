@@ -38,6 +38,8 @@ class NativePersonClaimsSource:
                 or self.environment is not None and type(self.environment) is not NativeEnvironmentAssessment
                 or self.algorithm not in ("sha256","sha384")):
             raise ValidationError("person assertions require actual installed immutable standing/Soul/environment assessments")
+        # Any person can sponsor, so only the source can say that this one owes nothing.
+        if self.standing.sponsor_obligations is None:raise ValidationError("SPONSOR_OBLIGATIONS_REQUIRED")
         from .deployment_declaration import validate_deployment_declaration
         dp=validate_deployment_declaration(self.deployment_profile_bytes);m=_parse_jcs_object(self.assertion_metadata_bytes)
         if "enclosure" in dp:raise ValidationError("person claims cannot apply the declared enclosure, so no assertion is available")

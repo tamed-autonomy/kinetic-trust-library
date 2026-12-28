@@ -74,7 +74,9 @@ def fixture(*, nested=None):
             identity_assurance_level=3,trajectory_length=20000,por_contribution=70,peer_score=0,maximum_adversity_friction=.9,crisis_exposure=True,additional_ceilings={})))
     soul=InstalledSoulVerifier(raw,Soul(),"sha256").evaluate(actual_operation=operation,evaluated_at=1030)
     environment=InstalledEnvironmentVerifier(raw,Environment(),"sha256").evaluate(b"modeled-enclosure-environment",actual_operation=operation,evaluated_at=1030)
-    standing=InstalledStandingVerifier(raw,Standing(),"sha256").evaluate(b"modeled-standing",roots=roots,actual_operation=operation,evaluated_at=1030)
+    from tests.unit.core._v3_sponsor_obligations import obligations_policy
+    standing=InstalledStandingVerifier(raw,Standing(),"sha256",
+        sponsor_obligations_verifier=obligations_policy((),deployment=json.loads(raw),zone=outer)).evaluate(b"modeled-standing",roots=roots,actual_operation=operation,evaluated_at=1030)
     verified=InstalledDemandVerifier(raw,rfc8785.dumps(vectors["supplier_profile_payload"]),rfc8785.dumps(vectors["verification_profile_payload"]),
         FixtureAdapter(vectors,vectors["context"]),"sha256").evaluate(next(c for c in vectors["cases"] if c["id"]=="valid-value")["jws"].encode(),
             actual_operation=operation,evaluated_at=1030,clock_healthy=True)

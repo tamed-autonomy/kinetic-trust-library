@@ -69,7 +69,10 @@ class DemandClassificationTests(unittest.TestCase):
                     subject=vectors["operation"]["actor"], generation=7, identity_assurance_level=3,
                     trajectory_length=20000, por_contribution=70, peer_score=0,
                     maximum_adversity_friction=.9, crisis_exposure=True, additional_ceilings={})))
-        verified_standing = InstalledStandingVerifier(raw_profile, StandingAdapter(), "sha256").evaluate(
+        from tests.unit.core._v3_sponsor_obligations import obligations_policy
+        owed = obligations_policy((), deployment=json.loads(raw_profile), zone="zone:alpha")
+        verified_standing = InstalledStandingVerifier(
+            raw_profile, StandingAdapter(), "sha256", sponsor_obligations_verifier=owed).evaluate(
             b"standing", roots=roots, actual_operation=vectors["operation"], evaluated_at=1030)
         other_standing = InstalledStandingVerifier(raw_profile, StandingAdapter(), "sha256").evaluate(
             b"standing", roots=roots, actual_operation={**vectors["operation"], "resource": "urn:other"}, evaluated_at=1030)

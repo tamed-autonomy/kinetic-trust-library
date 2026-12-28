@@ -1,12 +1,13 @@
-"""Pure home-zone sponsorship capital, including permanent residuals.
+"""Pure home-zone sponsorship capital, penalties and permanent residuals.
 
 The installed source must authenticate the complete current owned inventory,
 actual intrinsic standing, prior closure, current adjudication and transfer
 provenance. These facts do not establish a bond, current External Root credit,
 genesis, a reservation or permission. The taper is accounting only.
 """
-from dataclasses import dataclass,field
+from dataclasses import dataclass,field,replace
 from fractions import Fraction
+from types import MappingProxyType
 from kinetic_trust_library.errors import ValidationError
 from .ambient_repair import ratio
 from .root_lifecycle import _time
@@ -115,6 +116,8 @@ def project_sponsor_capital(*,sponsor_base,bonds,now):
 
     The caller authenticates completeness across all zones, including inherited
     residuals. A visible overcommitment cannot become negative staking capacity.
+    An ancestor can hold its own share of a bond and one it inherited from a
+    nearer sponsor. Their depths differ.
     """
     base=ratio(sponsor_base,name="unencumbered sponsor base standing",maximum=100)
     if (type(bonds) is not tuple or len(bonds)>65536 or not _time(now)
@@ -123,10 +126,130 @@ def project_sponsor_capital(*,sponsor_base,bonds,now):
     seen=set();projected=[]
     for item in bonds:
         result=project_bond_capital(item,now=now)
-        if item.bond_id in seen:raise ValidationError("duplicate owned sponsorship liability")
-        seen.add(item.bond_id);projected.append((item.bond_id,result))
+        if (item.bond_id,item.depth) in seen:raise ValidationError("duplicate owned sponsorship liability")
+        seen.add((item.bond_id,item.depth));projected.append((item.bond_id,result))
     reserved=sum((item.effective_reserve for _,item in projected),Fraction(0))
     return SponsorCapitalProjection(base,reserved,max(Fraction(0),base-reserved),reserved>base,tuple(projected))
 
 
-__all__=("calculate_person_stake","calculate_sponsor_stake","BondCapital","BondCapitalProjection","SponsorCapitalProjection","project_bond_capital","project_sponsor_capital")
+def transfer_ancestral_liabilities(bonds,*,now):
+    """Return what passes to the sponsor of a sponsor that ceased to exist.
+
+    KTP-IDENTITY 6.4 moves each liability at its current value, so the depth stays
+    that of the sponsor that left. An active bond leaves only its permanent share:
+    the RFC assigns the rest of the stake to nobody. If no ancestor survives, the
+    product records these liabilities as attached to the lineage's External Root.
+    """
+    held=project_sponsor_capital(sponsor_base=0,bonds=bonds,now=now).bonds
+    return tuple(replace(bond,transferred_residual=value.retained_liability,
+            for_cause_state="pending" if bond.for_cause_state=="pending" else "none")
+        for bond,(_,value) in zip(bonds,held) if value.phase!="released")
+
+
+# KTP-IDENTITY 6.4, "Violation severities".
+VIOLATION_SEVERITIES=MappingProxyType(dict(MINOR=Fraction(1,10),MODERATE=Fraction(3,10),SEVERE=Fraction(7,10),CRITICAL=Fraction(1)))
+
+
+def calculate_bond_penalty(*,severity,liable_amount,penalty_rate):
+    """Return severity * liable amount * rate, not capped at the bond's collateral.
+
+    KTP-IDENTITY assesses a penalty against the collateral and deducts it from the
+    sponsor's E_base. KTP-CORE L18 leaves that open. This is the stricter reading.
+    """
+    if type(severity) is not str or severity not in VIOLATION_SEVERITIES:
+        raise ValidationError("a violation has one of the four declared severities")
+    return (VIOLATION_SEVERITIES[severity]*ratio(liable_amount,name="liable amount",maximum=100)
+        *ratio(penalty_rate,name="penalty rate",minimum=1,maximum=5))
+
+
+@dataclass(frozen=True,slots=True)
+class BondViolation:
+    """One adjudicated violation by the sponsored subject.
+
+    A foreign zone's attestation can be the ``anchor``. ``after_closure`` says that
+    the bond had closed when it happened, so only the residual was still liable.
+    """
+    anchor: str
+    severity: str
+    occurred_at: int
+    after_closure: bool
+
+
+@dataclass(frozen=True,slots=True)
+class SponsorObligation:
+    """One bond that a sponsor answers for, with every violation it still owes for."""
+    capital: BondCapital
+    penalty_rate: object
+    violations: tuple[BondViolation,...] = ()
+
+
+@dataclass(frozen=True,slots=True)
+class BondPenalty:
+    bond_id: str
+    depth: int
+    cause: str
+    amount: Fraction
+
+
+@dataclass(frozen=True,slots=True)
+class SponsorObligationProjection:
+    penalties: tuple[BondPenalty,...]
+    total_penalty: Fraction
+    base_after_penalty: Fraction
+    capital: SponsorCapitalProjection
+
+
+REFUSED_CLAIM="for_cause_claim_refused"
+
+
+def project_bond_penalties(obligation,*,now):
+    """Return each penalty that one bond has cost its sponsor.
+
+    The original stake is liable until the bond closes, and the residual after
+    that. The RFC does not end a penalty, so it lasts until the source corrects
+    its record. A for-cause claim that was refused costs the collateral half.
+    """
+    if (type(obligation) is not SponsorObligation or type(obligation.violations) is not tuple
+            or len(obligation.violations)>4096):
+        raise ValidationError("a sponsor's obligation requires its bond and every violation")
+    facts=obligation.capital;held=project_bond_capital(facts,now=now)
+    for item in obligation.violations:
+        if (type(item) is not BondViolation or type(item.anchor) is not str or not item.anchor
+                or not _time(item.occurred_at) or not facts.opened_at<=item.occurred_at<=now
+                or type(item.after_closure) is not bool):
+            raise ValidationError("a violation requires its finding and time under this bond")
+    if len({item.anchor for item in obligation.violations})!=len(obligation.violations):
+        raise ValidationError("one finding cannot be charged twice")
+    while_open=[item.occurred_at for item in obligation.violations if not item.after_closure]
+    closed=[item.occurred_at for item in obligation.violations if item.after_closure]
+    inherited=facts.transferred_residual is not None
+    # Only its expiry closed this bond, so the closing time is known.
+    expired=held.phase=="residual" and not inherited and not facts.previously_closed and ratio(facts.intrinsic_base,name="intrinsic standing")<80
+    if (while_open and (inherited or min(while_open)>=facts.expires_at)
+            or closed and (held.phase=="active" or expired and min(closed)<facts.expires_at)
+            or while_open and closed and min(closed)<max(while_open)
+            or not inherited and held.phase!="released" and facts.violated!=bool(while_open)):
+        raise ValidationError("the violations contradict the state of their bond")
+    penalties=[BondPenalty(facts.bond_id,facts.depth,item.anchor,calculate_bond_penalty(severity=item.severity,
+        liable_amount=held.retained_liability if item.after_closure else facts.stake_amount,penalty_rate=obligation.penalty_rate))
+        for item in obligation.violations]
+    ratio(obligation.penalty_rate,name="penalty rate",minimum=1,maximum=5)
+    if facts.for_cause_state in ("rejected","misattestation") and not inherited:
+        penalties.append(BondPenalty(facts.bond_id,facts.depth,REFUSED_CLAIM,ratio(facts.stake_amount,name="original sponsorship stake")/2))
+    return tuple(penalties)
+
+
+def project_sponsor_obligations(*,sponsor_base,obligations,now):
+    """Deduct every penalty from E_base, then every reserve from what can be staked."""
+    if type(obligations) is not tuple or len(obligations)>4096:
+        raise ValidationError("complete bounded sponsor obligations required")
+    penalties=tuple(penalty for item in obligations for penalty in project_bond_penalties(item,now=now))
+    total=sum((item.amount for item in penalties),Fraction(0))
+    base=max(Fraction(0),ratio(sponsor_base,name="sponsor base standing",maximum=100)-total)
+    return SponsorObligationProjection(penalties,total,base,
+        project_sponsor_capital(sponsor_base=base,bonds=tuple(item.capital for item in obligations),now=now))
+
+
+__all__=("BondPenalty","BondViolation","SponsorObligation","SponsorObligationProjection","VIOLATION_SEVERITIES",
+    "calculate_bond_penalty","project_bond_penalties","project_sponsor_obligations","transfer_ancestral_liabilities",
+    "calculate_person_stake","calculate_sponsor_stake","BondCapital","BondCapitalProjection","SponsorCapitalProjection","project_bond_capital","project_sponsor_capital")
