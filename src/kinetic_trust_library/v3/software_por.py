@@ -17,6 +17,19 @@ class SoftwareResilience:
     maximum_friction: Decimal
 
 
+def friction_category(friction: Decimal) -> tuple[str, int]:
+    """Return the category of an R in [0, 1] and its weight in the Resilience Score."""
+    if friction <= Decimal("0.3"):
+        return "CALM", 0
+    if friction < Decimal("0.5"):
+        return "ELEVATED", 1
+    if friction < Decimal("0.7"):
+        return "HIGH", 2
+    if friction < Decimal("0.9"):
+        return "SEVERE", 5
+    return "CRISIS", 10
+
+
 def score_software_resilience(history: list[dict[str, object]]) -> SoftwareResilience:
     """Score the complete applicable history selected by the authenticated source."""
     if type(history) is not list:
@@ -35,22 +48,14 @@ def score_software_resilience(history: list[dict[str, object]]) -> SoftwareResil
         seen.add(identifier)
         friction = as_decimal(act["friction"], name="friction", minimum=0, maximum=1)
         risk = as_decimal(act["action_risk"], name="action risk", minimum=0, maximum=1)
-        if friction <= Decimal("0.3"):
-            category, weight = "CALM", 0
-        elif friction < Decimal("0.5"):
-            category, weight = "ELEVATED", 1
-        elif friction < Decimal("0.7"):
-            category, weight = "HIGH", 2
-        elif friction < Decimal("0.9"):
-            category, weight = "SEVERE", 5
-        else:
-            category, weight = "CRISIS", 10
+        category, weight = friction_category(friction)
         outcome = act["outcome"]
         if act["friction_category"] != category or outcome not in ("success", "graceful_degrade"):
             raise ValidationError("software resilience attestation has inconsistent category or outcome")
         if outcome == "graceful_degrade" and friction < Decimal("0.5"):
             raise ValidationError("graceful degradation requires high or greater friction")
-        if weight:
+        # An act without risk scores nothing, so it is no exposure to adversity either.
+        if weight and risk:
             maximum = max(maximum, friction)
             score += weight * Fraction(risk)
     exact_score = finite_decimal(score)

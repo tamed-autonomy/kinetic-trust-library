@@ -564,6 +564,71 @@ These cases are refused:
 `assurance` is `classical_signature_only`: threshold and hybrid signatures and key custody
 are not covered. If a source raises `TrajectoryStateUnavailable`, so does the call.
 
+### Resilience attestations
+
+An attestation is the Oracle's signed proof that an agent did well under stress. It
+earns credit in the Resilience Score, which feeds base trust.
+
+```python
+issued = issuer.issue(chain, record_hash, now=now, clock_healthy=True)
+history = history_verifier.verify(attestations, chains=(chain,), now=now, clock_healthy=True)
+standing = standing_verifier.evaluate(evidence, roots=roots, actual_operation=operation,
+                                      evaluated_at=now, history=history)
+```
+
+`InstalledResilienceAttestationIssuer(expected_context_bytes, source, signer, algorithm,
+kid, oracle_id)` attests one act of a [verified chain](#checking-a-whole-chain). It copies
+the agent, friction and risk from the record. A record counts risk from 0 to 100, an
+attestation from 0 to 1, so the Library divides by 100. The source implements
+`resolve_facts(expected_context_bytes=..., record_hash=..., checked_at=...)` and returns
+`AuthenticatedResilienceFacts` with these members:
+
+| Member | Meaning |
+|---|---|
+| `checked_at`, `context`, `record_hash` | As asked |
+| `attestation_id` | A new identifier |
+| `friction_measured` | `true` only if all five Risk Factors were measured. The value 1 that stands in for a missing measurement is no achievement. |
+| `zone_wide` | `true` only if the whole zone was under this stress. Needed for a crisis (friction of 0.9 or more). |
+| `dormancy_verified` | `true` only if the agent entered Adaptive Dormancy correctly. Needed for a refused act. |
+| `already_attested` | `false` only if this record has no attestation yet |
+
+A completed act earns an attestation above a friction of 0.3. A refused act earns one from
+0.5 on, as `graceful_degrade`. A first record earns none. The RFC also mentions recovery,
+but has no outcome value for it, so an attestation of a recovery is refused.
+
+`InstalledResilienceHistoryVerifier(expected_context_bytes, source)` checks each
+attestation against its record and calculates the score. One act earns credit once. Its
+source implements `resolve_history(expected_context_bytes=..., checked_at=...)` and returns
+`AuthenticatedResilienceState` with `checked_at`, `context`, the current `head` of the
+chain and `corrections`. A correction has `attestation_id`, `authority`, `reason` and
+`recorded_at`. It takes an attestation out of the score. List every correction: the Library
+cannot know of one that is missing.
+
+`chains` holds one full chain result, followed by the results that continued it. Keep the
+results in memory, so that only new records need checking after each act.
+
+| Reason | Meaning |
+|---|---|
+| `RESILIENCE_HISTORY_VERIFIED` | Every attestation is valid |
+| `RESILIENCE_HISTORY_INCOMPLETE` | The chain results do not reach from the first record to the current head |
+| `RESILIENCE_HISTORY_INVALID` | An attestation, chain or correction is invalid. `failed_index` names the attestation, or is null. |
+| `RESILIENCE_HISTORY_UNAVAILABLE` | No healthy clock or no current state, so there is no verdict |
+
+Pass the history to `InstalledStandingVerifier.evaluate`. The Resilience Score, the
+exposure to adversity and the number of transactions then come from the agent's own
+records. The standing provider must leave out `resilience_history` and
+`trajectory_length` and give `trajectory_head`, the hash of the current last record. The
+history must be of the same second, agent, generation and deployment. An admitted foreign
+agent has its records in its home zone, so its history cannot be used here.
+
+`history` is optional. Without it, standing uses the acts and the count that the provider
+vouches for, as before, and `agent_history` on the result is null.
+
+The signature format is this Library's: compact JWS with type
+`ktp-resilience-attestation-v1` over all fields except `oracle_signature`. So are the rules
+that `transaction_ref` is the final record hash and that an act without risk is no exposure
+to adversity.
+
 The tagged signature tests exercise the two Level 2 records under the
 v3 five-factor definition. Lifecycle tests use separate test signing keys
 and model the resolver's authenticated snapshots. See the

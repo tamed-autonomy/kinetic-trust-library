@@ -46,6 +46,10 @@ from .trajectory_issuance import (
     AuthenticatedTrajectoryProposal, AuthenticatedTrajectorySigning,
     InstalledTrajectoryCoSigner, InstalledTrajectoryProposer,
 )
+from .resilience_attestation import (
+    AuthenticatedResilienceFacts, AuthenticatedResilienceState,
+    InstalledResilienceAttestationIssuer, InstalledResilienceHistoryVerifier,
+)
 from .installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
 from .installed_person_standing import (
     AuthenticatedPersonStandingContext, InstalledPersonStandingVerifier,
@@ -244,6 +248,8 @@ __all__ = (
     "AuthenticatedTrajectoryHistory", "InstalledTrajectoryChainVerifier",
     "AuthenticatedTrajectoryProposal", "AuthenticatedTrajectorySigning",
     "InstalledTrajectoryCoSigner", "InstalledTrajectoryProposer",
+    "AuthenticatedResilienceFacts", "AuthenticatedResilienceState",
+    "InstalledResilienceAttestationIssuer", "InstalledResilienceHistoryVerifier",
     "AuthenticatedStandingEvidence", "InstalledStandingVerifier",
     "AuthenticatedPersonStandingContext", "InstalledPersonStandingVerifier",
     # What the environment allows: sensors, breaches, Soul and demand.

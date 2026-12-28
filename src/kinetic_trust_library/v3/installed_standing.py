@@ -20,6 +20,7 @@ from .installed_repair import InstalledRepairVerifier,RepairAssessment
 from .federation import InstalledFederationVerifier,FederationAssessment,FEDERATION_CEILING_PREFIX
 from .imported_standing import BoundedStanding
 from .wire_precision import finite_or_floor
+from .resilience_attestation import VerifiedResilienceHistory
 from .software_por import score_software_resilience
 from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
 from .installed_sponsor_obligations import (
@@ -52,6 +53,8 @@ class NativeStandingAssessment:
     federation: FederationAssessment | None
     zone_mass: InstalledZoneMassCeiling | None
     sponsor_obligations: SponsorObligationsAssessment | None
+    # Set when resilience, exposure and length came from the agent's own verified records.
+    agent_history: VerifiedResilienceHistory | None
 
     def __init__(self, *args, **kwargs):
         raise TypeError("NativeStandingAssessment is derived by an installed standing verifier")
@@ -115,8 +118,20 @@ class InstalledStandingVerifier:
             if self.federation_verifier is not None:
                 raise ValidationError("the home zone of a foreign sponsor assesses its penalties")
 
+    def _check_history(self, history, body, deployment_digest, evaluated_at):
+        """Require this agent's current history, and no numbers of the provider beside it."""
+        if type(history) is not VerifiedResilienceHistory or history.reason != "RESILIENCE_HISTORY_VERIFIED":
+            raise ValidationError("standing requires a verified resilience history")
+        if not self.require_resilience_history or {"resilience_history", "trajectory_length"} & body.keys():
+            raise ValidationError("a verified history replaces the numbers of the provider")
+        if ((history.agent_id, history.generation, history.deployment_digest, history.checked_at,
+             _parse_jcs_object(history.head_bytes)["record_hash"])
+                != (body["subject"], body["generation"], deployment_digest, evaluated_at, body["trajectory_head"])):
+            raise ValidationError("the resilience history is not the current one of this agent")
+
     def evaluate(self, evidence: bytes, *, roots: AssessedRootSelection,
-                 actual_operation: dict, evaluated_at: int) -> NativeStandingAssessment:
+                 actual_operation: dict, evaluated_at: int,
+                 history: VerifiedResilienceHistory | None = None) -> NativeStandingAssessment:
         if type(evidence) is not bytes or type(roots) is not AssessedRootSelection or not _time(evaluated_at):
             raise ValidationError("installed standing inputs are invalid")
         operation_bytes = canonical_demand_operation_bytes(actual_operation)
@@ -149,7 +164,12 @@ class InstalledStandingVerifier:
             raise ValidationError("standing adapter returned invalid evidence")
         body = _parse_jcs_object(authenticated.body_bytes)
         try:
-            generation, ial, trajectory = body["generation"], body["identity_assurance_level"], body["trajectory_length"]
+            generation, ial = body["generation"], body["identity_assurance_level"]
+            if history is None:
+                trajectory = body["trajectory_length"]
+            else:
+                self._check_history(history, body, deployment_digest, evaluated_at)
+                trajectory = history.transaction_count
             if (type(generation) is not int or generation < 0 or type(ial) is not int or ial not in (1, 2, 3)
                     or type(trajectory) is not int or trajectory < 0 or trajectory > 2**53 - 1
                     or body["subject"] != operation["actor"]):
@@ -160,7 +180,7 @@ class InstalledStandingVerifier:
             if self.require_resilience_history:
                 if {"por_contribution", "maximum_adversity_friction", "crisis_exposure"} & body.keys():
                     raise ValidationError("history policy does not accept provider-computed resilience")
-                resilience = score_software_resilience(body["resilience_history"])
+                resilience = score_software_resilience(body["resilience_history"]) if history is None else history.resilience
                 friction = resilience.maximum_friction
                 crisis = friction >= Decimal("0.9")
                 por_contribution = resilience.contribution
@@ -208,7 +228,7 @@ class InstalledStandingVerifier:
                             ("deployment_digest", deployment_digest),
                             ("operation_digest", digest_demand_operation(operation, algorithm=self.algorithm)),
                             ("evaluated_at", evaluated_at),("repair",repair),("federation",federation),("zone_mass",self.zone_mass),
-                            ("sponsor_obligations",obligations)):
+                            ("sponsor_obligations",obligations),("agent_history",history)):
             object.__setattr__(result, name, value)
         return result
 
