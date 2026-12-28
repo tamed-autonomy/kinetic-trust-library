@@ -77,6 +77,25 @@ def digest_complete_proof(proof: str, *, algorithm: str) -> str:
     return f"{algorithm}:{hashlib.new(algorithm, _PREFIX + encoded).hexdigest()}"
 
 
+def digest_canonical_value(value: object, *, algorithm: str) -> str:
+    """Digest the canonical JSON of a profile, policy or record.
+
+    This is what a field such as ``profile_digest`` holds. Requests, operations
+    and complete proofs have their own functions, because their digests differ.
+    """
+    if algorithm not in ("sha256", "sha384"):
+        raise ValidationError("v3 digest algorithm is invalid")
+    try:
+        import rfc8785
+
+        canonical = rfc8785.dumps(value)
+    except ImportError as exc:
+        raise ValidationError("v3 canonicalization support is unavailable") from exc
+    except (ValueError, TypeError, RecursionError, rfc8785.CanonicalizationError) as exc:
+        raise ValidationError("v3 value cannot be canonicalized") from exc
+    return f"{algorithm}:{hashlib.new(algorithm, canonical).hexdigest()}"
+
+
 __all__ = [
-    "canonical_request_bytes", "digest_canonical_request", "digest_complete_proof"
+    "canonical_request_bytes", "digest_canonical_request", "digest_canonical_value", "digest_complete_proof"
 ]

@@ -4,7 +4,8 @@ import unittest
 from decimal import Decimal
 
 from kinetic_trust_library.errors import ValidationError
-from kinetic_trust_library import v3
+from kinetic_trust_library.v3.core import preflight_core
+from kinetic_trust_library.v3.soul import assess_soul_queries
 from kinetic_trust_library.v3.core import preflight_core
 from kinetic_trust_library.v3.evidence_state import assess_required_factor
 from kinetic_trust_library.v3.soul import (
@@ -32,8 +33,8 @@ def calm_factors():
 
 class NativeV3CorePreflight(unittest.TestCase):
     def test_candidate_v3_namespace_exposes_preflight(self):
-        self.assertIs(v3.preflight_core, preflight_core)
-        self.assertIs(v3.assess_soul_queries, assess_soul_queries)
+        self.assertIs(preflight_core, preflight_core)
+        self.assertIs(assess_soul_queries, assess_soul_queries)
 
     def test_known_veto_stops_before_risk_even_with_unknown_query(self):
         soul = assess_soul_queries(

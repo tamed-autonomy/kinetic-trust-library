@@ -16,7 +16,8 @@ from pathlib import Path
 import unittest
 
 from kinetic_trust_library.errors import ValidationError
-from kinetic_trust_library.v3 import calculate_native_base_trust, project_native_core
+from kinetic_trust_library.v3.base_trust import calculate_native_base_trust
+from kinetic_trust_library.v3.core_projection import project_native_core
 from kinetic_trust_library.v3.evidence_state import assess_required_factor
 from tests.unit.core.test_v3_native_core_projection import FACTORS, factors, soul, standing
 from tests.unit.core.test_v3_proof_expiry import fixture

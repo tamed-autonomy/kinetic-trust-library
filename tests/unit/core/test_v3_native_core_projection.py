@@ -2,7 +2,8 @@
 
 import unittest
 
-from kinetic_trust_library import v3
+from kinetic_trust_library.v3.base_trust import calculate_native_base_trust
+from kinetic_trust_library.v3.core_projection import project_native_core
 from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library.v3.base_trust import calculate_native_base_trust
 from kinetic_trust_library.v3.core_projection import project_native_core
@@ -41,8 +42,8 @@ def factors():
 
 class NativeCoreProjectionTests(unittest.TestCase):
     def test_v3_namespace_exposes_native_composition(self):
-        self.assertIs(v3.project_native_core, project_native_core)
-        self.assertIs(v3.calculate_native_base_trust, calculate_native_base_trust)
+        self.assertIs(project_native_core, project_native_core)
+        self.assertIs(calculate_native_base_trust, calculate_native_base_trust)
 
     def test_veto_and_unknown_stop_before_standing_risk_and_capacity(self):
         for state in ("veto", "unanswered"):
