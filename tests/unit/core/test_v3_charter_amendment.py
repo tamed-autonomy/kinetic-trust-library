@@ -23,7 +23,7 @@ class CharterAmendmentTests(unittest.TestCase):
 
     def evaluate(self,record=None,started=46*86400,rule_id="rule:tool-write",**overrides):
         from kinetic_trust_library.v3.charter_amendment import assess_forward_amendment
-        policy=dict(notice_minimum_seconds=30*86400,ratification_minimum_seconds=14*86400,approval_numerator=4,approval_denominator=5)
+        policy=dict(external_reviewers=("reviewer:outside",),notice_minimum_seconds=30*86400,ratification_minimum_seconds=14*86400,approval_numerator=4,approval_denominator=5)
         policy.update(overrides)
         return assess_forward_amendment(fixture() if record is None else record,evaluation_started_at=started,
             council_members=tuple("council:"+str(i) for i in range(1,6)),measurement_sources=("zone-records",),
@@ -116,12 +116,12 @@ class CharterAmendmentTests(unittest.TestCase):
                 self.assertTrue(result.void)
                 self.assertEqual(result.version_for_evaluation, 1)
 
-    def council(self, size, votes, **changes):
+    def council(self, size, votes, external_reviewers=("reviewer:outside",), **changes):
         from kinetic_trust_library.v3.charter_amendment import assess_forward_amendment
         members = tuple(f"council:{i}" for i in range(1, size + 1))
         return assess_forward_amendment(dict(fixture(), approvers=members[:votes], **changes), evaluation_started_at=46*86400,
             council_members=members, measurement_sources=("zone-records",), expected_rule_id="rule:tool-write",
-            expected_from_version=1, notice_minimum_seconds=30*86400, ratification_minimum_seconds=14*86400,
+            external_reviewers=external_reviewers, expected_from_version=1, notice_minimum_seconds=30*86400, ratification_minimum_seconds=14*86400,
             approval_numerator=4, approval_denominator=5)
 
     def test_reducing_transparency_or_accountability_needs_ninety_percent(self):
@@ -137,12 +137,17 @@ class CharterAmendmentTests(unittest.TestCase):
 
     def test_changing_the_dispute_process_needs_an_external_review(self):
         effects = ("change-dispute-process",)
-        review = dict(reviewer="reviewer:outside", proposal_digest=fixture()["proposal_digest"], anchor="audit:review", completed_at=31*86400)
+        review = dict(reviewer="reviewer:outside", proposal_digest=fixture()["proposal_digest"], anchor="audit:review", completed_at=31*86400-1)
         self.assertFalse(self.council(5, 5, effects=effects).valid)
         self.assertFalse(self.council(5, 5, effects=effects, external_review=None).valid)
         self.assertTrue(self.council(5, 4, effects=effects, external_review=review).valid)
         self.assertFalse(self.council(5, 5, effects=effects, external_review=dict(review, reviewer="council:5")).valid)
-        self.assertFalse(self.council(5, 5, effects=effects, external_review=dict(review, completed_at=31*86400+1)).valid)
+        self.assertFalse(self.council(5, 5, effects=effects, external_review=dict(review, completed_at=31*86400)).valid)
+        # The caller names who is outside. Not being on the council does not show it.
+        self.assertFalse(self.council(5, 5, effects=effects, external_review=dict(review, reviewer="employee:1")).valid)
+        self.assertFalse(self.council(5, 5, effects=effects, external_review=review, external_reviewers=()).valid)
+        with self.assertRaises(ValidationError):
+            self.council(5, 5, effects=effects, external_review=review, external_reviewers=("reviewer:outside", "council:5"))
         # A review of an earlier proposal does not cover this one.
         self.assertFalse(self.council(5, 5, effects=effects, external_review=dict(review, proposal_digest="sha256:"+"b"*64)).valid)
         without = {name: value for name, value in review.items() if name != "proposal_digest"}
@@ -153,10 +158,10 @@ class CharterAmendmentTests(unittest.TestCase):
 
     def test_raising_e_base_limits_needs_an_impact_assessment(self):
         effects = ("increase-e-base-limits",)
-        assessment = dict(proposal_digest=fixture()["proposal_digest"], anchor="audit:impact", completed_at=31*86400)
+        assessment = dict(proposal_digest=fixture()["proposal_digest"], anchor="audit:impact", completed_at=31*86400-1)
         self.assertFalse(self.council(5, 5, effects=effects).valid)
         self.assertTrue(self.council(5, 4, effects=effects, impact_assessment=assessment).valid)
-        self.assertFalse(self.council(5, 5, effects=effects, impact_assessment=dict(assessment, completed_at=31*86400+1)).valid)
+        self.assertFalse(self.council(5, 5, effects=effects, impact_assessment=dict(assessment, completed_at=31*86400)).valid)
         for broken in (dict(assessment, anchor=""), dict(assessment, anchor="audit:governor"), {}, True):
             with self.subTest(broken=broken), self.assertRaises(ValidationError):
                 self.council(5, 5, effects=effects, impact_assessment=broken)
@@ -164,7 +169,7 @@ class CharterAmendmentTests(unittest.TestCase):
 
     def test_each_piece_of_evidence_has_its_own_record(self):
         effects = ("change-dispute-process", "increase-e-base-limits")
-        common = dict(proposal_digest=fixture()["proposal_digest"], completed_at=31*86400)
+        common = dict(proposal_digest=fixture()["proposal_digest"], completed_at=31*86400-1)
         review = dict(common, reviewer="reviewer:outside", anchor="audit:review")
         measured = (dict(id="measure:a", source="zone-records", anchor="audit:measure"),)
         self.assertTrue(self.council(5, 5, effects=effects, external_review=review, measurements_cited=measured,

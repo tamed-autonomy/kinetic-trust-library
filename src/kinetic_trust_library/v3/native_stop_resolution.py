@@ -6,7 +6,7 @@ preparation acknowledgment, establishes the resulting Exceeded projection.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
-from .clearance import InstalledClearanceVerifier
+from .clearance import InstalledClearanceVerifier,_authority_bindings,originating_evaluation
 from .native_evaluation import NativeEvaluationResult
 from .trust_proof_json import _parse_jcs_object
 from .demand_operation import canonical_demand_operation_bytes
@@ -120,6 +120,7 @@ class _InstalledNativeStopResolver:
         cause=rfc8785.dumps(dict(profile_digest=_digest(_parse_jcs_object(self.profile_bytes),hb.algorithm),
             operation_digest=_digest(_parse_jcs_object(op_bytes),hb.algorithm),native_reason=native_result.reason,
             evaluated_at=evaluated_at,reason=reason,template_digest=template.template_digest,
+            stop_evaluation=originating_evaluation(native_result,algorithm=hb.algorithm),
             proof_digest=digest_complete_proof(native_result.association.compact_proof,algorithm=hb.algorithm),
             geometry_digest=None if native_result.canonical_geometry_bytes is None else _digest(_parse_jcs_object(native_result.canonical_geometry_bytes),hb.algorithm),
             clearance_state_digest=_digest(state,hb.algorithm),gate_profile_digests=[_digest(_parse_jcs_object(p.profile_bytes),hb.algorithm) for p in policies],
@@ -192,17 +193,15 @@ class InstalledNativeSoulStopResolver:
         if (type(self.clearance_verifier) is not InstalledClearanceVerifier or type(self.profile_bytes) is not bytes
                 or not callable(getattr(self.preparation_source,"prepare",None)) or self.clearance_verifier.management_verifier is None):
             raise ValidationError("Soul stop requires actual installed clearance, management and preparation source")
-        from kinetic_trust_library._uri import validate_absolute_uri
         cv=self.clearance_verifier;hb=cv.template_verifier.hand_back_verifier;p=_parse_jcs_object(self.profile_bytes)
         cp=_parse_jcs_object(cv.profile_bytes)
         if (set(p)!={"id","version","zone","formula","clearance_profile_digest","soul_authority_bindings"}
                 or not _name(p["id"]) or not _time(p["version"]) or p["version"]==0 or p["zone"]!=cp["zone"]
                 or p["formula"]!="native-soul-return-path-v1" or p["clearance_profile_digest"]!=_digest(cp,hb.algorithm)
                 or _parse_jcs_object(hb.profile_bytes)["formula"]!="registered-template-and-sealed-context-v2"
-                or type(p["soul_authority_bindings"]) is not dict or not p["soul_authority_bindings"]
-                or any(not _name(v) for v in p["soul_authority_bindings"].values())):
-            raise ValidationError("Soul stop requires exact policy and named sovereign authority bindings")
-        for authority in p["soul_authority_bindings"]:validate_absolute_uri(authority,name="installed Soul authority")
+                or cp.get("soul_authority_bindings")!=p["soul_authority_bindings"]):
+            raise ValidationError("Soul stop requires the clearance policy's named sovereign authority bindings")
+        _authority_bindings(p["soul_authority_bindings"])
 
     def evaluate(self,native_result,*,actual_operation,evaluated_at,clock_healthy):
         cv=self.clearance_verifier;hb=cv.template_verifier.hand_back_verifier
@@ -240,6 +239,7 @@ class InstalledNativeSoulStopResolver:
             evaluated_at=evaluated_at,reason="exceeded_soul",native_reason=native_result.reason,soul_claim=soul,
             soul_authority=soul["authority"],registered_sovereign_authority=authority,
             registered_recourse={k:route[k] for k in ("kind","ref")},template_digest=template.template_digest,
+            stop_evaluation=originating_evaluation(native_result,algorithm=hb.algorithm),
             proof_digest=digest_complete_proof(native_result.association.compact_proof,algorithm=hb.algorithm),clearance_state_digest=_digest(state,hb.algorithm)))
         prepared,current=_prepare_registered_stop(cv=cv,initial=initial,native_result=native_result,template=template,
             profile_bytes=self.profile_bytes,cause=cause,op_bytes=op_bytes,preparation_source=self.preparation_source,evaluated_at=evaluated_at,

@@ -1,4 +1,8 @@
 """Modeled current managed relation around an actual signed native result."""
+# Which registered sovereign answers for each Soul authority.
+BINDINGS={"urn:authority:community-a":"community:a","urn:ktp:authority:fixture":"community:a"}
+
+
 def install_management(cf,operation,deployment,native_result,now=1000):
     import rfc8785,json,hashlib
     from dataclasses import replace
@@ -41,7 +45,7 @@ def install_authority(cf,operation,deployment,now=1000):
     return f
 
 
-def fixture(native_verifier,native_result,operation,deployment,now=1000):
+def fixture(native_verifier,native_result,operation,deployment,now=1000,bindings=BINDINGS):
     import json,rfc8785
     from kinetic_trust_library.v3.demand_supplier import _digest
     from kinetic_trust_library.v3.demand_operation import digest_demand_operation
@@ -56,6 +60,7 @@ def fixture(native_verifier,native_result,operation,deployment,now=1000):
         principal_token_max_age_seconds=100,reissue_path="admission:reissue")
     p=dict(id="urn:test:clearance",version=1,zone=zone,formula="native-template-lease-clearance-v1",
         non_clearance_profile_digest=_digest(np,"sha256"),relational_clear="unsupported")
+    if bindings is not None:p["soul_authority_bindings"]=bindings
     invocation=digest_demand_operation(operation,algorithm="sha256")
     intent=dict(actor=operation["actor"],operation_digest=invocation,consequence_class="Coordination",principal=hs["delegator"],
         issued_at=now-60,expires_at=now,record_digest="sha256:"+"a"*64)
@@ -74,7 +79,7 @@ def fixture(native_verifier,native_result,operation,deployment,now=1000):
     records=dict(hand_back=None)
     class StopSource:
         def resolve(self,**kw):
-            s={k:v for k,v in state.items() if k not in ("native_geometry_digest","formation","management_admission_anchor")};s["profile_digest"]=_digest(np,"sha256")
+            s={k:v for k,v in state.items() if k not in ("native_geometry_digest","formation","management_admission_anchor","stop_evaluation")};s["profile_digest"]=_digest(np,"sha256")
             return AuthenticatedNonClearanceContext(rfc8785.dumps(s),b"modeled authoritative current relation/grant/stop registry")
     non_clear=InstalledNonClearanceVerifier(hb,rfc8785.dumps(np),StopSource())
     class Source:
