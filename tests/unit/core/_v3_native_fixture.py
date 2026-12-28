@@ -80,6 +80,8 @@ class NativeDeployment:
         self.live_stress = None
         self.action_class = "Write (logs)"
         self.additional_ceilings = {}
+        self.live_additional_ceilings = None
+        self.live_generation = None
         self.prior = "stable"
         self.federation = None
         self.federation_state = None
@@ -242,7 +244,7 @@ class NativeDeployment:
         soul_state, stress, demand, acts = (current(n) for n in ("soul", "stress", "demand", "history"))
         operation, deployment = self.operation, self.deployment
         veto = rfc8785.dumps(dict(soul=1, constraint_type="ocap", authority="urn:ktp:authority:fixture"))
-        additional, generation = self.additional_ceilings, self.generation
+        additional, generation = (current(n) for n in ("additional_ceilings", "generation"))
 
         class Soul:
             def query(self, *, required_frameworks, **kwargs):

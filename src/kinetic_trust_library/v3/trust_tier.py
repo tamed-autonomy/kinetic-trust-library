@@ -9,9 +9,9 @@ from kinetic_trust_library.errors import ValidationError
 # The ceiling name under which a proof carries its zone's Mass Ceiling.
 ZONE_MASS_CEILING = "zone_mass"
 _TIERS = ("hibernation", "observer", "analyst", "operator", "admin")
-# "Read (sensitive)" covers credentials and keys. KTP-ENFORCE 5.1.2 and 5.1.3 bar
-# Operator and Analyst from them, but no text names the tier for the class. This
-# Library requires Admin until the RFC does.
+# "Read (sensitive)" covers credentials, keys and PHI. KTP-ENFORCE's capability
+# matrix gives Analyst "Read (all)", but 5.1.2 and 5.1.3 bar Operator and Analyst
+# from credentials. This Library follows the bar until the RFC settles it.
 _CLASS_FLOORS = {
     "Heartbeat": "hibernation",
     "Read (public)": "observer",

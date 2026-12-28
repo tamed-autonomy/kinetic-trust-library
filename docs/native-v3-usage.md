@@ -402,9 +402,10 @@ condition but not the generation or zone condition; pass the measured risk as
 
 Three points follow this Library's reading, because the RFC is not settled:
 
-- `Read (sensitive)` covers credentials and keys. The tier text bars Analyst and
-  Operator from them but names no tier for the class. This Library requires
-  Admin.
+- `Read (sensitive)` covers credentials, keys and PHI. KTP-ENFORCE gives Analyst
+  "Read (all)" in its capability matrix, but its tier descriptions bar both Analyst
+  and Operator from credentials. This Library follows the bar and requires Admin for
+  the whole class, so personal data in this class needs Admin too.
 - "Extensive Proof of Resilience" has no number, so nothing checks it beyond the
   score's own resilience share.
 - KTP-CORE limitation L20 says the recommended zone ceilings of 92 and 90 leave

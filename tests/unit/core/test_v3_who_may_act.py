@@ -29,7 +29,7 @@ class AdminConditionTests(unittest.TestCase):
             self.assertEqual(software_trust_tier(score, **unmet), tier)
 
     def test_reading_credentials_needs_admin(self):
-        """The RFC lists credentials under a class that no tier text permits below Admin."""
+        """The RFC contradicts itself here. The Library takes the stricter text."""
         for tier in ("analyst", "operator"):
             self.assertFalse(tier_allows_action(tier, "Read (sensitive)"))
         self.assertTrue(tier_allows_action("admin", "Read (sensitive)"))
@@ -45,7 +45,7 @@ class AdminConditionTests(unittest.TestCase):
 
 @unittest.skipUnless(INSTALLED, "install v3-proofs")
 class InstalledAdminTests(unittest.TestCase):
-    def evaluate(self, *, stress=0, live_stress=None, ceiling=95, generation=7):
+    def evaluate(self, *, stress=0, live_stress=None, ceiling=95, live_ceiling=None, generation=7, live_generation=None):
         from kinetic_trust_library.v3.software_por import SoftwareResilience
         from tests.unit.core._v3_native_fixture import NativeDeployment
         installed = NativeDeployment(generation=generation)
@@ -54,6 +54,8 @@ class InstalledAdminTests(unittest.TestCase):
         if live_stress is not None:
             installed.live_stress = dict.fromkeys(installed.stress, live_stress)
         installed.additional_ceilings = {} if ceiling is None else {"zone_mass": ceiling}
+        installed.live_additional_ceilings = None if live_ceiling is None else {"zone_mass": live_ceiling}
+        installed.live_generation = live_generation
         installed.action_class = "Admin (infra)"
         # Admin takes millions of recorded acts. Model their score, not each act.
         extensive = SoftwareResilience(Decimal(10**7 - 1), Decimal(70), Decimal("0.95"))
@@ -66,9 +68,12 @@ class InstalledAdminTests(unittest.TestCase):
         self.assertEqual(self.evaluate(), "NATIVE_PREREQUISITES_VALID")
 
     def test_admin_action_is_refused_when_one_condition_fails(self):
-        for changes in (dict(stress=0.1), dict(stress=0.1, live_stress=0), dict(live_stress=0.1), dict(ceiling=94), dict(ceiling=None), dict(generation=6)):
+        for changes in (dict(stress=0.1), dict(stress=0.1, live_stress=0), dict(live_stress=0.1), dict(ceiling=94), dict(ceiling=None),
+                        dict(live_ceiling=94), dict(ceiling=94, live_ceiling=95), dict(generation=6)):
             with self.subTest(**changes):
                 self.assertEqual(self.evaluate(**changes), "SOFTWARE_TIER_RESTRICTED")
+        # A live record of another generation does not even describe the proof's agent.
+        self.assertEqual(self.evaluate(live_generation=6), "SOFTWARE_CORE_BINDING")
 
 
 @unittest.skipUnless(INSTALLED, "install v3-proofs")
@@ -268,6 +273,36 @@ class PersonRequestTests(unittest.TestCase):
                 change(deployment)
                 result = deployment.evaluate()
                 self.assertEqual((result.reason, result.supervision, result.expires_at), (reason, "silent_veto", None))
+
+    def test_current_use_checks_the_person_again(self):
+        import json
+        import rfc8785
+        from kinetic_trust_library.v3.demand_supplier import _digest
+        from kinetic_trust_library.v3.existing_association import (
+            AuthenticatedExistingAssociation, InstalledExistingAssociationVerifier)
+        deployment = self.requested_by()
+        accepted = deployment.evaluate()
+        policy, association = deployment.policy, accepted.association
+        bound, request = (json.loads(raw) for raw in (association.canonical_association_bytes, association.canonical_request_bytes))
+        profile = dict(id="urn:fixture:current-use", version=1, zone="zone:alpha", formula="reserved-invocation-current-use-v1",
+                       registry="registry:fixture", maximum_recheck_seconds=2)
+        state = dict(profile_digest=_digest(profile, "sha256"), registry=profile["registry"], registry_epoch=1, state_revision=1,
+                     replay_domain=request["replay_domain"], request_id=request["request_id"], request_digest=bound["request_digest"],
+                     proof_digest=bound["proof_digest"], issuer="https://oracle.example.com", proof_jti=bound["proof_jti"],
+                     reservation_anchor="audit:reservation", accepted_at=1000, checked_at=1000, expires_at=1002, status="active")
+
+        class Source:
+            def resolve(self, **kwargs):
+                return AuthenticatedExistingAssociation(rfc8785.dumps(state), b"fixture-reservation")
+
+        reserved = InstalledExistingAssociationVerifier(policy.association_verifier, rfc8785.dumps(profile), Source())
+        def again():
+            return policy.revalidate_existing(accepted, reservation_verifier=reserved, invocation_evidence=b"fixture-invocation",
+                                              now=1000, clock_healthy=True)
+        current = again()
+        self.assertEqual((current.reason, current.human.reason), ("NATIVE_PREREQUISITES_VALID", "HUMAN_ELIGIBLE"))
+        deployment.human_evidence["context"]["status"] = "suspended"
+        self.assertEqual(again().reason, "HUMAN_INELIGIBLE")
 
     def test_policy_must_match_the_evaluator(self):
         from dataclasses import replace
