@@ -234,12 +234,23 @@ class SponsorTests(unittest.TestCase):
             def verify(self, evidence, **kwargs):
                 return AuthenticatedRootInstrument(evidence, (), issuer_zone="zone:home", sponsor_ial=3, sponsor_commitments=())
 
-        for receiving_zone, reason, sponsors in (("zone:home", "missing", {self.SPONSOR}), ("zone:other", "invalid_instrument", set())):
-            with self.subTest(receiving_zone=receiving_zone):
+        home, named = dict(receiving_zone="zone:home"), {self.SPONSOR}
+        for change, end_time, reason, sponsors in (
+                (home, 2000, None, named), (home, 1000, "expired", named),
+                (dict(receiving_zone="zone:other"), 2000, "invalid_instrument", set()),
+                (dict(receiving_zone="zone:other"), 1000, "expired", set()),
+                (dict(home, generation=5, lineage="independent"), 1000, "expired", set()),
+                (dict(home, lineage="independent"), 1000, "expired", set()),
+                (dict(home, generation=3), 1000, "expired", set()),
+                (dict(home, proof_sponsor="agent:guarantor:7gen:other:0002"), 1000, "expired", set()),
+                (dict(home, subject_profile="person"), 1000, "expired", set())):
+            with self.subTest(end_time=end_time, **change):
+                installed.instrument["end_time"], receiving_zone = end_time, change["receiving_zone"]
                 facts = dict(evaluated_at=1000, context_bytes=rfc8785.dumps(
-                    dict(json.loads(installed.roots().context_bytes), receiving_zone=receiving_zone)))
+                    dict(json.loads(installed.roots().context_bytes), **change)))
                 candidate = InstalledRootVerifier(Registry(), "sha256").evaluate(rfc8785.dumps(installed.instrument), **facts)
-                self.assertTrue(candidate.bond_terms_verified)
+                self.assertEqual(json.loads(candidate.projection_bytes).get("reason"), reason)
+                self.assertEqual(candidate.bond_terms_verified, bool(sponsors))
                 held = select_assessed_roots((candidate,), algorithm="sha256", **facts)
                 self.assertEqual(RootProofBinding(held, receiving_zone, reason).bonded_sponsors(), sponsors)
 

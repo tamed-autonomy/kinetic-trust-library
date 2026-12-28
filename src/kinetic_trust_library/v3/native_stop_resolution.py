@@ -60,7 +60,8 @@ def _prepare_registered_stop(*,cv,initial,native_result,template,profile_bytes,c
     now_state=_parse_jcs_object(current.authenticated_state_bytes)
     wire=_parse_jcs_object(prepared.hand_back_bytes)
     hs=_parse_jcs_object(current.non_clearance.hand_back.authenticated_state_bytes)
-    if (now_state["adverse_stop"]["id"]!=prepared.stop_anchor or now_state["lease"]!=state["lease"]
+    if (now_state["stop_evaluation"]!=_parse_jcs_object(cause)["stop_evaluation"]
+            or now_state["adverse_stop"]["id"]!=prepared.stop_anchor or now_state["lease"]!=state["lease"]
             or now_state["intent"]!=state["intent"] or now_state["managed_relation_id"]!=state["managed_relation_id"]
             or now_state["management_admission_anchor"]!=state["management_admission_anchor"]
             or _parse_jcs_object(current.management.authenticated_state_bytes)["history"][-1]["anchor"]!=

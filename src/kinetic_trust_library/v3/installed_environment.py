@@ -7,6 +7,7 @@ signals. Operational provider failures propagate.
 """
 from dataclasses import dataclass
 from kinetic_trust_library._decimal import as_decimal
+from kinetic_trust_library._uri import validate_absolute_uri
 from kinetic_trust_library.errors import ValidationError
 from .risk import _FACTORS
 from .factor_aggregation import aggregate_factor
@@ -55,9 +56,13 @@ def _has_current_feed(signal: str, feeds: dict, failed: set[str]) -> bool:
     if not lost:
         return bool(populating)
     def group(name):
-        # A blank name declares nothing.
+        # A blank name, or evidence that is not a reference, declares nothing.
         declared = feeds[name].get("independence_group")
-        return declared if type(declared) is str and declared.strip() else None
+        try:
+            validate_absolute_uri(feeds[name].get("independence_evidence"), name="independence evidence")
+        except ValidationError:
+            return None
+        return declared.strip() or None if type(declared) is str else None
     lost_groups = {group(name) for name in lost}
     if None in lost_groups:
         return False

@@ -369,7 +369,7 @@ to its state for such a record:
 | Member | Meaning |
 |---|---|
 | `generation` | The generation being left |
-| `started_at` | When that generation began, as a record timestamp. Never after the predecessor. Generation 0 begins with an ordinary first record. |
+| `started_at` | When that generation began, as a record timestamp. Never after the predecessor. Generation 0 begins with an ordinary first record. If the predecessor stepped into the generation, it began with the predecessor. |
 | `as_of` | The timestamp of the record that makes the step |
 | `resilience_score` | The agent's Resilience Score at `as_of`, not at the time of this check |
 | `critical_violations` | Count from `started_at` to `as_of`. Must be 0. |
@@ -1175,6 +1175,13 @@ matters; record hashes do not supply event order. Duplicate anchors and omitted
 window intervals fail validation. Explicit zero or no accountable roots
 establishes zero.
 
+A window counts as backlogged when its flag says so, and also when the ledger shows
+that a breach was open in it. A flag cannot hide one. A repair record shows it for
+its own window, an arrival for the last window, and carried stock for the last two.
+`project_repair_capacity` sees the records only; the installed composition adds the
+arrivals and the carried stock. The flag remains necessary for a window in which a
+breach was open and nothing was repaired.
+
 When none of the supplied windows held a backlog, the zone's records demonstrate
 nothing. KTP-REPAIR, Declared Repair Capacity, does not say what such a zone may
 use. This Library uses the declared capacity while no breach is open.
@@ -1188,7 +1195,8 @@ them: its declaration counts again, even if it once demonstrated less. A zone th
 knows its rate to be lower must lower its declaration.
 
 A zone that declares no capacity, or supplies no window, still has unknown
-capacity. So has a zone with a breach open now. `open_stock`, and per class
+capacity. So has one with a breach open now, unless its windows demonstrate a rate.
+That rate is zero if nothing was repaired yet. `open_stock`, and per class
 `open_stock_by_class`, is the authenticated stock after current arrivals and
 anchored closures, not only what earlier windows carried over. Only a stated zero
 lets the declaration stand; a missing value leaves the capacity unknown.
@@ -1819,9 +1827,14 @@ this as `stop_evaluation` beside `adverse_stop`, and only then:
 
 `originating_evaluation` in `v3.clearance` builds this value. Every stop resolver
 also puts it in `cause_bytes`, so a preparation Source only copies it to the registry.
-Use null when no evaluation issued the stop, for example when a principal revoked it.
-The result is `CLEARANCE_STOP_EVALUATION` if the member is missing or malformed, or
-names this evaluation but disagrees with it.
+A resolver refuses the stop if the registry then holds anything else.
+Use null when no evaluation issued the stop. Only a `Revoked` stop can say so, because
+an `Exceeded` stop is by definition the result of an evaluation.
+The result is `CLEARANCE_STOP_EVALUATION` if the member is missing or malformed, if
+an `Exceeded` stop holds null, or if the member names this evaluation but disagrees
+with it. The same applies if it names an earlier evaluation of the same proof and
+denies the veto or the missing answer that the proof itself carries. If it names
+another proof, the Library cannot compare it: the registry must be right.
 
 After a veto, only an authority that vetoed may close the stop. After an unanswered
 Soul question, the stop must carry the undetermined route. Where Soul did not end the

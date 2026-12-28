@@ -52,9 +52,9 @@ class RequiredCheckTests(unittest.TestCase):
         current["prior_stock_by_class"][name] = current["prior_stock"] = 1
         self.assertEqual(installed.evaluate().reason, "RB_GATE")
         ambient = installed.core()[0].environment_assessment.ambient
-        self.assertIsNone(ambient.capacity.effective_capacity)
-        self.assertEqual({key: value.effective_capacity is None for key, value in ambient.class_capacities},
-                         {key: key == name for key in current["prior_stock_by_class"]})
+        self.assertEqual(ambient.capacity.effective_capacity, 0)
+        self.assertEqual({key: value.effective_capacity for key, value in ambient.class_capacities},
+                         {key: 0 if key == name else 4 for key in current["prior_stock_by_class"]})
 
     def test_a_breach_that_arrives_now_counts_as_open(self):
         """KTP-REPAIR 5.4: the stock changes by arrival, not only by what was carried over."""
@@ -67,16 +67,16 @@ class RequiredCheckTests(unittest.TestCase):
         self.assertEqual(installed.evaluate().reason, "RB_GATE")
         ambient = installed.core()[0].environment_assessment.ambient
         self.assertEqual(ambient.metrics.open_stock, 1)
-        self.assertIsNone(ambient.capacity.effective_capacity)
+        self.assertEqual(ambient.capacity.effective_capacity, 0)
         capacities = dict(ambient.class_capacities)
-        self.assertIsNone(capacities[name].effective_capacity)
+        self.assertEqual(capacities[name].effective_capacity, 0)
         self.assertEqual(capacities[other].effective_capacity, 4)
-        # Repaired in the last window, it leaves nothing open.
+        # Repaired in the last window, it leaves nothing open, but it shows the rate.
         window = zone.ambient_state["capacity_windows"][-1]
         window["records"].append(dict(anchor="sha256:" + "1" * 64, repairer="root:repairer", anchored_at=window["ends_at"] - 1,
                                       entry_class=name, current_anchor_verified=True, anchor_order=1))
         ambient = installed.core()[0].environment_assessment.ambient
-        self.assertEqual((ambient.metrics.open_stock, ambient.capacity.effective_capacity), (0, 4))
+        self.assertEqual((ambient.metrics.open_stock, ambient.capacity.effective_capacity), (0, 1))
 
     def test_unreconciled_breach_is_refused(self):
         from tests.unit.core.test_v3_installed_repair import fixture
