@@ -112,8 +112,8 @@ to these exact files. Require metadata name/version `kinetic-trust-library` /
 `https://github.com/nmcitra/ktp-rfc/tree/v3.0.0`. The only `Requires-Dist`
 entries must be the three packages of the `v3-proofs` extra; there are no base
 dependencies. All wheel payload paths must belong to `kinetic_trust_library`.
-The sdist must contain only that source package and include README, LICENSE and
-NOTICE. The retired source namespace must be absent.
+The sdist must contain only that source package and include README, LICENSE,
+NOTICE and `examples/evaluate_one_action.py`. The retired source namespace must be absent.
 
 ## Fresh offline installation
 
