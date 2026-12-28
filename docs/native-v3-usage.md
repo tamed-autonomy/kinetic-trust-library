@@ -357,6 +357,11 @@ asserts that there were none. Without a tuple the bond is `unverifiable` and
 gives no credit; if the stake exceeds what remains it is `invalid_instrument`.
 A cross-zone bond uses the inventory of its selected sponsorship policy instead.
 
+An ended bond still names the accountable sponsor of an agent, without credit, but
+only if it was valid as posted. `RootAssessment.bond_terms_verified` tells which.
+Return the same two facts for an ended bond, a cross-zone one included. Without
+them it establishes no sponsor.
+
 Person scores use that standing directly; exposure and capacity still establish
 applicable instrument validity but do not rank person instruments. Invalid,
 expired, unavailable and zero-exposure instruments give no credit. A valid

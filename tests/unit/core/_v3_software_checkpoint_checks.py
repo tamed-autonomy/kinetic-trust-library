@@ -1,4 +1,24 @@
 """Continuing use never renews original evidence or ordinary acceptance."""
+from contextlib import contextmanager
+
+
+def renewed_claims(native):
+    """Claims that this evaluation accepts. Without a person's request they are not read."""
+    return b"unread" if native.human is None else native.human.claims_bytes
+
+
+@contextmanager
+def watch_human_claims():
+    """Record the eligibility claims that reach the evaluator's own recheck."""
+    from unittest.mock import patch
+    from kinetic_trust_library.v3.native_evaluation import InstalledNativeEvaluationVerifier
+    received,recheck=[],InstalledNativeEvaluationVerifier.revalidate_existing
+    def watched(self,previous,**inputs):
+        received.append(inputs.get("human_claims_bytes"))
+        return recheck(self,previous,**inputs)
+    with patch.object(InstalledNativeEvaluationVerifier,"revalidate_existing",watched):yield received
+
+
 def check_software_checkpoint(test,consumer,f,cf,management,authority,good,body,sign,operation,inputs):
     import json,rfc8785
     from kinetic_trust_library.v3.software_checkpoint import InstalledSoftwareCheckpointVerifier
@@ -26,6 +46,11 @@ def check_software_checkpoint(test,consumer,f,cf,management,authority,good,body,
         frame=json.loads(current.commit_conditions_bytes)
         test.assertEqual(frame["checkpoint_profile_digest"],_digest(p,"sha256"))
         test.assertEqual(frame["current_reservation"]["reservation_anchor"],"audit:original-reservation")
+        with watch_human_claims() as claims:
+            for previous in (good,current):
+                verifier.evaluate(raw,previous,actual_operation=operation,invocation_evidence=b"fixture-actual-invocation",evaluated_at=1001,
+                    clock_healthy=True,human_claims_bytes=renewed_claims(current.native_result))
+            test.assertEqual(claims,[renewed_claims(current.native_result)]*2)
         from tests.unit.core._v3_consequential_release_checks import check_consequential_release
         check_consequential_release(test,verifier,current,raw,operation,readiness,f if len(inputs)==4 else None)
         readiness["readiness_epoch"]+=1

@@ -7,7 +7,6 @@ all current source state with protected effects. No legacy format is selected.
 from dataclasses import dataclass
 from typing import Protocol
 from decimal import Decimal
-from kinetic_trust_library.agent_identity import validate_agent_uri
 from kinetic_trust_library.errors import ValidationError
 from .request_association import InstalledRequestAssociationVerifier,RequestAssociationResult
 from .readiness_decision import InstalledReadinessDecisionVerifier,ReadinessDecisionResult
@@ -114,7 +113,7 @@ class InstalledNativeEvaluationVerifier:
     software_source: SoftwareEvaluationSource | None = None
     # A person's request needs this policy. Without it the request is refused.
     human_verifier: InstalledHumanEligibilityVerifier | None = None
-    # Exact authenticated requesters, other than agents, that are software.
+    # Exact authenticated requesters, other than the acting agent, that are software.
     software_requesters: tuple[str, ...] = ()
 
     def __post_init__(self):
@@ -483,15 +482,13 @@ class InstalledNativeEvaluationVerifier:
 
 
     def _software_requested(self, actual):
-        """Tell whether software made this request. An unidentified requester did not."""
-        requester = actual["subject"]
-        if requester == actual["actor"] or requester in self.software_requesters:
-            return True
-        try:
-            validate_agent_uri(requester)
-        except ValidationError:
-            return False
-        return True
+        """Tell whether software made this request. An unidentified requester did not.
+
+        KTP-CORE asks for an authenticated principal type, "not a request label",
+        so an Agent URI alone does not make its holder software. The acting agent
+        is software because its own proof says so.
+        """
+        return actual["subject"] == actual["actor"] or actual["subject"] in self.software_requesters
 
     def _software_scope(self, actual):
         """Return the operation bytes with the digests that live evidence must carry."""
