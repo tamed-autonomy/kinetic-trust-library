@@ -34,7 +34,7 @@ def fixture(*, nested=None):
     vectors=json.loads((root/"spec/proposals/demand-supplier-v1.json").read_text())
     profile,operation=vectors["deployment_profile"],vectors["operation"]
     operation=dict(operation,actor="agent:guarantor:7gen:optimized:a1b2c3d4")
-    from tests.unit.core._v3_declaration_fixture import declare_bmc_labels
+    from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
     from tests.unit.core._v3_declaration_fixture import complete_core_declaration,fixture_boundary
     complete_core_declaration(profile,operation)
     profile["enclosure"]=dict(reach=.5,attenuation_per_class_step=.5)
@@ -67,8 +67,8 @@ def fixture(*, nested=None):
     class Soul:
         def query(self,*,required_frameworks,**kwargs):return tuple(AuthenticatedSoulResponse(f,"clear",b"modeled-clear") for f in required_frameworks)
     class Environment:
-        def verify(self,*args,**kwargs):return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":{
-            name:dict(signals=dict.fromkeys(config["signals"],0),measured_stress=outer_risk) for name,config in profile["risk_factors"].items()}}),("body.hardware.bmc_reachable",))
+        def verify(self,*args,**kwargs):return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":
+            modeled_factors(profile["risk_factors"],outer_risk)}),("body.hardware.bmc_reachable",))
     class Standing:
         def verify(self,*args,**kwargs):return AuthenticatedStandingEvidence(rfc8785.dumps(dict(subject=operation["actor"],generation=7,
             identity_assurance_level=3,trajectory_length=20000,por_contribution=70,peer_score=0,maximum_adversity_friction=.9,crisis_exposure=True,additional_ceilings={})))

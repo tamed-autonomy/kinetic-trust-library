@@ -130,8 +130,8 @@ not a conformance flag. Every listed dependency requires installed labels; known
 pinned enum/boolean, entropy and reviewed predicate dependencies cannot be omitted.
 The Source must add all remaining actual dependencies, including derived numeric
 classifiers. The SDK does not infer them from signal names or pretend the pinned
-catalog encodes them all. The exact additional labels, measurement envelopes,
-normalization execution and aggregation truth remain authenticated Source duties.
+catalog encodes them all. The exact additional labels, measurement envelopes
+and normalization execution remain authenticated Source duties.
 The Library-derived `catalog/label-requirements.json` is explicitly separate from
 the unmodified source catalog and records its scope and the 15-vs-17 entropy
 inventory discrepancy. Historical component fixtures are amended only inside tests.
@@ -141,6 +141,33 @@ reuse one observation in different slots, including under an alias. The Source
 must establish current, independent, equivalent complete population before
 marking an alternative admissible; a cooler subset is not a backup merely
 because its reading is lower.
+
+The Library calculates each factor's total itself, from the signal values and the
+declared `aggregation`:
+
+| Method | Total | Parameters |
+| --- | --- | --- |
+| `weighted_average` | Weighted mean of the signals | `weights`: one positive number for each signal, in declared order. Default 1. |
+| `max` | Largest signal | none |
+| `min` | Smallest signal | none |
+
+The RFC leaves the method name open and gives these three as examples. A deployment
+that names another method, or parameters its method does not define, is refused when
+it is installed. The environment adapter may still report `measured_stress`. It must
+then lie within 0 to 1 and match the calculated total at twelve decimal places, and
+the calculated total is what counts. A `null` total does not match; leave the member
+out instead. A total that the Library's 34-digit decimals cannot hold is rounded up
+at twelve places.
+
+A signal counts as measured only while one of its declared `feeds` can populate it.
+A signal that no feed lists is unknown, never zero, and makes its factor
+unobservable. A feed that the adapter reports as failed counts as failed for every
+signal it populates, in every factor, and each of those factors lists it in its
+`undefined_inputs`. Another feed can take over only if both the
+RFC's `independence_group` and `independence_evidence` are declared for it, and the
+failed feed declares a different group. If the failed feed declares none, nothing
+can replace it. A blank group counts as none, spaces around a group are ignored, and
+evidence must be an absolute URI. A failure must name a declared feed.
 
 `NativeCoreContext` and `NativePersonClaimsSource` apply the same complete
 installation declaration check before proof production. A declaration alone

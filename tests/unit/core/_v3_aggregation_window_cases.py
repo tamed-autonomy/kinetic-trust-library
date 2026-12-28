@@ -10,6 +10,16 @@ from kinetic_trust_library.v3.installed_environment import read_aggregation_stat
 _SPEC = Path(__file__).parents[3] / "spec/proposals/aggregation-empty-window-v1.json"
 
 
+def declare_host_feeds(profile):
+    """Declare every tagged host as a sensor of the factor these cases read."""
+    signals = profile["risk_factors"]["evidence_density"]["signals"]
+    for case in json.loads(_SPEC.read_text())["vectors"]:
+        given = case["given"]
+        entries = [*given.get("aggregations", []), case["expect"].get("entry", {})]
+        for host in [*given.get("hosts", {}), *(entry["host"] for entry in entries if "host" in entry)]:
+            profile["feeds"][host] = {"populates": list(signals)}
+
+
 def check_aggregation_windows(test, level, environment, operation_bytes, software, evaluate):
     for case in json.loads(_SPEC.read_text())["vectors"]:
         with test.subTest(level=level, case=case["id"]):

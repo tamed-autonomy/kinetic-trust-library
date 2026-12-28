@@ -237,7 +237,7 @@ class NativeDeployment:
         from kinetic_trust_library.v3.installed_environment import AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier
         from kinetic_trust_library.v3.installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
         from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
-        from tests.unit.core._v3_declaration_fixture import fixture_boundary
+        from tests.unit.core._v3_declaration_fixture import fixture_boundary, modeled_factors
 
         def current(name):
             changed = getattr(self, "live_" + name)
@@ -256,9 +256,8 @@ class NativeDeployment:
 
         class Environment:
             def verify(self, *args, **kwargs):
-                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": {
-                    name: {"signals": dict.fromkeys(config["signals"], 0), "measured_stress": stress.get(name, 0)}
-                    for name, config in deployment["risk_factors"].items()}}), ("body.hardware.bmc_reachable",))
+                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": modeled_factors(
+                    deployment["risk_factors"], stress)}), ("body.hardware.bmc_reachable",))
 
         class Standing:
             def verify(self, *args, **kwargs):

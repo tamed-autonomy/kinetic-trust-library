@@ -149,6 +149,40 @@ class InstalledAmbientTests(unittest.TestCase):
         state["current"]["retired_excess_by_class"]["misattestation"]=1
         self.assertEqual(v.evaluate(actual_operation=op,evaluated_at=1030,clock_healthy=True).pressure_floor,0)
 
+    def test_the_ledger_outranks_a_flag_that_denies_a_backlog(self):
+        """A repair, carried stock and an arrival each show an open breach. No flag may hide one."""
+        name="act-outside-decision"
+        def capacity(flags,*,repaired=(0,0,0),carried=0,arrived=0):
+            v,state,op,profile,calls=fixture()
+            first=state["capacity_windows"][0]
+            state["capacity_windows"]=[dict(first,starts_at=1000+10*n,ends_at=1010+10*n,backlog_positive=flag,
+                backlog_by_class={key:flag and key==name for key in first["backlog_by_class"]},
+                records=[dict(first["records"][0],anchor="sha256:"+format(10*n+i+1,"064x"),anchored_at=1001+10*n+i,anchor_order=i)
+                    for i in range(count)]) for n,(flag,count) in enumerate(zip(flags,repaired))]
+            import rfc8785
+            from kinetic_trust_library.v3.demand_supplier import _digest
+            profile["recovery_windows"]=3;state["profile_digest"]=_digest(profile,"sha256")
+            v=replace(v,profile_bytes=rfc8785.dumps(profile))
+            state["current"].update(prior_stock=carried,arrivals=[dict(lineage="lineage:new",counts={name:arrived})])
+            state["current"]["prior_stock_by_class"][name]=carried
+            result=v.evaluate(actual_operation=op,evaluated_at=1030,clock_healthy=True)
+            pooled=result.capacity.effective_capacity
+            self.assertEqual(pooled,dict(result.class_capacities)[name].effective_capacity)
+            self.assertEqual(dict(result.class_capacities)["misattestation"].effective_capacity,4)
+            return pooled
+        yes,no=True,False
+        for facts,honest,expected in (
+                (dict(repaired=(0,0,1),carried=1),(no,yes,yes),Fraction(1,2)),
+                (dict(repaired=(0,0,1),arrived=1),(no,no,yes),1),
+                (dict(repaired=(3,0,0),carried=1),(yes,yes,yes),1),
+                (dict(repaired=(1,0,0),arrived=1),(yes,no,yes),Fraction(1,2)),
+                (dict(repaired=(3,0,0)),(yes,no,no),3),
+                (dict(carried=1),(no,yes,yes),0),(dict(arrived=1),(no,no,yes),0),
+                (dict(),(no,no,no),4)):
+            with self.subTest(**facts):
+                self.assertEqual(capacity(honest,**facts),expected)
+                self.assertEqual(capacity((no,no,no),**facts),expected)
+
     def test_class_shortage_cannot_be_masked_by_pooled_throughput(self):
         import rfc8785
         from kinetic_trust_library.v3.demand_supplier import _digest

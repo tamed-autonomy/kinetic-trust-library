@@ -1,11 +1,23 @@
 """Explicit test-only augmentation of older draft component declarations.
 
-The retained proposal fixtures predate mandatory category declarations. These
-labels describe the modeled BMC predicate; production never fills defaults.
+The retained proposal fixtures predate mandatory category declarations, and they
+declare a feed for one of their six signals. These labels describe the modeled
+BMC predicate and these feeds the modeled sensors; production never fills defaults.
 """
-def declare_bmc_labels(profile):
+def declare_sources(profile):
     profile.setdefault('label_sets',{})['body.hardware.bmc_reachable']={'labels':['reachable','unreachable']}
+    feeds=profile.setdefault('feeds',{})
+    declared={signal for feed in feeds.values() for signal in feed['populates']}
+    for factor in profile['risk_factors'].values():
+        for signal in factor['signals']:
+            if signal not in declared:feeds['modeled-'+signal.replace('.','-').replace('_','-')]={'populates':[signal]}
     return profile
+
+
+def modeled_factors(risk_factors,stress=0):
+    """Every signal reads its factor's stress, so each named method totals to it."""
+    return {name:{'signals':dict.fromkeys(config['signals'],stress.get(name,0) if type(stress) is dict else stress)}
+            for name,config in risk_factors.items()}
 
 
 def rebind_valid_supplier(vectors):
@@ -28,7 +40,7 @@ def rebind_valid_supplier(vectors):
 
 def complete_core_declaration(profile,operation):
     """Explicit test declaration for an installed Core operation, not defaults."""
-    declare_bmc_labels(profile)
+    declare_sources(profile)
     profile['boundary']=dict(resources=[operation['resource']],entitled_subjects=['guarantor'],affected_outside=[],
         jurisdictions=['fixture jurisdiction'],authority_limits=['fixture operation only'])
     return profile

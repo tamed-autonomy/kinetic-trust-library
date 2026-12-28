@@ -20,7 +20,7 @@ from kinetic_trust_library.v3.installed_root import AuthenticatedRootInstrument,
 from kinetic_trust_library.v3.installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
 from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
 from kinetic_trust_library.v3.native_envelope import project_native_envelope
-from tests.unit.core._v3_declaration_fixture import complete_core_declaration, fixture_boundary, rebind_valid_supplier
+from tests.unit.core._v3_declaration_fixture import complete_core_declaration, fixture_boundary, modeled_factors, rebind_valid_supplier
 from tests.unit.core.test_v3_installed_demand_verifier import FixtureAdapter, VECTORS
 
 
@@ -168,10 +168,8 @@ class TaggedDemandInputTests(unittest.TestCase):
 
         class Environment:
             def verify(self, *args, **kwargs):
-                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": {
-                    name: {"signals": dict.fromkeys(row["signals"], normalized[name]), "measured_stress": normalized[name]}
-                    for name, row in profile["risk_factors"].items()
-                }}), ("body.hardware.bmc_reachable",))
+                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":
+                    modeled_factors(profile["risk_factors"], normalized)}), ("body.hardware.bmc_reachable",))
 
         class Soul:
             def query(self, *, required_frameworks, **kwargs):

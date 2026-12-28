@@ -74,8 +74,10 @@ class ReadinessTests(unittest.TestCase):
         # so a declared allow margin would correctly refuse demand 35. Declared
         # margins are exercised in test_v3_declared_margins.
         deployment.pop("envelope_thresholds")
-        from tests.unit.core._v3_declaration_fixture import declare_bmc_labels
-        declare_bmc_labels(deployment)
+        from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
+        declare_sources(deployment)
+        from tests.unit.core._v3_aggregation_window_cases import declare_host_feeds
+        declare_host_feeds(deployment)
         deployment["standing_policy"]=dict(mode="history-with-scoped-readiness-v1",profile_id=profile["profile_id"],version=2,digest=digest(profile))
         from tests.unit.core._v3_human_fixture import human_fixture
         human_fixture_data=human_fixture(operation)
@@ -356,10 +358,7 @@ class ReadinessTests(unittest.TestCase):
             aggregation_entries = None
 
             def verify(self, *args, **kwargs):
-                factors = {
-                    name: {"signals": dict.fromkeys(config["signals"], 0), "measured_stress": 0}
-                    for name, config in deployment["risk_factors"].items()
-                }
+                factors = modeled_factors(deployment["risk_factors"])
                 if self.missing_factor:
                     factors["evidence_density"] = {"signals": {}}
                 if self.aggregation_entries is not None:

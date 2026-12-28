@@ -13,6 +13,7 @@ from kinetic_trust_library.errors import ValidationError
 from .trust_proof_json import _parse_jcs_object
 from .schema_formats import installed_format_checker
 from .demand_supplier import supplier_is_requester
+from .factor_aggregation import validate_factor_aggregation
 
 
 @lru_cache(maxsize=1)
@@ -98,6 +99,8 @@ def validate_environment_declaration(profile):
     weights=[f['weight'] for f in profile['risk_factors'].values()]
     if sum((Fraction(str(w)) for w in weights),Fraction(0))!=1:
         raise ValidationError('deployment Risk Factor weights must sum exactly to one')
+    for factor in profile['risk_factors'].values():
+        validate_factor_aggregation(factor['aggregation'],len(factor['signals']))
     _catalog_checks(profile)
 
 
