@@ -12,21 +12,14 @@ VECTORS = Path(__file__).parents[3] / "spec/proposals/readiness-lifecycle-v1.jso
 
 # Scenarios whose remaining acceptance evidence belongs to the deployment.
 DEPLOYMENT_CASES = {
-    "R02": "authenticated correction and original record retention",
-    "R04": "actual assessment conditions and credit adjudication",
-    "R12": "atomic challenge issuance and consumption",
     "R14": "authoritative Oracle consensus",
-    "R15": "atomic effect fence after current-state revalidation",
-    "R17": "recovery of the authoritative state and epoch floor",
-    "R18": "authoritative lineage continuity and policy floor",
-    "R21": "bounded safe transition of a continuing operation",
     "R22": "independent assessment authority and isolated facility",
     "R24": "safe assessment provisioning and bootstrap",
-    "R26": "atomic deployment replay and budget enforcement",
-    "R27": "durable signed trajectory commit and authenticated final head",
     "R28": "incumbent emergency-policy amendment",
     "R30": "empirical coverage, calibration and access evidence",
 }
+# Scenarios that need an agent's history or a stateful replay store.
+HISTORY_CASES = ("R02", "R04", "R26", "R27")  # In test_v3_official_history_cases.
 
 
 def check_readiness_lifecycle(test, *, verifier, evaluate, check_decision, request, operation,
@@ -126,6 +119,38 @@ def check_readiness_lifecycle(test, *, verifier, evaluate, check_decision, reque
         signed_change(attestation, {"assessment_spec_digest": digest("unapproved rubric")}, seal,
                       evaluate, register=True)
 
+    def one_challenge_one_assessment():
+        rival = {"attestation_id": "attestation-of-another-worker"}
+        signed_change(attestation, rival, seal, evaluate)
+        with patch.dict(state, active_attestation_digest=digest(dict(attestation, **rival))):
+            invalid(evaluate())
+        with patch.dict(state, challenge=dict(state["challenge"], challenge_id="consumed-by-another-worker")):
+            invalid(evaluate())
+
+    def revoked_after_the_check():
+        # The Library checks again. Joining that check to the effect is the deployment's.
+        test.assertTrue(check_decision().valid)
+        with patch.dict(state, status="revoked"):
+            invalid(check_decision())
+
+    def restored_backup():
+        # The recovered current state holds the higher epoch, so the old signatures are worth nothing.
+        with patch.dict(state, readiness_epoch=state["readiness_epoch"] + 1):
+            invalid(evaluate())
+            invalid(check_decision())
+
+    def relabelled():
+        signed_change(attestation, {"subject": dict(attestation["subject"], lineage_id="fresh-installation")},
+                      seal, evaluate, register=True)
+        signed_change(attestation, {"readiness_profile_digest": digest("renamed policy")}, seal, evaluate, register=True)
+
+    def continuing_operation():
+        test.assertEqual(whole().reason, "NATIVE_PREREQUISITES_VALID")
+        with patch.dict(state, status="inactive"):
+            further = whole()
+        invalid(further)
+        test.assertEqual(further.supervision, "silent_veto")
+
     executable = {
         "R01": expired_history, "R03": scoped_requalification, "R05": migrated,
         "R06": missing_operation, "R07": lambda: changed_subject("software_digest", digest("upgrade")),
@@ -133,9 +158,12 @@ def check_readiness_lifecycle(test, *, verifier, evaluate, check_decision, reque
         "R09": unrelated_scope, "R10": copied_artifacts, "R11": unapproved_assessor,
         "R13": unregistered, "R16": unavailable, "R19": oldest_evidence, "R20": expiration,
         "R23": missing_operation, "R25": veto, "R29": policy_change,
+        "R12": one_challenge_one_assessment, "R15": revoked_after_the_check, "R17": restored_backup,
+        "R18": relabelled, "R21": continuing_operation,
     }
     vectors = json.loads(VECTORS.read_text())["vectors"]
-    test.assertEqual({case["id"].split("-", 1)[0] for case in vectors}, executable.keys() | DEPLOYMENT_CASES.keys())
+    assigned = [*executable, *DEPLOYMENT_CASES, *HISTORY_CASES]
+    test.assertCountEqual([case["id"].split("-", 1)[0] for case in vectors], assigned)
     for case in vectors:
         check = executable.get(case["id"].split("-", 1)[0])
         if check is not None:

@@ -43,15 +43,32 @@ All coverage is scoped to the behavior described.
 | outage-safety-v1 | exact | L/S/D | tagged_outage_safety, proof_expiry | Wheel O01–07, O13–14, O27, O29 ordinary checks. Model quorum and recheck the original proof. Verify actual caching, forwarding, safe transitions, effects and the O29 deployment matrix separately. Emergency remains outside scope. |
 | person-standing-v1 | exact | L/D | tagged_person_standing | Wheel 16 of 18 at Library boundaries. PS04 and PS11 require product evidence. |
 | por-friction-boundaries-v3 | exact | L/D | installed_standing | Wheel loops 18 boundaries. Recheck installed scoring with authenticated historical facts. |
-| readiness-lifecycle-v1 | exact | L/S/D | readiness + _v3_readiness_lifecycle.py | Wheel 16 of 30 at Basic/Standard. Remaining 14 need external schedules or empirical evidence. |
+| readiness-lifecycle-v1 | exact | L/S/D | readiness + _v3_readiness_lifecycle.py | Wheel 16 of 30 at Basic/Standard. Tests run 25 of 30, nine more than the wheel, four of them in official_history_cases. The other 5 need external schedules or empirical evidence. |
 | recognition-v1 | exact | L/D | recognition | Wheel RC01–03. Confirm governance evidence. |
 | request-binding-v1 | exact | L/S/D | request_association, proof_binding_digest_proposal | Wheel 63 cases, 70 associations and 2 known answers. Durable admission and cross-zone transport remain external. |
 | ros2-reference-v0.1 | exact | L/D | tagged_ros2 | Seven vectors run on the native envelope: decision, supervision, margin and known capacity. The test holds the open reference formulas. `tightenedAtMost` binds the provider that proposes a tighter speed. A ROS2 deployment claim needs separate evidence. |
 | software-substrate-execution-v1 | exact | L/S/D | tagged_software, readiness, software_source_contract | Wheel S01–56 across 40 evidence and restriction projections, 8 signed consumption cases, 5 signature and binding cases and 3 freshness checks. Calibration, live observation and enforcement remain external. |
-| trajectory-lifecycle-v3 | exact | L/D | tagged_trajectory_lifecycle, trajectory_state | Wheel 23 of 28. T06 runs against the installed profile. T10, T23–25 and T28 need lineage, atomic activation, membership, archive or stronger assurance evidence. Snapshot checks cannot establish durable recovery. |
+| trajectory-lifecycle-v3 | exact | L/D | tagged_trajectory_lifecycle, trajectory_state, official_history_cases | Wheel 23 of 28. Tests run all 28, T10, T23–25 and T28 for the Library's part only. Lineage, atomic activation, membership changes and the archive stay external. Snapshot checks cannot establish durable recovery. |
 | trajectory-signatures-v3 | exact | L/D | trajectory | Wheel verifies 2 signed Level 2 records. See lifecycle row for separate cutover checks. |
 | trust-proof-v3 | exact | L/S/D | tagged_installed_proof | Wheel 119 outcomes using configured fixture keys and modeled inventory. Actual provider trust remains external. |
 | zone-boundary-v1 | exact | L/D | tagged_zones, boundary | Wheel 5 projections. Actual resource scope and affected parties require authenticated providers. |
+
+## Cases that are not run
+
+The unit tests run every other case in these files that the Library can run. This
+list keeps a missing case from being mistaken for a passed one, and
+`test_v3_official_case_coverage` compares it with the tests. A case that runs
+covers the Library's part only: its calculation, check or refusal.
+
+| File | Cases not run | Why |
+|---|---|---|
+| `outage-safety-v1.json` | O08, O09, O10, O11, O12, O15, O16, O17, O18, O19, O20, O21, O22, O23, O24, O25, O26, O28, O30 | Emergency powers. This Library has none: a deployment that declares `emergency_policy` cannot be installed. |
+| `native-transport-v1.json` | `bare-v1-ambiguous`, `api-route-does-not-select-semantics`, `legacy-websocket-subprotocol`, `legacy-capability-list`, `unknown-transport-profile`, `unsupported-protobuf-request`, `unsupported-protobuf-response-only`, `future-protobuf-name-without-artifacts`, `failed-native-cannot-activate-legacy`, `legacy-route-isolated`, `renamed-protobuf-not-migration`, `migration-requires-fresh-evaluation` | Choosing a protocol for a connection. This Library has no network interface. |
+| `readiness-lifecycle-v1.json` | R14, R22, R24, R28, R30 | Oracle agreement, running an assessment safely, changing an emergency policy, and evidence that an assessment predicts anything. |
+| `hand-back-v1.json` | HB-01-002, HB-07-001, HB-07-003, HB-11-004 | Crash recovery, the place where a change is made, and what an agent can see. |
+| `person-standing-v1.json` | PS04, PS11 | Keeping standing out of employment reviews, and giving explanations to everyone. |
+| `human-privacy-lifecycle-v1.json` | P14 | Keeping a revocation after erasure, and approving a new enrollment. |
+| `oracle-consensus-v1.json` | all 32 | An Oracle mesh. A deployment that declares `oracle_consensus` cannot be installed, so the file is not included here. |
 
 ## Next work by owner
 

@@ -1,9 +1,8 @@
 """Trajectory lifecycle projections through the installed native verifier.
 
 The resolver models externally authenticated registry snapshots. A verified
-result carries integrity evidence only. T06, T10, T23–25 and T28 need external
-transition, provenance, atomic migration, membership, archive or stronger
-assurance evidence. T16 tests replay against a pinned activation, T17 the
+result carries integrity evidence only. T10, T23–25 and T28 run in
+test_v3_official_history_cases. T16 tests replay against a pinned activation, T17 the
 installed format floor and T26 a known migration. Durable registry behavior,
 restore, fresh enrollment and consensus remain deployment obligations.
 """
