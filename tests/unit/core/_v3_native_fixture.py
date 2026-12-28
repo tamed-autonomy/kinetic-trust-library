@@ -283,10 +283,9 @@ class NativeDeployment:
         from kinetic_trust_library.v3.core_projection import NativeCoreContext, project_classified_native_core
         from kinetic_trust_library.v3.demand_classification import InstalledDemandClassifier
         from kinetic_trust_library.v3.installed_demand import DemandVerificationFailure, InstalledDemandVerifier
-        from kinetic_trust_library.v3.installed_environment import AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier
         from kinetic_trust_library.v3.installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
         from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvidence
-        from tests.unit.core._v3_declaration_fixture import fixture_boundary, modeled_factors
+        from tests.unit.core._v3_declaration_fixture import fixture_boundary, read_sensors, sensor_configurations
 
         def current(name):
             changed = getattr(self, "live_" + name)
@@ -302,11 +301,6 @@ class NativeDeployment:
                 return tuple(AuthenticatedSoulResponse(name, soul_state, b"fixture-soul",
                                                        veto if soul_state == "veto" else None)
                              for name in required_frameworks)
-
-        class Environment:
-            def verify(self, *args, **kwargs):
-                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": modeled_factors(
-                    deployment["risk_factors"], stress)}), ("body.hardware.bmc_reachable",))
 
         class Standing:
             def verify(self, *args, **kwargs):
@@ -333,11 +327,11 @@ class NativeDeployment:
         context = NativeCoreContext(
             self.raw, rfc8785.dumps(operation), self.now, "sha256",
             repair_profile_bytes=self.zone.repair.profile_bytes, ambient_profile_bytes=self.zone.ambient.profile_bytes,
+            sensor_config_bytes=sensor_configurations(deployment),
             federation_profile_bytes=None if self.federation is None else self.federation.profile_bytes)
         core = project_classified_native_core(
             InstalledSoulVerifier(self.raw, Soul(), "sha256").evaluate(**facts), standing=standing,
-            environment=InstalledEnvironmentVerifier(
-                self.raw, Environment(), "sha256", ambient_verifier=self.zone.ambient).evaluate(b"fixture-environment", **facts),
+            environment=read_sensors(deployment, operation, self.now, stress, ambient_verifier=self.zone.ambient),
             context=context, demand=classified, boundary=fixture_boundary(deployment, operation, self.now))
         return core, standing, context, classified
 

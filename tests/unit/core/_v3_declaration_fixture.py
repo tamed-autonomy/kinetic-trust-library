@@ -14,10 +14,94 @@ def declare_sources(profile):
     return profile
 
 
-def modeled_factors(risk_factors,stress=0):
-    """Every signal reads its factor's stress, so each named method totals to it."""
-    return {name:{'signals':dict.fromkeys(config['signals'],stress.get(name,0) if type(stress) is dict else stress)}
-            for name,config in risk_factors.items()}
+def _attested(signal, profile):
+    """Tell whether the modeled source must normalize this signal itself."""
+    rule = profile.get('normalization', {}).get(signal)
+    return signal in profile.get('label_sets', {}) or rule is not None and rule['method'] != 'min-max'
+
+
+def _source_range(signal, profile):
+    rule = profile.get('normalization', {}).get(signal, {})
+    return rule.get('parameters', {}).get('source_range', [0, 1])
+
+
+def _populating(signal, profile):
+    return [name for name, feed in profile.get('feeds', {}).items() if signal in feed['populates']]
+
+
+def sensor_configurations(profile, change=None):
+    """Configure every declared feed of the five factors, polled each second."""
+    import rfc8785
+    configurations = []
+    for factor, declared in profile['risk_factors'].items():
+        signals, aggregation, feeds, slots = declared['signals'], declared['aggregation'], [], []
+        for signal, weight in zip(signals, aggregation.get('parameters', {}).get('weights', [1] * len(signals))):
+            for name in _populating(signal, profile):
+                low, high = _source_range(signal, profile)
+                feeds.append(dict(
+                    id=name, source='https://sensors.example/' + name, enabled=True, refresh_interval_ms=1000,
+                    **{key: value for key, value in profile['feeds'][name].items() if key != 'populates'},
+                    **{} if _attested(signal, profile) else {'normalization': {'min': low, 'max': high}}))
+            slots.append(dict(id=signal, weight=weight, alternatives=_populating(signal, profile)))
+        configurations.append(dict(dimension=factor, feeds=feeds, aggregation=aggregation['method'], aggregation_slots=slots))
+    if change is not None:
+        change({configuration['dimension']: configuration for configuration in configurations})
+    return tuple(rfc8785.dumps(configuration) for configuration in configurations)
+
+
+def modeled_factors(profile, stress=0, *, at_ms):
+    """Every feed reports its factor's stress on its own scale, so each method totals to it.
+
+    A stress of None is an answer without a value.
+    """
+    from decimal import Decimal
+    factors = {}
+    for factor, declared in profile['risk_factors'].items():
+        level, signals = stress.get(factor, 0) if type(stress) is dict else stress, {}
+        for signal in declared['signals']:
+            low, high = (Decimal(str(bound)) for bound in _source_range(signal, profile))
+            if _attested(signal, profile):
+                value = {'normalized': level}
+            else:
+                value = {'raw': None if level is None else float(low + Decimal(str(level)) * (high - low))}
+            names = _populating(signal, profile)
+            signals[signal] = dict(coverage_complete=True, denominator=1, equivalent_backups=names[1:], readings={
+                name: dict(value, observation_id=':'.join((factor, signal, name)), observed_at_ms=at_ms,
+                           authenticated=True, new_response=True, independence_confirmed=True) for name in names})
+        factors[factor] = {'signals': signals}
+    return factors
+
+
+class ModeledSensors:
+    """A source whose feeds all answer now. Tests edit what it returns through change."""
+    absent = False
+
+    def __init__(self, profile, stress=0, change=None):
+        self.profile, self.stress = profile, stress
+        if change is not None:
+            self.change = change
+
+    def change(self, factors):
+        pass
+
+    def verify(self, evidence, *, evaluated_at_ms, **kwargs):
+        import rfc8785
+        from kinetic_trust_library.v3.installed_environment import AuthenticatedEnvironmentEvidence
+        factors = {} if self.absent else modeled_factors(self.profile, self.stress, at_ms=evaluated_at_ms)
+        self.change(factors)
+        used = {signal for declared in self.profile['risk_factors'].values() for signal in declared['signals']}
+        return AuthenticatedEnvironmentEvidence(
+            rfc8785.dumps({'factors': factors}), tuple(sorted(used & set(self.profile.get('label_sets', {})))))
+
+
+def read_sensors(profile, operation, now, source=0, *, algorithm='sha256', evidence=b'modeled sensors', **policies):
+    """Assess the modeled environment at one second, from a stress level or a source."""
+    import rfc8785
+    from kinetic_trust_library.v3.installed_environment import InstalledEnvironmentVerifier
+    adapter = source if hasattr(source, 'verify') else ModeledSensors(profile, source)
+    return InstalledEnvironmentVerifier(
+        rfc8785.dumps(profile), adapter, algorithm, sensor_configurations(profile), **policies,
+    ).evaluate(evidence, actual_operation=operation, evaluated_at=now, evaluated_at_ms=now * 1000, clock_healthy=True)
 
 
 def rebind_valid_supplier(vectors):

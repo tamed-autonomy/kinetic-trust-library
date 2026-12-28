@@ -118,4 +118,4 @@ class DeploymentDeclarationTests(unittest.TestCase):
         class Source:
             def verify(self,*args,**kwargs):raise AssertionError('invalid declaration reached Source')
         with self.assertRaisesRegex(ValidationError,'normalization'):
-            InstalledEnvironmentVerifier(rfc8785.dumps(p),Source(),'sha256')
+            InstalledEnvironmentVerifier(rfc8785.dumps(p),Source(),'sha256',())

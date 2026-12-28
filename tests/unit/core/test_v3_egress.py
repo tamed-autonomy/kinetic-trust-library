@@ -15,7 +15,6 @@ def fixture(*, nested=None):
     import rfc8785
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from kinetic_trust_library.v3.installed_soul import InstalledSoulVerifier,AuthenticatedSoulResponse
-    from kinetic_trust_library.v3.installed_environment import InstalledEnvironmentVerifier,AuthenticatedEnvironmentEvidence
     from kinetic_trust_library.v3.installed_standing import InstalledStandingVerifier,AuthenticatedStandingEvidence
     from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
     from kinetic_trust_library.v3.demand_supplier import _digest
@@ -34,7 +33,7 @@ def fixture(*, nested=None):
     vectors=json.loads((root/"spec/proposals/demand-supplier-v1.json").read_text())
     profile,operation=vectors["deployment_profile"],vectors["operation"]
     operation=dict(operation,actor="agent:guarantor:7gen:optimized:a1b2c3d4")
-    from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
+    from tests.unit.core._v3_declaration_fixture import declare_sources,read_sensors,sensor_configurations
     from tests.unit.core._v3_declaration_fixture import complete_core_declaration,fixture_boundary
     complete_core_declaration(profile,operation)
     profile["enclosure"]=dict(reach=.5,attenuation_per_class_step=.5)
@@ -66,14 +65,11 @@ def fixture(*, nested=None):
     classes=[ring["enforcement_class"] for ring in inner_ingress["rings"]]
     class Soul:
         def query(self,*,required_frameworks,**kwargs):return tuple(AuthenticatedSoulResponse(f,"clear",b"modeled-clear") for f in required_frameworks)
-    class Environment:
-        def verify(self,*args,**kwargs):return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":
-            modeled_factors(profile["risk_factors"],outer_risk)}),("body.hardware.bmc_reachable",))
     class Standing:
         def verify(self,*args,**kwargs):return AuthenticatedStandingEvidence(rfc8785.dumps(dict(subject=operation["actor"],generation=7,
             identity_assurance_level=3,trajectory_length=20000,por_contribution=70,peer_score=0,maximum_adversity_friction=.9,crisis_exposure=True,additional_ceilings={})))
     soul=InstalledSoulVerifier(raw,Soul(),"sha256").evaluate(actual_operation=operation,evaluated_at=1030)
-    environment=InstalledEnvironmentVerifier(raw,Environment(),"sha256").evaluate(b"modeled-enclosure-environment",actual_operation=operation,evaluated_at=1030)
+    environment=read_sensors(profile,operation,1030,outer_risk)
     from tests.unit.core._v3_sponsor_obligations import obligations_policy
     standing=InstalledStandingVerifier(raw,Standing(),"sha256",
         sponsor_obligations_verifier=obligations_policy((),deployment=json.loads(raw),zone=outer)).evaluate(b"modeled-standing",roots=roots,actual_operation=operation,evaluated_at=1030)
@@ -92,7 +88,8 @@ def fixture(*, nested=None):
     class Enclosure:
         def resolve(self,**kwargs):return AuthenticatedEnclosureEvidence(rfc8785.dumps(enc_body),b"modeled-current-outer-topology")
     enclosure=InstalledEnclosureVerifier(raw,rfc8785.dumps(enc_profile),Enclosure(),"sha256").evaluate(actual_operation=operation,evaluated_at=1030,clock_healthy=True)
-    context=NativeCoreContext(raw,rfc8785.dumps(operation),1030,"sha256",rfc8785.dumps(enc_profile))
+    context=NativeCoreContext(raw,rfc8785.dumps(operation),1030,"sha256",rfc8785.dumps(enc_profile),
+        sensor_config_bytes=sensor_configurations(profile))
     core=project_classified_native_core(soul,standing=standing,environment=environment,context=context,demand=demand,enclosure=enclosure,
         boundary=fixture_boundary(profile,operation,1030,zone=outer,parent_zone=parent))
     metadata=dict(iss="https://outer.example.com",aud=operation["audience"],jti="fresh-egress",exp=1037,zone=outer,advancement_floor=0,ingress_path=outer_ingress["receipts"])

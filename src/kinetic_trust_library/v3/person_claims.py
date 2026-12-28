@@ -10,6 +10,7 @@ from kinetic_trust_library.errors import ValidationError
 from .installed_person_standing import PersonStandingAssessment
 from .installed_soul import NativeSoulAssessment
 from .installed_environment import NativeEnvironmentAssessment
+from .sensor_config import same_configurations
 from .boundary import BoundaryAssessment
 from .core_risk import assess_five_factor_risk
 from .wire_precision import finite_or_floor,project_wire_trust,wire_bound,wire_ceiling,wire_floor,wire_number
@@ -31,6 +32,7 @@ class NativePersonClaimsSource:
     algorithm: str
     boundary: BoundaryAssessment | None = None
     no_credit_reason: str = "missing"
+    sensor_config_bytes: tuple[bytes, ...] | None = None
 
     def __post_init__(self):
         if (type(self.deployment_profile_bytes) is not bytes or type(self.assertion_metadata_bytes) is not bytes
@@ -59,6 +61,8 @@ class NativePersonClaimsSource:
         e=self.environment
         if e is not None and (e.deployment_digest!=deployment or e.operation_digest!=operation or e.evaluated_at!=now or e.ambient is not None):
             raise ValidationError("person environment differs from current scope or selects an unsupported supplemental composition")
+        if e is not None and not same_configurations(e.sensor_config_bytes,self.sensor_config_bytes):
+            raise ValidationError("person environment was not read under the selected sensor configurations")
         if ("boundary" in dp)!=(self.boundary is not None):raise ValidationError("person proof must select its actual declared boundary")
         b=self.boundary
         if b is not None and (type(b) is not BoundaryAssessment or not b.allowed or b.deployment_digest!=deployment

@@ -11,7 +11,8 @@ from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
 
 
-def _weights(aggregation, count):
+def factor_weights(aggregation: dict, count: int) -> list[Fraction]:
+    """Return one positive weight for each signal, in declared order."""
     method, parameters = aggregation.get("method"), aggregation.get("parameters", {})
     if method not in ("weighted_average", "max", "min"):
         raise ValidationError("factor aggregation method is not one this Library can calculate")
@@ -29,16 +30,16 @@ def _weights(aggregation, count):
 
 def validate_factor_aggregation(aggregation: dict, signal_count: int) -> None:
     """Refuse a declaration that has no defined total."""
-    _weights(aggregation, signal_count)
+    factor_weights(aggregation, signal_count)
 
 
 def aggregate_factor(aggregation: dict, values: tuple) -> Fraction:
     """Return the exact total of the complete signal values, in declared order."""
-    weights = _weights(aggregation, len(values))
+    weights = factor_weights(aggregation, len(values))
     readings = [Fraction(as_decimal(value, name="signal", minimum=0, maximum=1)) for value in values]
     if aggregation["method"] != "weighted_average":
         return max(readings) if aggregation["method"] == "max" else min(readings)
     return sum((w * r for w, r in zip(weights, readings)), Fraction(0)) / sum(weights)
 
 
-__all__ = ["aggregate_factor", "validate_factor_aggregation"]
+__all__ = ["aggregate_factor", "factor_weights", "validate_factor_aggregation"]

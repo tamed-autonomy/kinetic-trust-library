@@ -119,7 +119,6 @@ class BoundaryTests(unittest.TestCase):
         import rfc8785
         from tests.unit.core.test_v3_egress import fixture
         from kinetic_trust_library.v3.installed_soul import InstalledSoulVerifier,AuthenticatedSoulResponse
-        from kinetic_trust_library.v3.installed_environment import InstalledEnvironmentVerifier,AuthenticatedEnvironmentEvidence
         from kinetic_trust_library.v3.installed_standing import InstalledStandingVerifier,AuthenticatedStandingEvidence
         from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
         from kinetic_trust_library.v3.installed_demand import InstalledDemandVerifier,DemandVerificationFailure
@@ -133,10 +132,7 @@ class BoundaryTests(unittest.TestCase):
         raw=rfc8785.dumps(p)
         class Soul:
             def query(self,*,required_frameworks,**kwargs):return tuple(AuthenticatedSoulResponse(name,"clear",b"modeled-clear") for name in required_frameworks)
-        from tests.unit.core._v3_declaration_fixture import modeled_factors
-        class Environment:
-            def verify(self,*args,**kwargs):return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":
-                modeled_factors(p["risk_factors"],.4)}),("body.hardware.bmc_reachable",))
+        from tests.unit.core._v3_declaration_fixture import read_sensors,sensor_configurations
         class Standing:
             def verify(self,*args,**kwargs):return AuthenticatedStandingEvidence(original.standing.authenticated_body_bytes)
         class Demand:
@@ -144,7 +140,7 @@ class BoundaryTests(unittest.TestCase):
         roots=select_assessed_roots((),context_bytes=rfc8785.dumps(dict(subject=op["actor"],subject_profile="software",generation=7,
             lineage="guarantor",hop_bound=p["external_root"]["hop_bound"],deployment_digest=_digest(p,"sha256"))),evaluated_at=1030,algorithm="sha256")
         soul=InstalledSoulVerifier(raw,Soul(),"sha256").evaluate(actual_operation=op,evaluated_at=1030)
-        environment=InstalledEnvironmentVerifier(raw,Environment(),"sha256").evaluate(b"modeled",actual_operation=op,evaluated_at=1030)
+        environment=read_sensors(p,op,1030,.4)
         from tests.unit.core._v3_sponsor_obligations import obligations_policy
         standing=InstalledStandingVerifier(raw,Standing(),"sha256",
             sponsor_obligations_verifier=obligations_policy((),deployment=json.loads(raw),zone="zone-1")).evaluate(b"modeled",roots=roots,actual_operation=op,evaluated_at=1030)
@@ -156,7 +152,7 @@ class BoundaryTests(unittest.TestCase):
             def classify(self,*args,criticality,**kwargs):return 10+criticality*10
         demand=InstalledDemandClassifier(raw,Classifier(),"sha256",original.core.classified_demand.classifier_profile_bytes).classify(
             demand_evidence,actual_operation=op,evaluated_at=1030)
-        context=NativeCoreContext(raw,rfc8785.dumps(op),1030,"sha256")
+        context=NativeCoreContext(raw,rfc8785.dumps(op),1030,"sha256",sensor_config_bytes=sensor_configurations(p))
         boundary=v.evaluate(actual_operation=op,evaluated_at=1030,clock_healthy=True)
         core=project_classified_native_core(soul,standing=standing,environment=environment,context=context,demand=demand,boundary=boundary)
         self.assertIs(core.boundary_assessment,boundary)

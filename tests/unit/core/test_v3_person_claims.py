@@ -11,9 +11,8 @@ def fixture(declared_boundary=False,enclosure=None,ceilings=()):
     import rfc8785
     from tests.unit.core.test_v3_installed_person_standing import fixture as standing_fixture
     from kinetic_trust_library.v3.installed_soul import InstalledSoulVerifier,AuthenticatedSoulResponse
-    from kinetic_trust_library.v3.installed_environment import InstalledEnvironmentVerifier,AuthenticatedEnvironmentEvidence
     dp=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-v1.json").read_text())["deployment_profile"]
-    from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
+    from tests.unit.core._v3_declaration_fixture import ModeledSensors,declare_sources,read_sensors,sensor_configurations
     declare_sources(dp)
     dp["peer_share"]=0;dp["external_root"]["hop_bound"]=4
     if enclosure is not None:dp["enclosure"]=enclosure
@@ -26,18 +25,15 @@ def fixture(declared_boundary=False,enclosure=None,ceilings=()):
         state="clear"
         def query(self,*,required_frameworks,**kwargs):return tuple(AuthenticatedSoulResponse(framework,self.state,b"modeled authenticated Soul response",
             rfc8785.dumps(dict(soul=1,constraint_type="ocap",authority="urn:authority:person")) if self.state=="veto" else None) for framework in required_frameworks)
-    class Environment:
-        absent=False;stress=.25
-        def verify(self,*args,**kwargs):return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":
-            {} if self.absent else modeled_factors(dp["risk_factors"],self.stress)}),("body.hardware.bmc_reachable",))
-    sa=Soul();ea=Environment();sv=InstalledSoulVerifier(raw,sa,"sha256");ev=InstalledEnvironmentVerifier(raw,ea,"sha256")
+    sa=Soul();ea=ModeledSensors(dp,.25);sv=InstalledSoulVerifier(raw,sa,"sha256")
     standing=f["v"].evaluate(roots=f["roots"],actual_operation=f["op"],evaluated_at=f["now"],clock_healthy=True)
     metadata=dict(iss="https://oracle.example.com",aud=f["op"]["audience"],jti="person:proof:a",exp=f["now"]+2,zone="zone:blue")
     def source():
         from kinetic_trust_library.v3.person_claims import NativePersonClaimsSource
         soul=sv.evaluate(actual_operation=f["op"],evaluated_at=f["now"])
-        environment=None if sa.state!="clear" else ev.evaluate(b"person environment",actual_operation=f["op"],evaluated_at=f["now"])
-        return NativePersonClaimsSource(raw,standing,soul,environment,rfc8785.dumps(metadata),"sha256",boundary=f.get("boundary"))
+        environment=None if sa.state!="clear" else read_sensors(dp,f["op"],f["now"],ea)
+        return NativePersonClaimsSource(raw,standing,soul,environment,rfc8785.dumps(metadata),"sha256",boundary=f.get("boundary"),
+            sensor_config_bytes=sensor_configurations(dp))
     f.update(source=source,soul=sa,environment=ea,metadata=metadata,standing=standing)
     return f
 

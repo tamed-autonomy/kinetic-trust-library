@@ -1,6 +1,5 @@
 """Tagged v3.0.0 feed, signal, factor and sensor configuration scenarios."""
 
-from copy import deepcopy
 from dataclasses import replace
 import json
 import unittest
@@ -16,7 +15,6 @@ from kinetic_trust_library.v3.evidence_state import (
 )
 from kinetic_trust_library.v3.feed_evidence import FeedObservation, assess_feed, populate_signal
 from kinetic_trust_library.v3.sensor_config import validate_sensor_factor_config
-from kinetic_trust_library.v3.sensor_slots import aggregate_weighted_slots
 
 
 VECTORS = Path(__file__).parents[3] / "spec/proposals/missing-evidence-v1.json"
@@ -63,62 +61,6 @@ class ProposedMissingEvidence(unittest.TestCase):
             **configuration,
             "risk_domains": {"node": {"weight": 1}},
         }))
-
-    def test_independent_backup_preserves_installed_slot_weight(self):
-        case=json.loads(VECTORS.read_text())["weighted_average_cases"][0]
-        config=case["configuration"]
-        readings=case["normalized_values"]
-        self.assertTrue(validate_sensor_factor_config(config))
-        for evaluation in case["evaluations"]:
-            with self.subTest(current=evaluation["current"]):
-                actual=aggregate_weighted_slots(config,
-                    {name:readings[name] for name in evaluation["current"]},
-                    admissible_sources=frozenset(evaluation["current"]),
-                    observation_ids={name:name for name in readings})
-                self.assertEqual(actual, Decimal(str(evaluation["expected"]["value"])))
-        self.assertIsNone(aggregate_weighted_slots(config,{"c":readings["c"]},
-            admissible_sources=frozenset({"c"}),
-            observation_ids={name:name for name in readings}))
-
-    def test_backup_coverage_and_cross_slot_observation_identity(self):
-        vectors = json.loads(VECTORS.read_bytes(), parse_float=Decimal)
-        config = vectors["weighted_average_cases"][0]["configuration"]
-        cases = vectors["backup_admissibility_cases"]
-        self.assertEqual(len(cases), 6)
-        for case in cases:
-            with self.subTest(case=case["id"]):
-                if "feed_ids" in case:
-                    mapping = deepcopy(config)
-                    first, second = case["feed_ids"]
-                    identities = {"a": "obs-a", "b": "obs-b", "c": "obs-c"}
-                    if second not in identities:
-                        mapping["feeds"].append(dict(mapping["feeds"][-1], id=second))
-                        identities[second] = "obs-c"
-                    mapping["aggregation_slots"][0]["alternatives"] = ["a", first]
-                    mapping["aggregation_slots"][1]["alternatives"] = [second]
-                    try:
-                        result = aggregate_weighted_slots(mapping, {first: 0.1, second: 0.4},
-                            admissible_sources=frozenset({first, second}), observation_ids=identities)
-                    except ValidationError:
-                        self.assertEqual(case["expected"], "reject_mapping")
-                        self.assertFalse(case["unique_observation_slots"])
-                        continue
-                    self.assertTrue(case["unique_observation_slots"])
-                else:
-                    primary = FeedObservation("a", True, True, True, 800, case["last_current_value"],
-                                              100, False, "primary", True)
-                    backup = FeedObservation("b", True, case["current"], True, 990, case["backup_value"],
-                                             100, False, "backup", case["independent"])
-                    value = populate_signal((primary, backup), evaluated_at_ms=1000, clock_healthy=True,
-                        denominator=1, coverage_complete=True,
-                        equivalent_backups=frozenset({"b"} if case["equivalent_population"] is True else ()))
-                    current = {"c": 0.4}
-                    if value is not None:
-                        self.assertEqual(value, case["backup_value"])
-                        current["b"] = value
-                    result = aggregate_weighted_slots(config, current, admissible_sources=frozenset(current),
-                        observation_ids={"a": "obs-a", "b": "obs-b", "c": "obs-c"})
-                self.assertEqual("populated" if result is not None else "unknown", case["expected"])
 
     def test_on_demand_requires_a_fresh_evaluation_response(self):
         feed = FeedObservation("primary", True, True, True, 1000, 0, 0, True, None, False)

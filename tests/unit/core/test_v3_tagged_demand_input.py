@@ -15,12 +15,12 @@ from kinetic_trust_library.v3.demand_operation import digest_demand_operation
 from kinetic_trust_library.v3.demand_supplier import _digest
 from kinetic_trust_library.v3.deployment_declaration import validate_deployment_declaration
 from kinetic_trust_library.v3.installed_demand import InstalledDemandVerifier
-from kinetic_trust_library.v3.installed_environment import AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier
 from kinetic_trust_library.v3.installed_root import AuthenticatedRootInstrument, InstalledRootVerifier
 from kinetic_trust_library.v3.installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
 from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
 from kinetic_trust_library.v3.native_envelope import project_native_envelope
-from tests.unit.core._v3_declaration_fixture import complete_core_declaration, fixture_boundary, modeled_factors, rebind_valid_supplier
+from tests.unit.core._v3_declaration_fixture import (
+    complete_core_declaration, fixture_boundary, read_sensors, rebind_valid_supplier, sensor_configurations)
 from tests.unit.core.test_v3_installed_demand_verifier import FixtureAdapter, VECTORS
 
 
@@ -166,11 +166,6 @@ class TaggedDemandInputTests(unittest.TestCase):
                     maximum_adversity_friction=0.9, crisis_exposure=True, additional_ceilings={},
                 )))
 
-        class Environment:
-            def verify(self, *args, **kwargs):
-                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":
-                    modeled_factors(profile["risk_factors"], normalized)}), ("body.hardware.bmc_reachable",))
-
         class Soul:
             def query(self, *, required_frameworks, **kwargs):
                 return tuple(AuthenticatedSoulResponse(name, "clear", b"tagged fixture") for name in required_frameworks)
@@ -181,8 +176,9 @@ class TaggedDemandInputTests(unittest.TestCase):
         roots = select_assessed_roots((candidate,), context_bytes=context, evaluated_at=now, algorithm="sha256")
         facts = dict(actual_operation=operation, evaluated_at=now)
         standing = InstalledStandingVerifier(raw_profile, Standing(), "sha256").evaluate(b"standing", roots=roots, **facts)
-        environment = InstalledEnvironmentVerifier(raw_profile, Environment(), "sha256").evaluate(b"environment", **facts)
+        environment = read_sensors(profile, operation, now, normalized)
         soul = InstalledSoulVerifier(raw_profile, Soul(), "sha256").evaluate(**facts)
         return project_classified_native_core(soul, standing=standing, environment=environment, demand=demand,
-            context=NativeCoreContext(raw_profile, rfc8785.dumps(operation), now, "sha256"),
+            context=NativeCoreContext(raw_profile, rfc8785.dumps(operation), now, "sha256",
+                                      sensor_config_bytes=sensor_configurations(profile)),
             boundary=fixture_boundary(profile, operation, now))

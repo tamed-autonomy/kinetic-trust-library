@@ -47,7 +47,9 @@ from .installed_person_standing import (
 )
 
 # What the environment allows: sensors, breaches, Soul and demand.
-from .installed_environment import AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier
+from .installed_environment import (
+    AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier, read_aggregation_statistic,
+)
 from .installed_ambient_repair import AuthenticatedAmbientContext, InstalledAmbientRepairVerifier
 from .installed_repair import HARD_ENTRIES, AuthenticatedRepairContext, InstalledRepairVerifier
 from .soul import SoulGateState
@@ -238,13 +240,14 @@ __all__ = (
     "AuthenticatedPersonStandingContext", "InstalledPersonStandingVerifier",
     # What the environment allows: sensors, breaches, Soul and demand.
     "AuthenticatedEnvironmentEvidence", "InstalledEnvironmentVerifier",
-    "AuthenticatedAmbientContext", "InstalledAmbientRepairVerifier", "HARD_ENTRIES",
-    "AuthenticatedRepairContext", "InstalledRepairVerifier", "SoulGateState",
-    "AuthenticatedHibernationState", "HibernationState", "advance_hibernation",
-    "AuthenticatedSoulResponse", "InstalledSoulVerifier", "AuthenticatedDemandEvidence",
-    "DemandVerificationAdapter", "DemandVerificationFailure", "InstalledDemandVerifier",
-    "DemandClassificationAdapter", "InstalledDemandClassifier",
-    "AuthenticatedNormativeDemandContext", "InstalledNormativeDemandVerifier",
+    "read_aggregation_statistic", "AuthenticatedAmbientContext",
+    "InstalledAmbientRepairVerifier", "HARD_ENTRIES", "AuthenticatedRepairContext",
+    "InstalledRepairVerifier", "SoulGateState", "AuthenticatedHibernationState",
+    "HibernationState", "advance_hibernation", "AuthenticatedSoulResponse",
+    "InstalledSoulVerifier", "AuthenticatedDemandEvidence", "DemandVerificationAdapter",
+    "DemandVerificationFailure", "InstalledDemandVerifier", "DemandClassificationAdapter",
+    "InstalledDemandClassifier", "AuthenticatedNormativeDemandContext",
+    "InstalledNormativeDemandVerifier",
     # Zones: boundaries, enclosure, crossings and federation.
     "AuthenticatedBoundaryContext", "InstalledBoundaryVerifier",
     "AuthenticatedEnclosureEvidence", "EnclosureUnavailable", "InstalledEnclosureVerifier",

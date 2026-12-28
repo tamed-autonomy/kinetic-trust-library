@@ -404,8 +404,9 @@ class TaggedHandBackTests(unittest.TestCase):
                     body = record["body"] if record["expires_at"] > evaluated_at else {"factors": {}}
                 return AuthenticatedEnvironmentEvidence(rfc8785.dumps(body), core.environment_assessment.label_set_dependencies)
 
-        verifier = InstalledEnvironmentVerifier(context.deployment_profile_bytes, Adapter(), context.algorithm)
-        env = verifier.evaluate(signature + feed, actual_operation=op, evaluated_at=now)
+        verifier = InstalledEnvironmentVerifier(context.deployment_profile_bytes, Adapter(), context.algorithm, context.sensor_config_bytes)
+        env = verifier.evaluate(signature + feed, actual_operation=op, evaluated_at=now,
+                                evaluated_at_ms=now * 1000, clock_healthy=True)
         result = project_classified_native_core(core.soul_assessment, standing=source.standing, environment=env,
             context=context, demand=core.classified_demand, enclosure=core.enclosure_assessment, boundary=core.boundary_assessment)
         if case == "08-001":

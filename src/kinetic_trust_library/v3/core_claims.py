@@ -11,6 +11,7 @@ from kinetic_trust_library._decimal import as_decimal
 from .core_projection import NativeCoreContext, NativeCoreProjection
 from .installed_standing import NativeStandingAssessment
 from .native_proof_profile import RootProofBinding, native_schema_bundle
+from .sensor_config import same_configurations
 from .trust_proof_json import _parse_jcs_object
 from .demand_supplier import _digest
 from .demand_operation import digest_demand_operation
@@ -61,6 +62,9 @@ class NativeCoreClaimsSource:
             raise ValidationError("Core proof cannot omit, contradict or outlive federation admission evidence")
         ambient=None if self.core.environment_assessment is None else self.core.environment_assessment.ambient
         if self.core.risk is not None:
+            environment=self.core.environment_assessment
+            if environment is None or not same_configurations(environment.sensor_config_bytes,self.context.sensor_config_bytes):
+                raise ValidationError("Core claims disagree on the selected sensor configurations")
             if (self.context.ambient_profile_bytes is not None)!=(ambient is not None):
                 raise ValidationError("Core claims disagree on ambient profile selection")
             if ambient is not None and (ambient.profile_bytes!=self.context.ambient_profile_bytes
