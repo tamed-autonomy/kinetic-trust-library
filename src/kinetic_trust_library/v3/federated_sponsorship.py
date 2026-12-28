@@ -17,7 +17,7 @@ from .ambient_repair import ratio
 from .federation import InstalledFederationVerifier
 from .federation_terms import profile_terms,agreement_terms,name,identifiers
 from .sponsorship_capital import BondCapital,project_sponsor_capital
-from .sponsorship_repair import _profile as repair_profile,sponsorship_counts_eligible
+from .sponsorship_repair import _profile as repair_profile,accountable_roots,sponsorship_counts_eligible
 
 SPONSOR_CREDIT_PREFIX="federated_sponsor_credit."
 
@@ -161,6 +161,7 @@ class InstalledFederatedSponsorshipVerifier:
                 or state["body_digest"]!=_digest(body,self.algorithm) or body.get("kind")!="sponsorship_bond"
                 or state["subject"]!=context.get("subject") or state["subject"]!=body.get("subject") or state["sponsor"]!=body.get("issuer")
                 or state["bond_id"]!=body.get("id") or any(not name(state[key]) for key in ("root","sponsor","subject","bond_id","home_zone"))
+                or state["root"] not in accountable_roots(body)
                 or state["receiving_zone"]!=profile["receiving_zone"] or state["home_zone"]==state["receiving_zone"]
                 or not _time(state["checked_at"]) or state["checked_at"]!=evaluated_at or not _time(state["expires_at"]) or state["expires_at"]<=evaluated_at
                 or not _time(state["opened_at"]) or not _time(body.get("start_time")) or not _time(body.get("end_time"))

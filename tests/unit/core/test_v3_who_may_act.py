@@ -211,7 +211,7 @@ class SponsorTests(unittest.TestCase):
 
     def test_an_ended_bond_that_the_sponsor_could_not_cover_establishes_no_sponsor(self):
         from kinetic_trust_library.v3.sponsorship_capital import BondCapital
-        for change in (dict(sponsor_commitments=(BondCapital("bond-0", 75, 0, 1, 800, 3000),)),
+        for change in (dict(sponsor_commitments=(BondCapital("bond-0", 75, 0, 1, 800, 3000, violated=False),)),
                        dict(sponsor_commitments=None), dict(sponsor_ial=1)):
             with self.subTest(**change):
                 installed = self.ended("expired")
@@ -227,6 +227,7 @@ class SponsorTests(unittest.TestCase):
         from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
         from kinetic_trust_library.v3.installed_root import AuthenticatedRootInstrument, InstalledRootVerifier
         from kinetic_trust_library.v3.native_proof_profile import RootProofBinding
+        from tests.unit.core._v3_breach_policy import breach_policy
         installed = self.sponsored()
 
         class Registry:
@@ -247,7 +248,9 @@ class SponsorTests(unittest.TestCase):
                 installed.instrument["end_time"], receiving_zone = end_time, change["receiving_zone"]
                 facts = dict(evaluated_at=1000, context_bytes=rfc8785.dumps(
                     dict(json.loads(installed.roots().context_bytes), **change)))
-                candidate = InstalledRootVerifier(Registry(), "sha256").evaluate(rfc8785.dumps(installed.instrument), **facts)
+                policy, _ = breach_policy(installed.instrument, deployment=installed.deployment, zone="zone:home")
+                candidate = InstalledRootVerifier(Registry(), "sha256", policy).evaluate(
+                    rfc8785.dumps(installed.instrument), **facts)
                 self.assertEqual(json.loads(candidate.projection_bytes).get("reason"), reason)
                 self.assertEqual(candidate.bond_terms_verified, bool(sponsors))
                 held = select_assessed_roots((candidate,), algorithm="sha256", **facts)

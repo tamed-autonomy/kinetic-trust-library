@@ -2,8 +2,11 @@
 import json
 
 
-def genesis_bond(record, *, now, algorithm="sha256"):
-    """Return an installed sponsorship policy and the bond evidence for one birth."""
+def genesis_bond(record, *, now, algorithm="sha256", **terms):
+    """Return an installed sponsorship policy and the bond evidence for one birth.
+
+    ``terms`` replace fields of the modeled bond.
+    """
     import rfc8785
     from kinetic_trust_library.v3._readiness_crypto import digest_bytes
     from kinetic_trust_library.v3.demand_supplier import _digest
@@ -13,7 +16,7 @@ def genesis_bond(record, *, now, algorithm="sha256"):
     _, state, context, bond, body, profile = fixture()
     born = int(_seconds(record["timestamp"]))
     deployment = dict(profile_id="genesis-sponsorship-test", version=1)
-    body.update(subject=record["agent_id"], start_time=born, end_time=born + 10)
+    body.update(subject=record["agent_id"], start_time=born, end_time=born + 10, **terms)
     context.update(subject=record["agent_id"], deployment_digest=_digest(deployment, algorithm),
                    sponsorship_repair_profile_digest=_digest(profile, algorithm))
     state.update(

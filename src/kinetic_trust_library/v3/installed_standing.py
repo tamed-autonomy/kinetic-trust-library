@@ -116,6 +116,8 @@ class InstalledStandingVerifier:
                 or root_context.get("subject_profile") != "software"
                 or root_context.get("hop_bound") != profile.get("external_root", {}).get("hop_bound")):
             raise ValidationError("root selection belongs to another standing context")
+        if roots.selected is not None:
+            roots.selected.require_breach_check()
         authenticated = self.adapter.verify(evidence, deployment_profile_bytes=self.deployment_profile_bytes,
                                             operation_bytes=operation_bytes, evaluated_at=evaluated_at,
                                             root_selection=roots)

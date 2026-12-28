@@ -51,7 +51,7 @@ class TrajectoryTests(unittest.TestCase):
                 state=dict(checked_at=1800000000,context=expected,head=t.head_binding(record),predecessor=None,predecessor_context=None,migration=None)
                 class Adapter:
                     def resolve(self,**kwargs):return AuthenticatedTrajectoryContext(rfc8785.dumps(state),rfc8785.dumps(keys),b"fixture-anchored-head",
-                        AuthenticatedGenesisSponsorship(record["record_hash"],bond,bond_context))
+                        AuthenticatedGenesisSponsorship(record["record_hash"],bond,bond_context,sponsor_ial=3,sponsor_commitments=()))
                 result=InstalledTrajectoryVerifier(rfc8785.dumps(expected),Adapter(),sponsorship_repair_verifier=policy).verify(rfc8785.dumps(record),now=1800000000,clock_healthy=True)
                 self.assertEqual(result.reason,"TRAJECTORY_INVALID" if kind=="Ed25519" else "TRAJECTORY_VERIFIED")
 
@@ -91,7 +91,7 @@ class TrajectoryTests(unittest.TestCase):
                     def resolve(self, **kwargs):
                         return AuthenticatedTrajectoryContext(
                             rfc8785.dumps(state), rfc8785.dumps(keys), b"modeled authenticated fixture head",
-                            AuthenticatedGenesisSponsorship(birth["record_hash"], bond, bond_context),
+                            AuthenticatedGenesisSponsorship(birth["record_hash"], bond, bond_context, sponsor_ial=3, sponsor_commitments=()),
                         )
 
                 verifier = InstalledTrajectoryVerifier(rfc8785.dumps(context), Adapter(), sponsorship_repair_verifier=policy)
@@ -141,7 +141,7 @@ class TrajectoryTests(unittest.TestCase):
                 if self.unavailable:raise TrajectoryStateUnavailable()
                 return AuthenticatedTrajectoryContext(rfc8785.dumps(state),rfc8785.dumps(keys),b"fixture-authenticated-commit-and-unique-head",
                     genesis_sponsorship=self.genesis_binding if self.bond is None else AuthenticatedGenesisSponsorship(
-                        (state["predecessor"] or state["head"])["record_hash"],self.bond,self.bond_context))
+                        (state["predecessor"] or state["head"])["record_hash"],self.bond,self.bond_context,sponsor_ial=3,sponsor_commitments=()))
         adapter=Adapter()
         verifier=InstalledTrajectoryVerifier(rfc8785.dumps(expected),adapter)
         def verify(record):return verifier.verify(rfc8785.dumps(record),now=now,clock_healthy=True)
@@ -163,7 +163,7 @@ class TrajectoryTests(unittest.TestCase):
         opening["zone_id"]=records[0]["zone_id"]
         verifier=replace(verifier,expected_context_bytes=rfc8785.dumps(expected),sponsorship_repair_verifier=sponsorship)
         self.assertEqual(verify(records[0]).reason,"TRAJECTORY_INVALID")
-        adapter.genesis_binding=AuthenticatedGenesisSponsorship(records[0]["record_hash"],bond_bytes,rfc8785.dumps(bond_context))
+        adapter.genesis_binding=AuthenticatedGenesisSponsorship(records[0]["record_hash"],bond_bytes,rfc8785.dumps(bond_context),sponsor_ial=3,sponsor_commitments=())
         result=verify(records[0])
         self.assertEqual(result.reason,"TRAJECTORY_VERIFIED")
         self.assertEqual(result.record_hash,records[0]["record_hash"])
@@ -193,11 +193,15 @@ class TrajectoryTests(unittest.TestCase):
         cross_state["current"]["commitments"][1]["expires_at"]=birth+2
         expected["federated_sponsorship_profile_digest"]=_digest(json.loads(cross.profile_bytes),"sha256")
         verifier=replace(original_verifier,expected_context_bytes=rfc8785.dumps(expected),federated_sponsorship_verifier=cross)
-        adapter.genesis_binding=AuthenticatedGenesisSponsorship(records[0]["record_hash"],cross_bond,cross_context)
+        adapter.genesis_binding=AuthenticatedGenesisSponsorship(records[0]["record_hash"],cross_bond,cross_context,sponsor_ial=3)
         historical=verify(records[0])
         self.assertEqual(historical.reason,"TRAJECTORY_VERIFIED")
         self.assertTrue(historical.genesis_federated_sponsorship.opening_valid)
         self.assertFalse(historical.genesis_federated_sponsorship.active)
+        established=adapter.genesis_binding
+        adapter.genesis_binding=replace(established,sponsor_ial=None)
+        self.assertEqual(verify(records[0]).reason,"TRAJECTORY_INVALID")
+        adapter.genesis_binding=established
         cross_state["current"]["severance_at"]=birth
         self.assertEqual(verify(records[0]).reason,"TRAJECTORY_INVALID")
         cross_state["current"]["severance_at"]=birth+1

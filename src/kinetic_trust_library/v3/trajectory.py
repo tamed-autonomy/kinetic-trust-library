@@ -13,6 +13,8 @@ from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
 from .trust_proof_json import _parse_jcs_object
 from .root_lifecycle import _time
+from .installed_root import RootVerificationFailure,_check_bond_parties,_posted_stake
+from .sponsorship_capital import BondCapital
 from .sponsorship_repair import InstalledSponsorshipRepairVerifier,SponsorshipRepairAssessment
 from .federated_sponsorship import InstalledFederatedSponsorshipVerifier,FederatedSponsorshipAssessment
 from .demand_supplier import _digest
@@ -34,6 +36,20 @@ class AuthenticatedGenesisSponsorship:
     record_hash: str
     bond_bytes: bytes
     context_bytes: bytes
+    # The sponsor as it stood when it posted the bond, with the meaning that
+    # AuthenticatedRootInstrument gives them. None means unestablished.
+    sponsor_ial: int | None = None
+    sponsor_commitments: tuple[BondCapital, ...] | None = None
+
+
+def _check_genesis_bond(bond,binding,*,check_inventory):
+    """Refuse a genesis from a bond that its sponsor could not have posted."""
+    from . import _trajectory_reference as t
+    try:
+        _check_bond_parties(bond,_parse_jcs_object(binding.context_bytes))
+        _posted_stake(bond,binding,check_inventory=check_inventory)
+    except (RootVerificationFailure,KeyError,TypeError,ValueError) as exc:
+        raise t.InvalidRecord("genesis bond was not valid as posted") from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,6 +337,7 @@ class InstalledTrajectoryVerifier:
                     if (not sponsorship.eligible or sponsorship.subject!=birth["agent_id"] or sponsorship.zone_id!=birth["zone_id"]
                             or sponsorship.opened_at>birth_time or not bond["start_time"]<=birth_time<bond["end_time"]):
                         raise t.InvalidRecord("genesis bond was not eligible at the actor's birth")
+                    _check_genesis_bond(bond,binding,check_inventory=True)
                     values["genesis_sponsorship"]=sponsorship
                 if self.federated_sponsorship_verifier is not None:
                     in_sponsorship_provider=True
@@ -331,6 +348,8 @@ class InstalledTrajectoryVerifier:
                     if (not cross.opening_valid or cross.subject!=birth["agent_id"] or cross.receiving_zone!=birth["zone_id"]
                             or cross.opened_at>birth_time or not bond["start_time"]<=birth_time<min(bond["end_time"],cross.ends_at)):
                         raise t.InvalidRecord("cross-zone genesis bond was not eligible at the actor's birth")
+                    # The cross-zone policy checks its own inventory.
+                    _check_genesis_bond(bond,binding,check_inventory=False)
                     values["genesis_federated_sponsorship"]=cross
             elif not sponsorship_selected and source.genesis_sponsorship is not None:
                 raise t.InvalidRecord("genesis sponsorship source cannot select an uninstalled policy")

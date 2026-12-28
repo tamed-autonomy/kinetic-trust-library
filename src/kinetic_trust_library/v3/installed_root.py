@@ -10,6 +10,7 @@ from decimal import Decimal, Context, localcontext
 import hashlib
 from fractions import Fraction
 from kinetic_trust_library._decimal import as_decimal
+from kinetic_trust_library.agent_identity import validate_agent_uri
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from .root_lifecycle import RootLifecycleEvent, project_root_lifecycle, _time
 from .root_projection import validate_root_projection
@@ -18,6 +19,7 @@ from .sponsorship_repair import InstalledSponsorshipRepairVerifier,SponsorshipRe
 from .federated_sponsorship import InstalledFederatedSponsorshipVerifier,FederatedSponsorshipAssessment
 from .demand_supplier import _digest
 from .execution_observation import _name
+from .person_standing import _person
 from .sponsorship_capital import BondCapital, calculate_person_stake, calculate_sponsor_stake, project_sponsor_capital
 
 
@@ -60,6 +62,15 @@ class RootAssessment:
     def __init__(self, *args, **kwargs):
         raise TypeError("RootAssessment is derived by an installed root verifier")
 
+    def require_breach_check(self) -> None:
+        """Refuse credit from a bond whose root's breaches nobody counted.
+
+        KTP-REPAIR 5.2 makes a bond void that a root opens over its breach limit.
+        """
+        if (_parse_jcs_object(self.projection_bytes)["kind"] == "sponsorship_bond"
+                and self.sponsorship_repair is None and self.federated_sponsorship is None):
+            raise ValidationError("SPONSORSHIP_BREACH_POLICY_REQUIRED")
+
 
 def _posted_stake(body, authenticated, *, check_inventory):
     """Return the stake percentage and the exact amount that a bond posted."""
@@ -79,10 +90,25 @@ def _posted_stake(body, authenticated, *, check_inventory):
     return stake, amount
 
 
+def _may_sponsor(issuer) -> bool:
+    """Tell whether an identifier names a person or an agent at the Guarantor stage.
+
+    KTP-IDENTITY 8.3 starts that stage at generation 7 and lets no other agent
+    sponsor. The adapter authenticates that the sponsor really is at it.
+    """
+    if _person(issuer):
+        return True
+    try:
+        _, stage, generation, _, _ = validate_agent_uri(issuer).split(":")
+    except ValidationError:
+        return False
+    return stage == "guarantor" and int(generation[:-3]) >= 7
+
+
 def _check_bond_parties(body, context):
     """Refuse a bond that this sponsor cannot post or this subject cannot use."""
     issuer, generation = body["issuer"], context.get("generation")
-    if type(issuer) is not str or not issuer or issuer == body["subject"]:
+    if not _may_sponsor(issuer) or issuer == body["subject"]:
         raise RootVerificationFailure("invalid_instrument")
     person_sponsor, root = issuer.startswith("person:"), body.get("root_person")
     undeclared = body.get("chain_length") is None or body.get("terminator") is None
@@ -156,10 +182,11 @@ class InstalledRootVerifier:
                 if (not federated.opening_valid or federated.home_zone != authenticated.issuer_zone
                         or federated.authenticated_bond_body_bytes != authenticated.body_bytes):
                     return False
-            if opening is not None:
-                repair = repair or opening.evaluate(evidence, clock_healthy=True, **facts)
-                return repair.eligible and repair.authenticated_bond_body_bytes == authenticated.body_bytes
-            return True
+            if opening is None:
+                # Only the cross-zone policy counts the root's breaches itself.
+                return cross_zone is not None
+            repair = repair or opening.evaluate(evidence, clock_healthy=True, **facts)
+            return repair.eligible and repair.authenticated_bond_body_bytes == authenticated.body_bytes
         except (RootVerificationFailure, ValidationError, ProofFormatError, KeyError, TypeError, ValueError):
             return False
 

@@ -324,8 +324,8 @@ class TaggedFederationTests(unittest.TestCase):
         from kinetic_trust_library.v3.federated_sponsorship import receiver_collateral
         given, expected = self.cases["FD24"]
         sponsor = given["sponsor"]
-        bonds = (BondCapital("prior", sponsor["existingBondsStake"], 0, 1, 800, 1200),
-                 BondCapital("new", given["bond"]["stake"], 0, 1, 900, 1100))
+        bonds = (BondCapital("prior", sponsor["existingBondsStake"], 0, 1, 800, 1200, violated=False),
+                 BondCapital("new", given["bond"]["stake"], 0, 1, 900, 1100, violated=False))
         home = project_sponsor_capital(sponsor_base=sponsor["E_base"], bonds=bonds, now=900)
         self.assertFalse(home.overcommitted)
         self.assertEqual(home.available_base, expected["sponsorAvailableE_base"])
@@ -393,8 +393,8 @@ class TaggedFederationTests(unittest.TestCase):
     def test_fd30_root_limit_and_breach_exposure(self):
         from kinetic_trust_library.v3.installed_repair import HARD_ENTRIES
         given, expected = self.cases["FD30"]
-        state, _, evaluate = sponsored(given)
-        state["root"] = given["sponsor"]["root"]
+        state, body, evaluate = sponsored(given)
+        state["root"] = body["root_person"] = given["sponsor"]["root"]
         zone, facts = next(iter(given["records"].items()))
         entries = {key:dict(hard=True, count_limit=1, declared_capacity=2, act_of="actor") for key in HARD_ENTRIES}
         entries["ordinary"] = dict(hard=False, count_limit=3, declared_capacity=3, act_of="actor")

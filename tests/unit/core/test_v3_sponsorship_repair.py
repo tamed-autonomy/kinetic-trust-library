@@ -21,7 +21,7 @@ def fixture():
     context=dict(subject=body["subject"],subject_profile="software",generation=0,lineage="sponsored",hop_bound=4,
         deployment_digest=_digest(dp,"sha256"),sponsorship_repair_profile_digest=_digest(profile,"sha256"))
     state=dict(deployment_digest=_digest(dp,"sha256"),profile_digest=_digest(profile,"sha256"),context_digest=_digest(context,"sha256"),
-        instrument_digest=digest_bytes(raw,2),body_digest=_digest(body,"sha256"),root=body["issuer"],subject=body["subject"],bond_id=body["id"],
+        instrument_digest=digest_bytes(raw,2),body_digest=_digest(body,"sha256"),root=body["root_person"],subject=body["subject"],bond_id=body["id"],
         opened_at=1800000000,checked_at=1800000004,expires_at=1800000007,zone_id="zone:alpha",opening_anchor_verified=True,
         counts={name:0 for name in profile["entry_classes"]},blocked_classes=[],aggregate_blocked=False,hard_blocked=False)
     class Source:
