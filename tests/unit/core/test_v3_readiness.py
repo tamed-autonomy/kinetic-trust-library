@@ -622,6 +622,12 @@ class ReadinessTests(unittest.TestCase):
         self.assertEqual(cleared.expires_at,1006)
         from tests.unit.core._v3_software_consumption_checks import check_consumption
         check_consumption(self,native,combined,operation,deployment,(reservation_verifier,reservation_state,state,boundary_state))
+        from tests.unit.core._v3_supervised_use_checks import check_supervised_use
+        def supervised(policy,**evidence):
+            return replace(native,supervision_verifier=policy).verify(actual_bytes,association_bytes,ordinary_compact,
+                decision_bytes=rfc8785.dumps(decision),attestation_bytes=rfc8785.dumps(attestation),
+                invocation_evidence=b"fixture-actual-invocation",now=1000,clock_healthy=True,geometry_body_bytes=rfc8785.dumps(geometry),**evidence)
+        check_supervised_use(self,supervised,operation,deployment,(state,boundary_state))
         from tests.unit.core._v3_soul_stop_checks import check_soul_stop
         check_soul_stop(self,native,operation,deployment,actual_bytes,association_bytes,ordinary,ordinary_key,private,decision,attestation,geometry)
         from tests.unit.core._v3_capacity_stop_checks import check_capacity_stop
@@ -1301,7 +1307,7 @@ class ReadinessTests(unittest.TestCase):
         geometry["consumer_result"]["supervision"]="assisted"
         geometry["consumer_result"]["tightenedConstraints"]["ceilings"][0]["max"]=5
         tightened=whole()
-        self.assertEqual(tightened.supervision,"assisted")
+        self.assertEqual((tightened.reason,tightened.supervision),("SUPERVISION_POLICY_REQUIRED","assisted"))
         self.assertEqual(json.loads(tightened.tightened_constraints_bytes)["ceilings"][0]["max"],5)
         geometry.pop("consumer_result");geometry["gates"]["consumer"]="not_evaluated"
         geometry["capacity"]["capacityKnown"]=False

@@ -20,6 +20,7 @@ from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes
 from .execution_observation import _name
 from .root_lifecycle import _time
+from .supervision_evidence import SUPERVISION_KINDS
 from .supervision_rails import LEVELS
 
 
@@ -116,6 +117,9 @@ class InstalledSoftwareConsumptionVerifier:
         if (cv.relational_commit_verifier is not None or cv.reissue_verifier is not None
                 or any(getattr(nv,n) is not None for n in ("federation_verifier","normative_demand_verifier"))):
             raise ValidationError("this software adapter does not bind the complete artifacts of supplemental native prerequisite families")
+        supervision=nv.supervision_verifier
+        if supervision is not None and _parse_jcs_object(supervision.profile_bytes)["participants"]!=ep["supervision_participants"]:
+            raise ValidationError("software evidence and supervision evidence must name the same supervisors")
 
     @property
     def signing_algorithms(self):
@@ -288,6 +292,10 @@ class InstalledSoftwareConsumptionVerifier:
         if any(s["requested_magnitudes"][k]>limit for k,limit in ceilings):
             return result("SOFTWARE_REVISED_OPERATION_REQUIRED",verified=True)
         if issuance_selection is not None:return result("SOFTWARE_ISSUANCE_PREPARED",verified=True)
+        # This decision may have raised the level after somebody agreed to a lower one.
+        supervised=native_result.supervision_evidence
+        if level in SUPERVISION_KINDS and (supervised is None or supervised.level!=level):
+            return result("SOFTWARE_SUPERVISION_REQUIRED",verified=True)
         # These are conditions for the actual Service transaction, never proof
         # of atomicity, dispatch, target effects, reservations or reconciliation.
         conditions=rfc8785.dumps(dict(consumer_profile_digest=_digest(_parse_jcs_object(self.profile_bytes),algorithm),
@@ -310,6 +318,10 @@ class InstalledSoftwareConsumptionVerifier:
                 decision_digest=raw_digest(native_result.human.decision_body_bytes),
                 current_context_digest=raw_digest(native_result.human.authenticated_context_bytes)),
             adjudication_gates=gate_conditions,
+            # Digests only: a statement can name a person.
+            supervision_evidence=None if supervised is None else dict(
+                level=supervised.level,statement_digests=[raw_digest(one.payload_bytes) for one in supervised.statements],
+                current_state_digest=raw_digest(supervised.authenticated_state_bytes)),
             native_graph_revalidation_required=True,
             evidence_frame=_parse_jcs_object(e.frame_bytes),evidence_digest=body["evidence_digest"],expires_at=expiry))
         return result("SOFTWARE_CONDITIONAL_CONSUMPTION",verified=True,conditional=True)

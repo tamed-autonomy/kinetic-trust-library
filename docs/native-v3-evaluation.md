@@ -256,10 +256,11 @@ ceilings at the same or lower maxima and cannot lower supervision.
 `NATIVE_PREREQUISITES_VALID` means these independently installed prerequisites
 were verified for this invocation and snapshot. It is not execution permission.
 Readiness failure returns `silent_veto` while retaining verified constraints;
-record mismatch stops before readiness lookup. The service still establishes
-remaining ordinary authorization, applicable human approval/supervision,
-execution budgets and target semantics, and atomically fences source state with
-protected effects. No positive cached result permits continuing after lost
+record mismatch stops before readiness lookup. A level between `stable` and
+`silent_veto` is valid only with [evidence that the supervision took
+place](#evidence-that-supervision-took-place). The service still establishes
+remaining ordinary authorization, execution budgets and target semantics, and
+atomically fences source state with protected effects. No positive cached result permits continuing after lost
 conditions or expiry.
 
 ### Source outages
@@ -309,8 +310,9 @@ A Level 2 readiness decision verifier needs a 2-of-3 threshold policy and a
 Level 3 verifier needs 3-of-5 and hybrid signatures. Construction fails without
 them.
 
-Adjudication, boundary, federation and normative demand policies depend on what
-the deployment declares. `NativeEvaluationResult.checks_not_installed` names each
+Adjudication, boundary, federation, normative demand and supervision policies
+depend on what the deployment declares. Without a supervision policy, an action
+at a middle level ends with `SUPERVISION_POLICY_REQUIRED`. `NativeEvaluationResult.checks_not_installed` names each
 policy the deployment left out, including on a valid result.
 `PersonStandingAssessment.identity_ceiling_applied` and
 `TrajectoryVerificationResult.continuity_checked` report the same kind of gap.
@@ -1160,6 +1162,93 @@ alone is insufficient when that issuer answers multiple gates. The fixture
 binds that digest in its signed protected header; this is an unsafe test
 profile, not a new interoperable wire requirement. Deployments must supply
 their declared domain separation and authority verification.
+
+### Evidence that supervision took place
+
+KTP-ENFORCE lets an action proceed only after the returned supervision
+requirements are satisfied. `v3.supervision_evidence.InstalledSupervisionVerifier`
+checks that they were, for one exact action:
+
+| Level | What must be presented |
+| --- | --- |
+| `stable` | Nothing. |
+| `metacognitive` | A `self_check` statement by the acting agent, under the key that the action's proof of possession uses. |
+| `assisted` | A `consensus` statement by every participant declared for `assisted`. |
+| `regulated` | An `approval` statement by every participant declared for `regulated`. |
+| `silent_veto` | Nothing opens it. |
+
+The RFC names these three acts but gives no form for the evidence. **The form
+described here is this package's choice**, not a wire format of the RFC.
+
+Install `deployment_profile_bytes`, `profile_bytes`, a `context_source`, a
+`statement_adapter` and the digest `algorithm`. The closed profile holds `id`,
+`version`, `zone_id`, `deployment_digest`, `participants` (as in the software
+evidence profile), `maximum_statement_seconds`, `human_operation`,
+`monitoring_scope`, `response_authority` and `conflict_policy_id`. When a person
+is a participant, `human_operation` names the act of supervising and
+`human_verifier` is required. Otherwise both are `None`/`null`.
+
+`context_source.resolve(deployment_profile_bytes=, profile_bytes=, operation_bytes=,
+level=, evaluated_at=)` returns `AuthenticatedSupervisionContext(state_bytes,
+evidence_bytes)` or raises `SupervisionUnavailable`. The closed state holds
+`deployment_digest`, `profile_digest`, `level`, `checked_at`, `expires_at`,
+`participants`, `operation_digest`, `actor`, `cnf_jkt`, `grant_digest` and
+`topology_epoch`. `participants` must list exactly those whom the level asks, each
+with `authorized: true` and `independent: true`. It is empty for a self-check. The
+source applies the conflict policy, so it decides whether the requester may
+supervise, and whether the possession key was really proved.
+
+`statement_adapter.verify(raw, participant_id=, deployment_profile_bytes=,
+profile_bytes=, authenticated_context_bytes=, evaluated_at=)` checks the signature
+and the signer's role. It returns `AuthenticatedSupervisionStatement(payload_bytes,
+evidence_bytes, key_id, participant_id, profile_digest)`, or raises
+`SupervisionInvalid`. The closed payload holds `kind`, `participant_id`,
+`favorable`, `level`, `zone_id`, `iat`, `exp`, `jti`, `operation_digest`, `actor`,
+`cnf_jkt`, `grant_digest` and `topology_epoch`. The Library compares every member
+with the current state, so an approval of another action, key, grant or topology is
+worth nothing.
+
+Install it as `supervision_verifier` on `InstalledNativeEvaluationVerifier` and
+pass `supervision_statements`, a tuple of (participant, bytes) pairs, to `verify`.
+For persons, pass their eligibility claims as `supervision_human_claims`.
+`minimum_supervision` asks for a stricter level than the geometry gives, for
+example because a policy of the product wants an approval.
+
+| Reason | Meaning |
+| --- | --- |
+| `SUPERVISION_POLICY_REQUIRED` | The action needs supervision and no policy is installed. |
+| `SUPERVISION_REQUIRED` | A valid statement is missing, or a person is not eligible to supervise. |
+| `SUPERVISION_REFUSED` | A participant said no. |
+| `SUPERVISION_UNAVAILABLE` | Nobody independent can supervise at this level, or the current facts cannot be read. |
+
+Each of these refusals keeps the level, so the caller knows what to obtain. The
+check runs last: a veto, a readiness failure or an adjudication gate is reported
+first. The result ends no later than the first statement does.
+
+These rules are also this package's choice, because the RFC is silent:
+
+- **Everyone declared for the level must agree.** One refusal decides, even when
+  another statement is missing.
+- **Levels do not stand in for each other.** An approval does not answer
+  `assisted`, and a consensus does not answer `regulated`.
+- **An agent never supervises itself above `metacognitive`.** A level with no
+  declared participant stays closed. Two participants may not share a key.
+- **`maximum_statement_seconds` limits how long an approval lasts.**
+- **A person must be eligible to supervise.** The eligibility is checked for the
+  operation `human_operation`, with the person as actor and the parameters `level`,
+  `operation` and `parameters` of the action they approve.
+- **A self-check is weak evidence.** It shows that the agent looked again, not that
+  its answer is right.
+
+`verify` consumes the request ID, so a second `verify` for the same request is a
+replay. Work out the level from the geometry first, collect the statements, and
+then call `verify` once. `revalidate_existing` asks for the statements again: it
+reuses those presented earlier unless new ones are passed, checks them against the
+current state, and never lowers the level. An approval that has ended or was
+withdrawn therefore stops continuing use.
+
+This check covers what software does. What a person does themself has its own path,
+which does not ask for supervision evidence yet.
 
 ### Evaluation-scoped supervision rails
 

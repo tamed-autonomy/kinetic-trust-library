@@ -119,7 +119,7 @@ def check_declaration_installation(test, level, evaluator):
 
 
 def evaluate_signed_case(evaluator, actual, geometry, compact, decision, attestation, *,
-                         request_bytes=None, invalid_capacity_token=None):
+                         request_bytes=None, invalid_capacity_token=None, supervision_statements=()):
     """Bind invocation, geometry, proof and threshold participation for one case."""
     import hashlib
     import os
@@ -182,16 +182,18 @@ def evaluate_signed_case(evaluator, actual, geometry, compact, decision, attesta
     return installed.verify(actual_bytes if request_bytes is None else request_bytes,
         rfc8785.dumps(association), compact,
         decision_bytes=decision, attestation_bytes=attestation, invocation_evidence=b"case-specific-fixture",
-        now=1000, clock_healthy=True, geometry_body_bytes=geometry_bytes)
+        now=1000, clock_healthy=True, geometry_body_bytes=geometry_bytes, supervision_statements=supervision_statements)
 
 
 def check_capacity_cases(test, level, evaluator, actual_bytes, geometry, claims, sign_proof,
                          sign_decision, decision, attestation, software):
     import hashlib
+    from dataclasses import replace
 
     import rfc8785
     from kinetic_trust_library import NativeEnvelopeThresholds, ValidationError, project_comparable_envelope
     from kinetic_trust_library.v3.deployment_declaration import validate_deployment_declaration
+    from tests.unit.core._v3_supervision_fixture import Supervising
 
     spec = Path(__file__).parents[3] / "spec/proposals"
     shapes = json.loads((spec / "decision-geometry-v1.json").read_text())["bodies"]
@@ -294,6 +296,19 @@ def check_capacity_cases(test, level, evaluator, actual_bytes, geometry, claims,
                 term = next(item for item in candidate["inputs"] if item["name"] == "prior_supervision")
                 term["value"] = prior
                 result = evaluate_signed_case(evaluator, actual, candidate, compact, sidecar, attestation)
+                if "executionWithoutRequiredReview" in expected:
+                    # Without the review the action stays closed; with it, the same action opens.
+                    test.assertIs(expected["executionWithoutRequiredReview"], False)
+                    test.assertEqual((result.reason, result.supervision), ("SUPERVISION_POLICY_REQUIRED", projection.supervision))
+                    reviewed = Supervising(
+                        {name: value for name, value in actual.items() if name not in ("version", "demand", "classification_profile")},
+                        json.loads(evaluator.readiness_verifier.readiness_verifier.deployment_profile_bytes),
+                        algorithm=evaluator.association_verifier.algorithm)
+                    policy = replace(evaluator, supervision_verifier=reviewed.verifier)
+                    result = evaluate_signed_case(policy, actual, candidate, compact, sidecar, attestation)
+                    test.assertEqual(result.reason, "SUPERVISION_REQUIRED")
+                    result = evaluate_signed_case(policy, actual, candidate, compact, sidecar, attestation,
+                                                  supervision_statements=reviewed.statements(projection.supervision))
                 if expected.get("executionPermitted") is True or "minimumSupervision" in expected:
                     test.assertEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
                     if "minimumSupervision" in expected:

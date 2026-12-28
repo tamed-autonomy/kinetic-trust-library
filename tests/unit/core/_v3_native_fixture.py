@@ -127,6 +127,8 @@ class NativeDeployment:
         self.breach_policy = True  # Whether the breach rule is checked for a bond's root.
         self.human = None
         self.human_claims = None
+        self.supervision = None  # Who supervises a middle level; nobody by default.
+        self.supervision_evidence = {}  # What the caller of the evaluation adds about supervision.
 
     def attest(self):
         """Model a current external attestation at full strength."""
@@ -499,7 +501,8 @@ class NativeDeployment:
             boundary_verifier=InstalledBoundaryVerifier(self.raw, Boundary(), "sha256"),
             repair_verifier=self.zone.repair, ambient_verifier=self.zone.ambient,
             federation_verifier=self.federation, software_source=Software(), zone_mass=self.zone_mass_policy(),
-            human_verifier=self.human, software_requesters=self.software_requesters, hibernation_source=hibernation)
+            human_verifier=self.human, software_requesters=self.software_requesters, hibernation_source=hibernation,
+            supervision_verifier=None if self.supervision is None else self.supervision.verifier)
         if change_policy is not None:
             policy = change_policy(policy)
         association = rfc8785.dumps(dict(
@@ -510,4 +513,4 @@ class NativeDeployment:
         return policy.verify(
             request_bytes, association, compact, decision_bytes=rfc8785.dumps(decide(compact)),
             attestation_bytes=attestation, invocation_evidence=b"fixture-invocation", now=self.now, clock_healthy=True,
-            geometry_body_bytes=body, human_claims_bytes=self.human_claims)
+            geometry_body_bytes=body, human_claims_bytes=self.human_claims, **self.supervision_evidence)

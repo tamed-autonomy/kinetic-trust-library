@@ -17,6 +17,7 @@ from .root_lifecycle import _time
 from .software_restrictions import software_magnitudes
 from .native_envelope import NativeEnvelopeThresholds,check_declared_margins
 from .supervision_rails import LEVELS
+from .supervision_evidence import check_supervision_participants
 
 
 SOURCE_UNITS={"resource_pressure":"ratio","control_latency":"milliseconds","operation_assessment":"ratio-pair",
@@ -134,24 +135,13 @@ def _history(events,authority,now):
 def _installed_semantics(p):
     if type(p['observation_time_resolution_ms']) is not int or p['observation_time_resolution_ms']!=1000:
         raise ValidationError('selected software evidence profile requires declared one-second observation ticks')
-    operations=p['operation_classes'];repair=p['repair_dependent_classes'];domains=p['novelty_domains'];participants=p['supervision_participants']
+    operations=p['operation_classes'];repair=p['repair_dependent_classes'];domains=p['novelty_domains']
     if (type(operations) is not dict or not operations or any(not _name(k) or not _name(v) for k,v in operations.items())
             or type(repair) is not list or any(not _name(v) for v in repair) or len(set(repair))!=len(repair)
             or not set(repair)<=set(operations.values()) or type(domains) is not dict
-            or not set(domains)<=set(operations.values()) or any(not _name(v) for v in domains.values())
-            or type(participants) is not dict or set(participants)!={'assisted','regulated'}):
-        raise ValidationError('software operation, repair, novelty and participant policies must be installed explicitly')
-    for level,required in participants.items():
-        if type(required) is not list or len(required)>64:
-            raise ValidationError('bounded required supervision participants must be declared')
-        ids=[]
-        for participant in required:
-            if (type(participant) is not dict or set(participant)!={'id','kind','capability'} or not _name(participant['id'])
-                    or participant['kind'] not in ('human','automated')
-                    or participant['capability']!=('consensus' if level=='assisted' else 'approval')):
-                raise ValidationError('each supervisor requires its eligible identity, kind and level capability')
-            ids.append(participant['id'])
-        if len(ids)!=len(set(ids)):raise ValidationError('required supervision participants must be distinct')
+            or not set(domains)<=set(operations.values()) or any(not _name(v) for v in domains.values())):
+        raise ValidationError('software operation, repair and novelty policies must be installed explicitly')
+    check_supervision_participants(p['supervision_participants'])
 
 
 @dataclass(frozen=True,slots=True)

@@ -261,7 +261,7 @@ class EvidenceRefusalTests(unittest.TestCase):
         result = installed.evaluate()
         self.assertEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
         self.assertEqual(result.checks_not_installed, (
-            "adjudication", "federation", "human_eligibility", "normative_demand"))
+            "adjudication", "federation", "human_eligibility", "normative_demand", "supervision"))
         self.assertNotIn("federation", self.installed(federated=True).evaluate().checks_not_installed)
 
     def test_readiness_decision_bounds_the_result(self):

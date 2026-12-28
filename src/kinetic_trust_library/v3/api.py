@@ -126,6 +126,10 @@ from .adjudication import (
     AdjudicationInvalid, AdjudicationUnavailable, AuthenticatedAdjudicationContext,
     AuthenticatedAdjudicationPayload, InstalledAdjudicationVerifier,
 )
+from .supervision_evidence import (
+    AuthenticatedSupervisionContext, AuthenticatedSupervisionStatement,
+    InstalledSupervisionVerifier, SupervisionInvalid, SupervisionUnavailable,
+)
 from .supervision_rails import (
     AuthenticatedRailContext, AuthenticatedRailPayload, InstalledSupervisionRailVerifier,
 )
@@ -290,6 +294,8 @@ __all__ = (
     "ReadinessVerificationFailure", "InstalledReadinessDecisionVerifier", "AdjudicationInvalid",
     "AdjudicationUnavailable", "AuthenticatedAdjudicationContext",
     "AuthenticatedAdjudicationPayload", "InstalledAdjudicationVerifier",
+    "AuthenticatedSupervisionContext", "AuthenticatedSupervisionStatement",
+    "InstalledSupervisionVerifier", "SupervisionInvalid", "SupervisionUnavailable",
     "AuthenticatedRailContext", "AuthenticatedRailPayload", "InstalledSupervisionRailVerifier",
     "InstalledNativeEvaluationVerifier", "NativeEvaluationResult", "SoftwareEvaluationSource",
     # People.
