@@ -577,6 +577,26 @@ start the minute again, because that is the longest life of a Trust Proof. The
 RFC's optional two-point hysteresis at the other tier boundaries is not applied.
 This covers software only, as the RFC's text does.
 
+## Trust velocity
+
+Trust velocity (dE/dt) is the change of `e_trust` in points per second. A negative
+value means that conditions get worse. It is telemetry and never changes a decision.
+
+- **In a proof:** give `NativeCoreClaimsSource` the agent's last earlier score as
+  `previous_measurement`. The proof then carries `ktp.de_dt`. Take the score from
+  your own authenticated record of issued proofs: its `e_trust` and `iat`.
+- **In a refusal:** KTP-CORE 8.3 requires it when an action exceeds an agent's
+  capacity. Read `NativeEvaluationResult.trust_velocity`. It runs from the signed
+  score to the live one, or gives the proof's own value when there was no live one.
+- **Without a value:** a first proof, a proof with no score, and two scores of the
+  same second have none. Neither the proof nor the property invents a zero.
+- **A person** has no trust velocity.
+
+`calculate_trust_velocity` compares two scores of the same agent, zone and
+deployment only, and rounds down at the twelfth decimal place. The outward claims
+source for egress must not get a previous measurement, because that disclosure
+profile leaves telemetry out.
+
 ## Live proof keys and rotation
 
 An Oracle signing key may be valid for at most two calendar years: until the same
