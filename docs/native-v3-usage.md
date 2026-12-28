@@ -19,6 +19,10 @@ installed policy. That package's
 [list of duties](https://github.com/tamed-autonomy/kinetic-trust-service/blob/main/docs/duties.md)
 gathers them in one place.
 
+The [sample program](../examples/evaluate_one_action.py) installs a complete
+evaluator from these names alone and evaluates four actions. Its sources are
+modeled in memory: replace each of them with one of yours.
+
 ## Provisional Celestial calculations
 
 `kinetic_trust_library.v3.celestial_profile` offers pure validity projection,

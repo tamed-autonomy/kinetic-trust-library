@@ -28,6 +28,19 @@ class DeploymentDeclarationTests(unittest.TestCase):
         for patch in (dict(version=True),dict(version=1.5),dict(extra=True),dict(standing_decay_rate=2)):
             with self.subTest(patch=patch),self.assertRaises(ValidationError):self.validate(dict(p,**patch))
 
+    def test_an_error_names_the_member_and_never_its_value(self):
+        import rfc8785
+        from kinetic_trust_library.v3.deployment_declaration import validate_environment_declaration
+        cases=((lambda q:q.update(profile_id='urn:private:name'),'profile_id (pattern)'),
+            (lambda q:q.pop('boundary'),'the top level (without boundary)'),
+            (lambda q:q['risk_factors']['trust_trend'].update(weight=-1),'risk_factors/trust_trend/weight (exclusiveMinimum)'))
+        for change,where in cases:
+            q=fixture();change(q)
+            with self.subTest(where=where),self.assertRaises(ValidationError) as caught:self.validate(q)
+            self.assertEqual(str(caught.exception),'invalid complete native deployment declaration at '+where)
+        with self.assertRaises(ValidationError) as caught:validate_environment_declaration(q)
+        self.assertEqual(str(caught.exception),'invalid deployment risk_factors declaration at trust_trend/weight (exclusiveMinimum)')
+
     def test_merged_optional_enclosure_hand_back_and_feed_independence(self):
         p=fixture()
         p['enclosure']=dict(reach=0.5,attenuation_per_class_step=0.8)

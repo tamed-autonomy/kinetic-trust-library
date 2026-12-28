@@ -69,13 +69,22 @@ def required_label_signals(profile):
                      if signals[s][1] in ('enum','bool') or s in required)
 
 
+def _require_schema(validator,value,message):
+    """Refuse a value outside its schema. Name the member and the rule, never the value."""
+    from jsonschema.exceptions import best_match
+    error=best_match(validator.iter_errors(value))
+    if error is None:return
+    rule=error.validator
+    if rule=='required':rule='without '+next(name for name in error.validator_value if name not in error.instance)
+    raise ValidationError(f"{message} at {'/'.join(map(str,error.absolute_path)) or 'the top level'} ({rule})")
+
+
 def _check_section(profile,name):
     """Hold one declared section to the pinned deployment schema."""
     from jsonschema import Draft202012Validator
     schema=_resources()[0].schema
     component={'$defs':schema['$defs'],**schema['properties'][name]}
-    if not Draft202012Validator(component).is_valid(profile[name]):
-        raise ValidationError('invalid deployment '+name+' declaration')
+    _require_schema(Draft202012Validator(component),profile[name],'invalid deployment '+name+' declaration')
 
 
 def validate_hand_back_declaration(profile):
@@ -109,7 +118,7 @@ def validate_deployment_declaration(raw):
     if type(raw) is not bytes:raise ValidationError('installed deployment must be immutable JCS bytes')
     profile=_parse_jcs_object(raw)
     validator,_,_,_=_resources()
-    if not validator.is_valid(profile):raise ValidationError('invalid complete native deployment declaration')
+    _require_schema(validator,profile,'invalid complete native deployment declaration')
     # JSON Schema considers integral floats integers. Installed version and hop
     # controls are integer values, never booleans or floating representations.
     controls=[profile['version'],profile['external_root']['hop_bound'],profile['standing_policy']['version']]

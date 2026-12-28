@@ -103,6 +103,8 @@ print(result.margin, result.supervision)   # 0.4 metacognitive
 A module below `kinetic_trust_library.v3` can still change, so import from one
 only where the guides name it.
 
+- [Sample program](examples/evaluate_one_action.py): a complete evaluator for one
+  software action, with modeled sources. Start here to see what you must supply.
 - [Usage guide](docs/native-v3-usage.md): what to install, what each source must
   supply, and how to move from 2.1.
 - [Evaluation guide](docs/native-v3-evaluation.md): how one request is evaluated,
