@@ -35,6 +35,7 @@ from .trust_tier import ZONE_MASS_CEILING, software_trust_tier, tier_allows_acti
 from .wire_precision import wire_bound, wire_floor
 from .native_envelope import declared_supervision_floor
 from ._source_outage import consult
+from .execution_observation import _name
 
 _LEVELS=("stable","metacognitive","assisted","regulated","silent_veto")
 _SOUL_STOPS=("SOVEREIGNTY_CONSTRAINT","SOVEREIGNTY_UNDETERMINED")
@@ -72,6 +73,8 @@ class NativeEvaluationResult:
     normative_demand: NormativeDemandAssessment | None
     human: HumanEligibilityResult | None
     readiness_input_digests: tuple[str,str] | None
+    # Who answered a live Soul veto. Empty when no veto named its authority.
+    soul_authorities: tuple[str, ...]
 
     def __init__(self,*args,**kwargs):
         raise TypeError("native evaluation results are derived by an installed verifier")
@@ -255,6 +258,7 @@ class InstalledNativeEvaluationVerifier:
         federation=None
         normative_demand=None
         human=None
+        soul_authorities=()
         def result(reason,supervision="silent_veto",expiry=None):
             readiness_input_digests=None
             if readiness is not None:
@@ -267,7 +271,8 @@ class InstalledNativeEvaluationVerifier:
                 ("tightened_constraints_bytes",constraints),("canonical_geometry_bytes",raw),
                 ("association",association),("readiness",readiness),("expires_at",expiry),("adjudication",adjudication),
                 ("adjudications",adjudications),("boundary",boundary),("repair",repair),("ambient",ambient),("federation",federation),
-                ("normative_demand",normative_demand),("human",human),("readiness_input_digests",readiness_input_digests)):
+                ("normative_demand",normative_demand),("human",human),("readiness_input_digests",readiness_input_digests),
+                ("soul_authorities",soul_authorities)):
                 object.__setattr__(value,name,member)
             return value
         if association.reason!=("RB_BOUND" if existing_association is None else "RB_CURRENT"):return result(association.reason)
@@ -278,7 +283,9 @@ class InstalledNativeEvaluationVerifier:
         software=software_failure=None
         if _parse_jcs_object(association.proof_verification.authenticated_payload_bytes)["ktp"].get("subject_kind")=="software_agent":
             software,software_failure=self._read_software(actual,now)
-            if software_failure in _SOUL_STOPS:return result(software_failure)
+            if software_failure in _SOUL_STOPS:
+                soul_authorities=_vetoing_authorities(software)
+                return result(software_failure)
         if self.boundary_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
             boundary=consult("boundary",self.boundary_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
@@ -502,7 +509,8 @@ class InstalledNativeEvaluationVerifier:
     def _read_software(self, actual, now):
         """Consult the live source once and check its Soul reading.
 
-        Return ``(reading, None)`` when Soul is clear, else ``(None, reason)``.
+        Return ``(reading, None)`` when Soul is clear, ``(Soul assessment, reason)``
+        when Soul stops the action, else ``(None, reason)``.
         """
         if self.software_source is None:
             return None, "SOFTWARE_HISTORY_REQUIRED"
@@ -522,7 +530,7 @@ class InstalledNativeEvaluationVerifier:
                     or soul.deployment_digest != deployment_digest
                     or soul.evaluated_at != now):
                 return None, "SOFTWARE_CORE_BINDING"
-            return None, ("SOVEREIGNTY_CONSTRAINT" if core.soul.state is SoulGateState.VETO
+            return soul, ("SOVEREIGNTY_CONSTRAINT" if core.soul.state is SoulGateState.VETO
                           else "SOVEREIGNTY_UNDETERMINED")
         except (ValidationError, TypeError, ValueError, KeyError):
             return None, "SOFTWARE_CORE_BINDING"
@@ -573,6 +581,13 @@ class InstalledNativeEvaluationVerifier:
         except (ValidationError, TypeError, ValueError, KeyError):
             return "SOFTWARE_CORE_BINDING"
         return None
+
+
+def _vetoing_authorities(soul):
+    """Name each authority whose signed answer was a veto."""
+    named = (_parse_jcs_object(response.proof_claim_bytes).get("authority") for response in soul.responses
+             if response.state == "veto" and response.proof_claim_bytes is not None)
+    return tuple(sorted({name for name in named if _name(name)}))
 
 
 def _admission(federation):

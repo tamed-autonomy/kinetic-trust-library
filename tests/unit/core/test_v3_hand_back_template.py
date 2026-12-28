@@ -24,13 +24,14 @@ def fixture(operation=None,deployment=None,now=None,zone="zone-a"):
     t["repair"]["subject"]=op["actor"]
     contest=t["recourse"];contest["independent_of"]=[op["actor"],hs["operator"],*hs["operator_affiliates"],*hs["measurers"]]
     t["recourse"]=dict(system=contest,principal=deepcopy(contest),
-        sovereign=[dict(kind="closed_by_authority",ref="sovereign:protocol",authority="community:a",protocol="protocol:refusal")],
+        sovereign=[dict(kind="closed_by_authority",ref="sovereign:protocol",authority="community:a",protocol="protocol:refusal"),
+            dict(kind="closed_by_authority",ref="sovereign:protocol:b",authority="community:b",protocol="protocol:refusal")],
         undetermined=dict(kind="undetermined",ref="registry:consulted",registry="registry:authorities"))
     hs["lease"].update(subject=op["actor"],issued_at=hs["lease"]["issued_at"]+shift,template_digest=_digest(t,"sha256"))
     hb=replace(hb,deployment_profile_bytes=rfc8785.dumps(dp),profile_bytes=rfc8785.dumps(p))
     state={key:hs[key] for key in ("deployment_digest","profile_digest","operation_digest","subject","subject_profile","zone",
         "consequence_class","delegator","operator","operator_affiliates","measurers","template","checked_at","expires_at")}
-    state.update(registration_status="registered",required_sovereign_authorities=["community:a"])
+    state.update(registration_status="registered",required_sovereign_authorities=["community:a","community:b"])
     class Source:
         def resolve(self,**kw):return AuthenticatedTemplateContext(rfc8785.dumps(state),b"modeled actual original registered template/current authority/endpoint/recourse status")
     verifier=InstalledHandBackTemplateVerifier(hb,Source())

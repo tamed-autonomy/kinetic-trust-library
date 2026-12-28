@@ -1324,6 +1324,25 @@ affected parties, independent-party facts at the record date, actual ratificatio
 and changed definition, and the valid reconciliation records and their causal
 relationship to each pattern. This is a closed semantic adapter projection,
 not a new audit wire format or a mechanism for writing/ratifying amendments.
+
+`assess_forward_amendment` applies the RFC's conditions on constrained changes, as
+well as the charter's own approval threshold:
+
+| Classified effect | Condition |
+|---|---|
+| `reduce-transparency`, `reduce-governor-accountability` | At least 90% of the council approves |
+| `change-dispute-process` | `external_review`: `reviewer`, `proposal_digest`, `anchor`, `completed_at`. The reviewer is in `external_reviewers`. |
+| `increase-e-base-limits` | `impact_assessment`: `proposal_digest`, `anchor`, `completed_at` |
+
+Each record must name the proposal that was voted on and have an audit anchor of
+its own. The RFC does not say when the review must be complete. The Library asks for
+both records before the vote. A record completed in the same second as the vote does
+not count, because their order is unknown. The caller passes `external_reviewers`,
+the reviewers it has established as external. Nobody on the council may be listed.
+Without this list no review counts: a person off the council can still be an insider.
+An unmet condition gives `AMENDMENT_INVALID`, not
+`AMENDMENT_VOID`, and the old rule stands. The trusted provider still classifies
+the effect, so a change mislabelled `ordinary-change` is not detected here.
 An open rule yields an obligation rather than an invented automatic action
 veto. Full deployment policy must select both recovery and rule-repair evidence;
 the component options alone do not establish complete repair conformance.
@@ -1663,6 +1682,8 @@ subject itself, including on sovereign refusal. System/principal stops require
 an independent contest route, excluding agent, measurers, operator and affiliates.
 Sovereign Soul refusal requires the actual authority/protocol closure; an
 undetermined route names its consulted registry without inventing an authority.
+Clearance applies the same rule to the evaluation that issued the stop, as
+"Conditional Clear construction" below describes.
 Actual custody, registration, independence and authority resolution remain Source
 facts, not inferred from a syntactically valid address or reference.
 
@@ -1777,6 +1798,39 @@ would otherwise be stable. Known adverse state resolves through the independentl
 verified non-Clear path when its actual hand-back is available; otherwise an
 explicit `.hand_back_required` obligation remains and no valid clearance variant
 is constructed. Routine lease expiry uses only the validated Expired/reissue path.
+
+A registered stop must say which evaluation issued it. The clearance state carries
+this as `stop_evaluation` beside `adverse_stop`, and only then:
+
+| Member | Value |
+|---|---|
+| `proof_digest` | Digest of the complete Trust Proof of that evaluation |
+| `evaluated_at` | Its time in seconds, not after the stop's `issued_at` |
+| `soul_stop` | `"veto"`, `"undetermined"`, or null when Soul did not end it |
+| `soul_authorities` | Each authority that vetoed. Empty unless `soul_stop` is `"veto"`. |
+
+`originating_evaluation` in `v3.clearance` builds this value. Every stop resolver
+also puts it in `cause_bytes`, so a preparation Source only copies it to the registry.
+A resolver refuses the stop if the registry then holds anything else.
+Use null when no evaluation issued the stop. Only a `Revoked` stop can say so, because
+an `Exceeded` stop is by definition the result of an evaluation.
+The result is `CLEARANCE_STOP_EVALUATION` if the member is missing or malformed, if
+an `Exceeded` stop holds null, or if the member names this evaluation but disagrees
+with it. The same applies if it names an earlier evaluation of the same proof and
+denies the veto or the missing answer that the proof itself carries. If it names
+another proof, the Library cannot compare it: the registry must be right.
+
+After a veto, only an authority that vetoed may close the stop. After an unanswered
+Soul question, the stop must carry the undetermined route. Where Soul did not end the
+evaluation, no sovereign may close it. Anything else is `CLEARANCE_SOVEREIGN_STOP`,
+also in later evaluations. An unrelated stop keeps its own recourse, even one issued
+in the same second.
+
+The clearance profile may hold `soul_authority_bindings`, a map from the URI a veto
+names to the sovereign registered in the template. An authority that is not in the map
+matches only its own name. `InstalledNativeSoulStopResolver` needs the map and must
+hold the same one. The native result must be about the actual operation, else the
+result is `CLEARANCE_NATIVE_BINDING`. These members are a Library format.
 
 `ClearanceAssessment.conditional_clear` is a prerequisite projection, not an
 execution permit; `.action_permitted` remains false for every variant. Service

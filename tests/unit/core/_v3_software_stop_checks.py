@@ -16,6 +16,7 @@ def check_software_stop(test,consumer,cf,failed,operation,reservation):
             wire=cf["wire"];wire["reason"]="exceeded_permit_condition"
             cf["hand_back_state"].update(reason=wire["reason"],stop_origin="system")
             cf["state"]["adverse_stop"]=dict(id="audit:software-stop",kind="Exceeded",reason=wire["reason"],issued_at=wire["issued_at"],hand_back_digest=digest(wire))
+            cf["state"]["stop_evaluation"]=json.loads(kwargs["cause_bytes"])["stop_evaluation"]
             cf["records"]["hand_back"]=rfc8785.dumps(wire)
             return PreparedSoftwareStop(kwargs["cause_bytes"],"audit:software-stop",rfc8785.dumps(wire),b"modeled actual sealed software failure and durable stop")
     resolver=InstalledSoftwareStopResolver(checkpoint,rfc8785.dumps(sp),Preparation())
@@ -36,10 +37,10 @@ def check_software_stop(test,consumer,cf,failed,operation,reservation):
         with test.assertRaises(ValidationError):replace(resolver,preparation_source=Revokes()).evaluate(
             failed,actual_operation=operation,invocation_evidence=b"fixture-actual-invocation",evaluated_at=1000,clock_healthy=True)
     finally:
-        cf["state"]["lease"]["revoked"]=False;cf["state"]["adverse_stop"]=None;cf["records"]["hand_back"]=None
+        cf["state"]["lease"]["revoked"]=False;cf["state"]["adverse_stop"]=None;cf["state"].pop("stop_evaluation",None);cf["records"]["hand_back"]=None
     resolved=resolver.evaluate(failed,actual_operation=operation,invocation_evidence=b"fixture-actual-invocation",evaluated_at=1000,clock_healthy=True)
     test.assertEqual(resolved.clearance.kind,"Exceeded");test.assertFalse(resolved.action_permitted)
     test.assertEqual(json.loads(resolved.cause_bytes)["reason"],"exceeded_permit_condition")
     test.assertEqual(json.loads(resolved.preparation.hand_back_bytes)["recourse"],
         {k:cf["template_state"]["template"]["recourse"]["system"][k] for k in ("kind","ref")})
-    cf["state"]["adverse_stop"]=None;cf["records"]["hand_back"]=None
+    cf["state"]["adverse_stop"]=None;cf["state"].pop("stop_evaluation",None);cf["records"]["hand_back"]=None

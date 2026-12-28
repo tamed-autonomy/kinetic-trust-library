@@ -9,6 +9,7 @@ import hashlib
 from kinetic_trust_library.errors import ValidationError
 from .software_checkpoint import InstalledSoftwareCheckpointVerifier,SoftwareCheckpointAssessment
 from .software_consumption import SoftwareConsumptionAssessment,_current_conditions_withhold
+from .clearance import originating_evaluation
 from .native_stop_resolution import PreparedNativeStop as PreparedSoftwareStop,_prepare_registered_stop
 from .trust_proof_json import _parse_jcs_object
 from .demand_operation import canonical_demand_operation_bytes
@@ -81,6 +82,7 @@ class InstalledSoftwareStopResolver:
             repair_dependent=e.repair_dependent,available_supervision_levels=list(e.available_supervision_levels),
             unresolved_restrictions=list(e.unresolved_restrictions),template_digest=template.template_digest,
             grant_digest=_digest(state["lease"],algorithm),clearance_state_digest=_digest(state,algorithm),
+            stop_evaluation=originating_evaluation(native,algorithm=algorithm),
             proof_digest=digest_complete_proof(native.association.compact_proof,algorithm=algorithm),
             geometry_digest=_digest(_parse_jcs_object(native.canonical_geometry_bytes),algorithm),
             software_candidate_digest=raw_digest(prior.observed_decision_bytes),software_candidate_verified=current.verified,

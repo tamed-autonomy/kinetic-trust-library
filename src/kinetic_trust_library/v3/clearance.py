@@ -5,8 +5,10 @@ actual active-stop state. These are private SDK projections, not new RFC wire.
 Service still owns complete authorization, custody, atomic fencing and effects.
 """
 from dataclasses import dataclass
+from kinetic_trust_library._uri import validate_absolute_uri
 from kinetic_trust_library.errors import ValidationError
 from .native_evaluation import InstalledNativeEvaluationVerifier,NativeEvaluationResult
+from .hand_back import _instant
 from .hand_back_template import InstalledHandBackTemplateVerifier,HandBackTemplateAssessment
 from .non_clearance import InstalledNonClearanceVerifier,NonClearanceAssessment
 from .lease import LeaseProjection,project_lease
@@ -16,6 +18,7 @@ from .execution_observation import _name,_digest as is_digest
 from .trust_proof_json import _parse_jcs_object
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
+from .request_binding import digest_complete_proof
 from .supervision_rails import LEVELS
 from .reissue import InstalledHandBackReissueVerifier,HandBackReissueAssessment
 from .relational_commit import InstalledRelationalCommitVerifier,RelationalCommitAssessment
@@ -26,7 +29,7 @@ from ._source_outage import consult
 
 
 def _profile(p):
-    if (set(p)-{"reissue_profile_digest","relational_commit_profile_digest","authority_profile_digest","management_profile_digest","proof_expiry_profile_digest"}!={"id","version","zone","formula","non_clearance_profile_digest","relational_clear"}
+    if (set(p)-{"reissue_profile_digest","relational_commit_profile_digest","authority_profile_digest","management_profile_digest","proof_expiry_profile_digest","soul_authority_bindings"}!={"id","version","zone","formula","non_clearance_profile_digest","relational_clear"}
             or not _name(p["id"]) or not _name(p["zone"]) or not _time(p["version"]) or p["version"]==0
             or not is_digest(p["non_clearance_profile_digest"]) or p["formula"]!="native-template-lease-clearance-v1"
             or p["relational_clear"] not in ("unsupported","conditional-single-use-v1")
@@ -37,7 +40,81 @@ def _profile(p):
     if "authority_profile_digest" in p and not is_digest(p["authority_profile_digest"]):raise ValidationError("invalid selected authority audit digest")
     if "management_profile_digest" in p and not is_digest(p["management_profile_digest"]):raise ValidationError("invalid selected management digest")
     if "proof_expiry_profile_digest" in p and not is_digest(p["proof_expiry_profile_digest"]):raise ValidationError("invalid selected proof expiry digest")
+    if "soul_authority_bindings" in p:_authority_bindings(p["soul_authority_bindings"])
     return p
+
+
+def _authority_bindings(bindings):
+    """Check a map from the URI a Soul veto names to the sovereign registered for it."""
+    if type(bindings) is not dict or not bindings or any(not _name(v) for v in bindings.values()):
+        raise ValidationError("Soul authority bindings must name registered sovereigns")
+    for authority in bindings:validate_absolute_uri(authority,name="installed Soul authority")
+    return bindings
+
+
+def _signed_soul_stop(native_result):
+    """Return how the Soul claim inside this proof ends every evaluation of it, if it does."""
+    verified=native_result.association.proof_verification
+    raw=None if verified is None else verified.authenticated_payload_bytes
+    if raw is None:return None,()
+    claims=_parse_jcs_object(raw)["ktp"];soul=claims.get("soul")
+    if soul is None:return "undetermined",()
+    return ("veto",(soul["authority"],)) if soul["soul"]==1 else (None,())
+
+
+def originating_evaluation(native_result,*,algorithm):
+    """Identify this evaluation and say whether Soul ended it.
+
+    The stop registry keeps this with a stop as ``stop_evaluation``. The time of
+    a stop cannot replace it: an unrelated stop may share that second, and a
+    later check no longer does.
+    """
+    association=native_result.association;stop=None;authorities=()
+    if native_result.reason=="SOVEREIGNTY_CONSTRAINT":stop,authorities="veto",native_result.soul_authorities
+    elif native_result.reason=="SOVEREIGNTY_UNDETERMINED":stop="undetermined"
+    elif native_result.reason=="RB_GATE" and association.proof_reason in ("TP_VETO","TP_UNDETERMINED"):
+        # Unknown capacity also leaves the gate undetermined, with a clear Soul claim.
+        stop,authorities=_signed_soul_stop(native_result)
+    return dict(proof_digest=digest_complete_proof(association.compact_proof,algorithm=algorithm),
+        evaluated_at=native_result.checked_at,soul_stop=stop,soul_authorities=list(authorities))
+
+
+def _states_its_evaluation(stated,issued_at,native_result,algorithm):
+    """Check the form of a stop's evaluation, and its content where it is this evaluation."""
+    if (type(stated) is not dict or set(stated)!={"proof_digest","evaluated_at","soul_stop","soul_authorities"}
+            or not is_digest(stated["proof_digest"]) or not _time(stated["evaluated_at"]) or stated["evaluated_at"]>issued_at
+            or stated["soul_stop"] not in (None,"veto","undetermined") or type(stated["soul_authorities"]) is not list
+            or any(not _name(authority) for authority in stated["soul_authorities"])
+            or stated["soul_authorities"] and stated["soul_stop"]!="veto"):
+        return False
+    try:this=originating_evaluation(native_result,algorithm=algorithm)
+    except ValidationError:return True  # This proof cannot be named, so no stop can name it.
+    if stated["proof_digest"]!=this["proof_digest"]:return True
+    if stated["evaluated_at"]==this["evaluated_at"]:return stated==this
+    # The live answer may change between two evaluations of a proof. Its signed one cannot.
+    stop,authorities=_signed_soul_stop(native_result)
+    return stop is None or (stated["soul_stop"],stated["soul_authorities"])==(stop,list(authorities))
+
+
+def _recourse_fits(stated,wire,hand_back_state,bindings):
+    """Hand-back 4.3: a veto is closed by the authority that owns it, never offered for contest.
+
+    An unanswered question names the registry consulted and invents no authority.
+    """
+    kind=wire["recourse"]["kind"]
+    if stated["soul_stop"]=="veto":
+        owners={bindings.get(authority,authority) for authority in stated["soul_authorities"]}
+        return kind=="closed_by_authority" and hand_back_state.get("sovereign_authority") in owners
+    if stated["soul_stop"]=="undetermined":return kind=="undetermined"
+    return kind!="closed_by_authority"
+
+
+def _requested_operation(native_result):
+    """Return the operation bytes a native result was asked about, or None."""
+    raw=native_result.association.canonical_request_bytes
+    if raw is None:return None
+    return canonical_demand_operation_bytes({k:v for k,v in _parse_jcs_object(raw).items()
+        if k not in ("version","demand","classification_profile")})
 
 
 @dataclass(frozen=True,slots=True)
@@ -187,6 +264,7 @@ class InstalledClearanceVerifier:
         expected={"deployment_digest","profile_digest","operation_digest","subject","zone","managed_relation_id","checked_at","expires_at",
                 "principal","consequence_class","mutates_relation","current_grant_epoch","template_digest","lease","intent","adverse_stop","native_geometry_digest","formation"}
         if management is not None:expected.add("management_admission_anchor")
+        if s.get("adverse_stop") is not None and "stop_evaluation" in s:expected.add("stop_evaluation")
         if (set(s)!=expected
                 or s["deployment_digest"]!=deployment or s["profile_digest"]!=_digest(p,hb.algorithm) or s["operation_digest"]!=invocation
                 or s["subject"]!=op["actor"] or s["zone"]!=p["zone"] or not _name(s["managed_relation_id"])
@@ -202,6 +280,17 @@ class InstalledClearanceVerifier:
             non_clearance=self.non_clearance_verifier.evaluate(rfc8785.dumps(dict(kind=stop["kind"],hand_back=_parse_jcs_object(source.hand_back_bytes))),
                 actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
             if not non_clearance.valid:return result("CLEARANCE_HAND_BACK_INVALID",hand_back_required=True)
+            if _requested_operation(native_result)!=op_bytes:return result("CLEARANCE_NATIVE_BINDING",hand_back_required=True)
+            # Null says that no evaluation issued this stop. Only a revocation can say so:
+            # hand-back 3 defines Exceeded as the result of one.
+            stated=s.get("stop_evaluation",False)
+            if stated is None and stop["kind"]!="Revoked":return result("CLEARANCE_STOP_EVALUATION",hand_back_required=True)
+            if stated is not None:
+                if not _states_its_evaluation(stated,_instant(stop["issued_at"]),native_result,hb.algorithm):
+                    return result("CLEARANCE_STOP_EVALUATION",hand_back_required=True)
+                if not _recourse_fits(stated,_parse_jcs_object(source.hand_back_bytes),
+                        _parse_jcs_object(non_clearance.hand_back.authenticated_state_bytes),p.get("soul_authority_bindings",{})):
+                    return result("CLEARANCE_SOVEREIGN_STOP",hand_back_required=True)
             return result(non_clearance.reason,non_clearance.kind,min(s["expires_at"],non_clearance.expires_at))
         if source.hand_back_bytes is not None:raise ValidationError("clearance Source returned orphan current hand-back bytes")
         np=_parse_jcs_object(self.non_clearance_verifier.profile_bytes)
@@ -211,9 +300,7 @@ class InstalledClearanceVerifier:
             if (native_result.association.reason!="RB_PROOF"
                     or pv is None or pv.stage!=5 or pv.reason!="TP_TIME"):
                 return None
-            request=_parse_jcs_object(native_result.association.canonical_request_bytes)
-            actual={k:v for k,v in request.items() if k not in ("version","demand","classification_profile")}
-            if canonical_demand_operation_bytes(actual)!=op_bytes:
+            if _requested_operation(native_result)!=op_bytes:
                 return result("CLEARANCE_NATIVE_BINDING",hand_back_required=True)
             if self.proof_expiry_verifier is None:
                 # No separate refresh path is installed, so the zone's one
@@ -270,10 +357,8 @@ class InstalledClearanceVerifier:
                 or native_result.tightened_constraints_bytes is None or native_result.expires_at is None or native_result.expires_at<=evaluated_at
                 or native_result.association.canonical_request_bytes is None or native_result.readiness is None):
             return result("CLEARANCE_NATIVE_NOT_CLEAR",hand_back_required=True)
-        request=_parse_jcs_object(native_result.association.canonical_request_bytes)
-        actual={k:v for k,v in request.items() if k not in ("version","demand","classification_profile")}
         ready=native_result.readiness.readiness
-        if (canonical_demand_operation_bytes(actual)!=op_bytes or ready is None or ready.deployment_profile_digest!=deployment):
+        if (_requested_operation(native_result)!=op_bytes or ready is None or ready.deployment_profile_digest!=deployment):
             return result("CLEARANCE_NATIVE_BINDING",hand_back_required=True)
         if self.reissue_verifier is not None:
             reissue=self.reissue_verifier.evaluate(rfc8785.dumps(s["lease"]),actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
