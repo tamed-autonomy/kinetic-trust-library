@@ -158,8 +158,11 @@ def _check_advancement(record,previous,evidence,floors):
         raise t.InvalidRecord("authenticated evidence for this generation step is unavailable")
     started=_seconds(evidence["started_at"])
     before=_seconds(previous["timestamp"])
-    # The predecessor is already in this generation. An ordinary first record begins it.
-    if started>before or previous["sequence"]==0 and previous["migration_checkpoint"] is None and started!=before:
+    # The predecessor is already in this generation. It begins it as an ordinary first
+    # record, or when its own signed step led into it.
+    begins=(previous["migration_checkpoint"] is None if previous["sequence"]==0
+        else previous["previous_state"]["generation"]!=leaving)
+    if started>before or begins and started!=before:
         raise t.InvalidRecord("generation start contradicts the predecessor")
     if _seconds(record["timestamp"])-started<_MINIMUM_DAYS[leaving]*86400:
         raise t.InvalidRecord("generation step precedes its minimum time")
@@ -179,6 +182,8 @@ def _check_continuity(record,previous,limits):
         raise t.InvalidRecord("transaction rate exceeds the configured limit")
     if previous is None:return
     before=previous["current_state"]
+    if before["lineage"]!=_lineage(before["generation"]):
+        raise t.InvalidRecord("lineage stage of the predecessor does not derive from generation")
     # Each generation has its own advancement conditions and minimum time.
     if not 0<=after["generation"]-before["generation"]<=1:
         raise t.InvalidRecord("generation cannot regress or skip between adjacent records")

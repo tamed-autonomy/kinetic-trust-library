@@ -190,6 +190,25 @@ class FederatedSponsorshipTests(unittest.TestCase):
         missing=InstalledRootVerifier(Adapter(),"sha256").evaluate(instrument,context_bytes=context,evaluated_at=1000)
         self.assertEqual(missing.score,0)
 
+    def test_an_ended_foreign_bond_names_a_sponsor_only_if_its_opening_was_valid(self):
+        import json
+        import rfc8785
+        from kinetic_trust_library.v3.installed_root import InstalledRootVerifier,AuthenticatedRootInstrument
+        for now,reason in ((1000,None),(1100,"expired")):
+            for opened_well in (True,False):
+                with self.subTest(now=now,opened_well=opened_well):
+                    v,state,body,instrument,context=fixture()
+                    state.update(checked_at=now,expires_at=now+7);state["opening"]["home_recorded"]=opened_well
+                    class Adapter:
+                        # The policy holds the inventory of a foreign bond, so the registry may leave it out.
+                        def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone="zone-a",sponsor_ial=3)
+                    root=InstalledRootVerifier(Adapter(),"sha256",federated_sponsorship_verifier=v)
+                    result=root.evaluate(instrument,context_bytes=context,evaluated_at=now)
+                    self.assertEqual(json.loads(result.projection_bytes).get("reason"),reason if opened_well or reason else "invalid_instrument")
+                    self.assertIs(result.bond_terms_verified,opened_well)
+                    unselected=InstalledRootVerifier(Adapter(),"sha256").evaluate(instrument,context_bytes=context,evaluated_at=now)
+                    self.assertFalse(unselected.bond_terms_verified)
+
     def test_installed_standing_applies_sponsor_ceiling_to_the_whole_base(self):
         import json
         import rfc8785

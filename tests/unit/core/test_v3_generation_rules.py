@@ -116,6 +116,20 @@ class AdvancementTests(unittest.TestCase):
         self.check("TRAJECTORY_VERIFIED", 1, since_previous=hundred, elapsed=hundred)
         self.check("TRAJECTORY_INVALID", 1, since_previous=hundred, elapsed=hundred - timedelta(seconds=1))
 
+    def test_a_generation_begins_with_the_record_that_stepped_into_it(self):
+        """The predecessor's own signed step dates its generation, whatever the evidence says."""
+        from kinetic_trust_library.v3.trajectory import TRAJECTORY_RULES
+        minimum = timedelta(days=90)
+        for since_step, claimed, reason in ((timedelta(days=1), minimum, "TRAJECTORY_INVALID"), (minimum, minimum, "TRAJECTORY_VERIFIED"),
+                (minimum, minimum + timedelta(days=9), "TRAJECTORY_INVALID"), (minimum + timedelta(days=9), minimum, "TRAJECTORY_INVALID")):
+            with self.subTest(since_step=since_step, claimed=claimed):
+                chain = self.chain(1, since_previous=since_step, elapsed=claimed)
+                chain.genesis["previous_state"].update(generation=0)
+                chain.seal(chain.genesis)
+                chain.continue_chain()
+                chain.state["predecessor_rules"] = TRAJECTORY_RULES
+                self.assertEqual(chain.verify(chain.next).reason, reason)
+
     def test_floors_must_be_the_ones_the_deployment_approved(self):
         from kinetic_trust_library.v3.demand_supplier import _digest
         chain = self.chain(3)
@@ -182,7 +196,7 @@ class AdvancementTests(unittest.TestCase):
 
 @unittest.skipUnless(INSTALLED, "install v3-proofs")
 class FirstRecordTests(unittest.TestCase):
-    def verify(self, *, action=None, migrated=False, sponsored=True, continued=False, **state):
+    def verify(self, *, action=None, migrated=False, sponsored=True, continued=False, next_lineage=None, **state):
         from kinetic_trust_library.v3.trajectory import InstalledTrajectoryVerifier
         from tests.unit.core.test_v3_tagged_trajectory_lifecycle import Chain
         chain = Chain()
@@ -201,6 +215,8 @@ class FirstRecordTests(unittest.TestCase):
         if continued:
             chain.next.update(previous_state=deepcopy(chain.genesis["current_state"]),
                               current_state=deepcopy(chain.genesis["current_state"]))
+            if next_lineage is not None:
+                chain.next["current_state"]["lineage"] = next_lineage
             chain.continue_chain()
             return chain.verify(chain.next).reason
         return chain.verify().reason
@@ -217,6 +233,13 @@ class FirstRecordTests(unittest.TestCase):
         self.assertEqual(self.verify(generation=7, lineage="guarantor"), "TRAJECTORY_INVALID")
         self.assertEqual(self.verify(generation=1), "TRAJECTORY_INVALID")
         self.assertEqual(self.verify(generation=1, continued=True), "TRAJECTORY_INVALID")
+        # The successor carries a right stage itself, so only the first record is at fault.
+        for generation, migrated, right, wrong in ((0, False, "sponsored", "guarantor"), (7, True, "guarantor", "sponsored")):
+            for continued in (False, True):
+                facts = dict(generation=generation, migrated=migrated, continued=continued, next_lineage=right)
+                with self.subTest(**facts):
+                    self.assertEqual(self.verify(lineage=right, **facts), "TRAJECTORY_VERIFIED")
+                    self.assertEqual(self.verify(lineage=wrong, **facts), "TRAJECTORY_INVALID")
         for continued in (False, True):
             self.assertEqual(self.verify(generation=7, lineage="guarantor", migrated=True, continued=continued), "TRAJECTORY_VERIFIED")
 

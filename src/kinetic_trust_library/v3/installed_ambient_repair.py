@@ -222,6 +222,12 @@ class InstalledAmbientRepairVerifier:
             for name in profile["entry_classes"]}
         if any(count<0 for count in open_by_class.values()):raise ValidationError("anchored closure cannot exceed open breach stock")
         open_stock=sum((count*_rational(profile["entry_classes"][name]["weight"]) for name,count in open_by_class.items()),Fraction(0))
+        # The ledger outranks a flag that denies a backlog. A breach carried into the last window
+        # was open in the one before it too. One that arrived was open in the last.
+        for back,name in ((back,name) for name in profile["entry_classes"] for back in (1,2)):
+            if back<=len(windows) and (current["prior_stock_by_class"][name] or back==1 and any(count for _,count in arrivals_by_class[name])):
+                windows[-back]=replace(windows[-back],backlog_positive=True)
+                backlog_by_window[-back]={**backlog_by_window[-back],name:True}
         capacity=project_repair_capacity(declared_capacity=None if profile["declared_capacity"] is None else _rational(profile["declared_capacity"]),
             windows=tuple(windows),repairer_interval=_rational(profile["repairer_interval"]),prior_hard_times=tuple(prior),accountable_roots=state["accountable_roots"],
             open_stock=open_stock)

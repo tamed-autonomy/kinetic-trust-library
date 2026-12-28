@@ -166,7 +166,8 @@ signal it populates, in every factor, and each of those factors lists it in its
 `undefined_inputs`. Another feed can take over only if both the
 RFC's `independence_group` and `independence_evidence` are declared for it, and the
 failed feed declares a different group. If the failed feed declares none, nothing
-can replace it. A blank group counts as none. A failure must name a declared feed.
+can replace it. A blank group counts as none, spaces around a group are ignored, and
+evidence must be an absolute URI. A failure must name a declared feed.
 
 `NativeCoreContext` and `NativePersonClaimsSource` apply the same complete
 installation declaration check before proof production. A declaration alone
@@ -385,8 +386,12 @@ A cross-zone bond uses the inventory of its selected sponsorship policy instead.
 
 An ended bond still names the accountable sponsor of an agent, without credit, but
 only if it was valid as posted. `RootAssessment.bond_terms_verified` tells which.
-Return the same two facts for an ended bond, a cross-zone one included. Without
-them it establishes no sponsor.
+The Library checks an ended bond as it checks a current one, except for what the end
+itself changed: the parties, the agent's stage, the stake, and the selected cross-zone
+and sponsorship repair policies. A bond that a root opened over its breach limit is
+void, so it never names a sponsor. Both policy Sources must therefore answer for an
+ended bond too, and the authenticator must return the same two facts for one. What
+cannot be confirmed establishes no sponsor.
 
 Person scores use that standing directly; exposure and capacity still establish
 applicable instrument validity but do not rank person instruments. Invalid,

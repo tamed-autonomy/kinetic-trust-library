@@ -102,7 +102,8 @@ def project_repair_capacity(*,declared_capacity,windows,repairer_interval=0,prio
             if record.hard:hard_times[record.repairer]=at
         eligible_counts.append(eligible);anchored_counts.append(anchored)
         eligible_anchors.append(tuple(qualified))
-        if window.backlog_positive:backlogged.append(eligible)
+        # A repair needs an open breach, so a record shows a backlog that the flag denies.
+        if window.backlog_positive or window.records:backlogged.append(eligible)
     demonstrated=None if not backlogged else Fraction(sum(backlogged),len(backlogged))
     effective=_effective(declared,demonstrated,roots=accountable_roots,windows=windows,open_stock=stock)
     return RepairCapacityProjection(effective,demonstrated,declared,tuple(eligible_counts),tuple(anchored_counts),tuple(sorted(hard_times.items())),tuple(eligible_anchors))
@@ -139,7 +140,8 @@ def project_capacity_by_class(pooled,*,declared_by_class,classes_by_window,backl
     results=[]
     for name,raw in sorted(declared_by_class.items()):
         declared=None if raw is None else ratio(raw,name="declared class capacity")
-        samples=[count for count,backlog in zip(counts[name],backlog_by_window) if backlog[name]]
+        samples=[count for count,mapping,backlog in zip(counts[name],classes_by_window,backlog_by_window)
+            if backlog[name] or name in mapping.values()]
         demonstrated=None if not samples else Fraction(sum(samples),len(samples))
         effective=_effective(declared,demonstrated,roots=accountable_roots,windows=backlog_by_window,
             open_stock=None if open_stock_by_class is None else open_stock_by_class[name])

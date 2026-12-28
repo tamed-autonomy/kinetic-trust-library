@@ -102,3 +102,35 @@ class SponsorshipRepairTests(unittest.TestCase):
         historical=self.evaluate(v,context,raw,1800000020)
         self.assertTrue(historical.eligible)
         self.assertEqual(historical.opened_at,1800000000)
+
+    def test_a_bond_opened_over_the_breach_limit_never_names_a_sponsor(self):
+        """KTP-REPAIR 5.2: such a bond is void and gives no genesis. Its end changes nothing."""
+        import rfc8785
+        from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
+        from kinetic_trust_library.v3.installed_root import InstalledRootVerifier,AuthenticatedRootInstrument
+        from kinetic_trust_library.v3.native_proof_profile import RootProofBinding
+        v,state,context,raw,body,profile=fixture();calls=[]
+        class Adapter:
+            def verify(self,*args,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(body),(),issuer_zone="zone:alpha",sponsor_ial=3,sponsor_commitments=())
+        class Counted:
+            def resolve(self,**kwargs):calls.append(kwargs);return v.context_source.resolve(**kwargs)
+        root=InstalledRootVerifier(Adapter(),"sha256",sponsorship_repair_verifier=replace(v,context_source=Counted()))
+        def sponsors(verifier,now):
+            state.update(checked_at=now,expires_at=now+7);facts=dict(context_bytes=rfc8785.dumps(context),evaluated_at=now)
+            candidate=verifier.evaluate(raw,**facts);reason=json.loads(candidate.projection_bytes).get("reason")
+            held=select_assessed_roots((candidate,),algorithm="sha256",**facts)
+            named=RootProofBinding(held,"zone:alpha",reason).bonded_sponsors()
+            self.assertEqual(candidate.bond_terms_verified,bool(named))
+            return reason,set(named)
+        current,ended=1800000004,body["end_time"]
+        self.assertEqual(sponsors(root,current),(None,{body["issuer"]}))
+        self.assertEqual(sponsors(root,ended),("expired",{body["issuer"]}))
+        state["counts"]["act-outside-decision"]=2;calls.clear()
+        self.assertEqual(sponsors(root,current),("invalid_instrument",set()))
+        self.assertEqual(len(calls),1)
+        self.assertEqual(sponsors(root,ended),("expired",set()))
+        # What cannot be checked is not shown either.
+        state["counts"]["act-outside-decision"]=0
+        self.assertEqual(sponsors(replace(root,sponsorship_repair_verifier=None),ended),("expired",set()))
+        state["opening_anchor_verified"]=False
+        self.assertEqual(sponsors(root,ended),("expired",set()))
