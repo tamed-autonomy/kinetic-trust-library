@@ -35,6 +35,12 @@ def history(*groups):
             for group, (count, friction, category, risk) in enumerate(groups) for index in range(count)]
 
 
+def never_revoked(*, issuer, zone, jti, evaluated_at):
+    """Model a current revocation list that holds no proof."""
+    from kinetic_trust_library import AuthenticatedProofStatus
+    return AuthenticatedProofStatus(issuer, zone, jti, evaluated_at, False)
+
+
 class NativeDeployment:
     def __init__(self, *, edit=None, thresholds=dict(veto=0, assisted_floor=.05, metacognitive_floor=.1, allow=.2),
                  federated=False, level=2, generation=7, requester=None, human_level=None):
@@ -95,6 +101,8 @@ class NativeDeployment:
         from tests.unit.core._v3_breach_fixture import breach_free_zone
         self.zone = breach_free_zone(self.operation, self.deployment, now=NOW, zone=ZONE)
         self.live_breach = None
+        self.revoked = False
+        self.live_revoked = False  # Whether the proof is revoked once it is issued.
         self.instrument = None
         self.instrument_bytes = None  # Replaces the encoded instrument when set.
         self.instrument_events = ()
@@ -297,12 +305,15 @@ class NativeDeployment:
         import rfc8785
         from kinetic_trust_library.v3.complete_proof_verifier import InstalledProofVerifier
         from kinetic_trust_library.v3.native_proof_profile import RootProofBinding, native_schema_bundle
+
+        def revocations(**question):
+            return replace(never_revoked(**question), revoked=self.revoked)
         key = dict(self.key, issuer="https://oracle.example.com", zone=ZONE, role="trust-proof-oracle")
         return InstalledProofVerifier(
             native_schema_bundle(), rfc8785.dumps({key["kid"]: key}), rfc8785.dumps(dict(
                 issuer=key["issuer"], audience=self.operation["audience"], zone=ZONE, subject=self.operation["actor"],
                 subject_kind="software_agent", required_ceilings={}, ring_depth=0)),
-            ("EdDSA",), RootProofBinding(roots, ZONE, self.no_credit_reason(roots)))
+            ("EdDSA",), RootProofBinding(roots, ZONE, self.no_credit_reason(roots)), revocation_source=revocations)
 
     @staticmethod
     def no_credit_reason(roots):
@@ -387,7 +398,9 @@ class NativeDeployment:
         from tests.unit.core._v3_declaration_fixture import fixture_boundary
 
         claims, classified = self.claims()
+        self.revoked = False
         self.issued = self.issue(claims)
+        self.revoked = self.live_revoked
         if self.live_breach is not None:
             self.zone.repair_state["breaches"].append(self.live_breach)
         compact = self.issued.compact

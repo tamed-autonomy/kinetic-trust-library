@@ -76,6 +76,21 @@ class AuthenticatedProofKeys:
 
 
 @dataclass(frozen=True, slots=True)
+class AuthenticatedProofStatus:
+    """Whether one proof is revoked now, from an installed trusted source.
+
+    A proof that the source never revoked is not revoked, even when the source
+    has not seen it before. A source that cannot tell must not answer.
+    """
+
+    issuer: str
+    zone: str
+    jti: str
+    checked_at: int
+    revoked: bool
+
+
+@dataclass(frozen=True, slots=True)
 class InstalledProofVerifier:
     schema_bundle: InstalledSchemaBundle
     trusted_keys_bytes: bytes
@@ -89,6 +104,8 @@ class InstalledProofVerifier:
     key_source: Callable[..., AuthenticatedProofKeys | None] | None = None
     eddsa_curve: str = "Ed25519"
     hybrid_signature_source: Callable[..., bytes | None] | None = None
+    # Called with issuer, zone, jti and evaluated_at. Native evaluation requires it.
+    revocation_source: Callable[..., AuthenticatedProofStatus | None] | None = None
 
     def __post_init__(self):
         if (type(self.schema_bundle) is not InstalledSchemaBundle
@@ -109,6 +126,8 @@ class InstalledProofVerifier:
             or ("EdDSA" in self.installed_algorithms and self.eddsa_curve != "Ed448")
         ):
             raise ValidationError("hybrid proof policy requires live ES384 or Ed448 keys")
+        if self.revocation_source is not None and not callable(self.revocation_source):
+            raise ValidationError("proof revocation requires an installed source")
         context = _parse_jcs_object(self.expected_context_bytes)
         if self.ingress_policy is not None:
             if type(self.ingress_policy) is not InstalledIngressVerifier:
@@ -146,6 +165,23 @@ class InstalledProofVerifier:
         ):
             raise ValidationError("current proof key inventory or signing key is unavailable")
         return _parse_jcs_object(snapshot.keys_bytes)
+
+    def _revocation_reason(self, payload, now):
+        """Return why current revocation state prevents use of this proof.
+
+        Trust Proof section 4 requires that state but publishes no reason for a
+        revoked proof. These two reasons are this package's own, and they come
+        after every published check of stages 1 to 7.
+        """
+        if self.revocation_source is None:
+            return None
+        proof = dict(issuer=payload["iss"], zone=payload["ktp"]["zone"], jti=payload["jti"])
+        status = consult("proof revocation", self.revocation_source, **proof, evaluated_at=now)
+        if (type(status) is not AuthenticatedProofStatus or type(status.revoked) is not bool
+                or type(status.checked_at) is not int or status.checked_at != now
+                or any(getattr(status, name) != value for name, value in proof.items())):
+            return "TP_REVOCATION_STATE"
+        return "TP_PROOF_REVOKED" if status.revoked else None
 
     def verify(self, compact: str, *, now: int, clock_healthy: bool) -> ProofVerificationResult:
         context = _parse_jcs_object(self.expected_context_bytes)
@@ -217,6 +253,8 @@ class InstalledProofVerifier:
             ingress_callback = lambda path: True
         reason = trust_proof_stage7_reason(payload, expected_subject=context["subject"], expected_zone=context["zone"],
             required_ceilings=context["required_ceilings"], ring_depth=context["ring_depth"], ingress_verifier=ingress_callback, expected_subject_kind=context.get("subject_kind", "software_agent"))
+        if reason is None:
+            reason = self._revocation_reason(payload, now)
         if reason is not None:
             return _result(compact, reason, 7, raw, root_evidence, ingress_evidence)
         gate = payload["ktp"]["gate_state"]

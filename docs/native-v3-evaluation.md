@@ -300,6 +300,9 @@ evaluator refuses every action with `REPAIR_POLICY_REQUIRED`: nobody asked
 whether a breach is open, and KTP-CORE 6.8 does not let an unanswered input
 permit. A live Soul stop and a refused boundary are still reported first.
 
+The proof verifier also needs a source of current proof revocations. Without one
+the evaluator refuses every action with `PROOF_REVOCATION_REQUIRED`.
+
 A Level 2 readiness decision verifier needs a 2-of-3 threshold policy and a
 Level 3 verifier needs 3-of-5 and hybrid signatures. Construction fails without
 them.

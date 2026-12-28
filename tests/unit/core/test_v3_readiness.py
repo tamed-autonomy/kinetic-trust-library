@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from importlib.util import find_spec
 from kinetic_trust_library.v3.installed_readiness import InstalledReadinessVerifier, AuthenticatedReadinessContext
+from tests.unit.core._v3_native_fixture import never_revoked
 
 
 @unittest.skipUnless(all(find_spec(n) for n in ("rfc8785","jsonschema","cryptography")), "install v3-proofs")
@@ -152,7 +153,7 @@ class ReadinessTests(unittest.TestCase):
         live_root=InstalledLiveRootVerifier(InstalledRootVerifier(RootInstrument(),"sha256"),RootInventory(),root_context,"zone:alpha")
         pv=InstalledProofVerifier(native_schema_bundle(),rfc8785.dumps({ordinary_key["kid"]:ordinary_key}),rfc8785.dumps(dict(
             issuer=ordinary["iss"],audience=operation["audience"],zone="zone:alpha",subject=operation["actor"],subject_kind="software_agent",required_ceilings={},ring_depth=0)),
-            ("EdDSA",),live_root)
+            ("EdDSA",),live_root,revocation_source=never_revoked)
         software_classifier = dict(
             id="urn:ktp:classifier:readiness-test", version="test",
             unit="urn:ktp:unit:action-risk-points", formula="fixed fixture demand",

@@ -85,9 +85,9 @@ class NativeEvaluationResult:
     def checks_not_installed(self) -> tuple[str, ...]:
         """Name the checks this deployment left out, whatever the result.
 
-        Leaving out ``repair`` or ``ambient`` refuses every action. Each other
-        check is needed only by a deployment that declares or claims it. An
-        absent check says nothing about whether it would pass.
+        Leaving out ``repair``, ``ambient`` or ``proof_revocation`` refuses every
+        action. Each other check is needed only by a deployment that declares or
+        claims it. An absent check says nothing about whether it would pass.
         """
         policy = self.verifier
         installed = dict(
@@ -95,6 +95,7 @@ class NativeEvaluationResult:
             ambient=policy.ambient_verifier, boundary=policy.boundary_verifier,
             federation=policy.federation_verifier, human_eligibility=policy.human_verifier,
             normative_demand=policy.normative_demand_verifier,
+            proof_revocation=policy.association_verifier.proof_verifier.revocation_source,
             readiness_threshold=policy.readiness_verifier.threshold_policy, repair=policy.repair_verifier)
         return tuple(name for name, value in installed.items() if not value)
 
@@ -279,6 +280,8 @@ class InstalledNativeEvaluationVerifier:
                 object.__setattr__(value,name,member)
             return value
         if association.reason!=("RB_BOUND" if existing_association is None else "RB_CURRENT"):return result(association.reason)
+        # Trust Proof section 4: missing current revocation state MUST prevent use.
+        if self.association_verifier.proof_verifier.revocation_source is None:return result("PROOF_REVOCATION_REQUIRED")
         actual=_parse_jcs_object(association.canonical_request_bytes)
         # KTP-CORE 6.7: Soul is the first substantive gate once the request is bound.
         # Only an established stop returns here. A reading that could not be used

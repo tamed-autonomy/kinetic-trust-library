@@ -75,8 +75,8 @@ from .person_claims import NativePersonClaimsSource
 from .native_issuance import InstalledProofIssuer, IssuedProof
 from .native_proof_profile import RootProofBinding, native_schema_bundle
 from .complete_proof_verifier import (
-    AuthenticatedProofKeys, InstalledProofVerifier, InstalledSchemaBundle,
-    ProofVerificationResult,
+    AuthenticatedProofKeys, AuthenticatedProofStatus, InstalledProofVerifier,
+    InstalledSchemaBundle, ProofVerificationResult,
 )
 from .proof_expiry import InstalledProofExpiryVerifier
 from .threshold_assurance import (
@@ -242,11 +242,12 @@ __all__ = (
     "NativeCoreContext", "NativeCoreProjection", "project_classified_native_core",
     "NativeEnvelopeThresholds", "project_comparable_envelope", "NativeCoreClaimsSource",
     "NativePersonClaimsSource", "InstalledProofIssuer", "IssuedProof", "RootProofBinding",
-    "native_schema_bundle", "AuthenticatedProofKeys", "InstalledProofVerifier",
-    "InstalledSchemaBundle", "ProofVerificationResult", "InstalledProofExpiryVerifier",
-    "AuthenticatedThresholdParticipation", "InstalledThresholdPolicy", "Level3ThresholdBinding",
-    "ThresholdBinding", "ThresholdParticipationSource", "FrostTranscript",
-    "FrostTranscriptSource", "frost_participation_message", "install_frost_ed25519_policy",
+    "native_schema_bundle", "AuthenticatedProofKeys", "AuthenticatedProofStatus",
+    "InstalledProofVerifier", "InstalledSchemaBundle", "ProofVerificationResult",
+    "InstalledProofExpiryVerifier", "AuthenticatedThresholdParticipation",
+    "InstalledThresholdPolicy", "Level3ThresholdBinding", "ThresholdBinding",
+    "ThresholdParticipationSource", "FrostTranscript", "FrostTranscriptSource",
+    "frost_participation_message", "install_frost_ed25519_policy",
     # One request: binding, geometry, readiness and the evaluator.
     "InstalledRequestAssociationVerifier", "RequestContextFailure",
     "AssociationGeometryCarrier", "AuthenticatedExistingAssociation",
