@@ -29,9 +29,9 @@ def rebind_valid_supplier(vectors):
     import base64,rfc8785
     from cryptography.hazmat.primitives.asymmetric import ec,utils
     from cryptography.hazmat.primitives import hashes
-    from kinetic_trust_library.v3.demand_supplier import _digest
+    from kinetic_trust_library.v3.request_binding import digest_canonical_value
     case=next(c for c in vectors['cases'] if c['id']=='valid-value')
-    case['payload']['declaration_digest']=_digest(vectors['deployment_profile'],'sha256')
+    case['payload']['declaration_digest']=digest_canonical_value(vectors['deployment_profile'], algorithm='sha256')
     def encode(b):return base64.urlsafe_b64encode(b).rstrip(b'=')
     head=case['jws'].split('.')[0].encode();body=encode(rfc8785.dumps(case['payload']))
     r,s=utils.decode_dss_signature(ec.derive_private_key(10,ec.SECP256R1()).sign(head+b'.'+body,ec.ECDSA(hashes.SHA256())))
@@ -50,13 +50,13 @@ def fixture_boundary(profile,operation,now,*,zone='zone:alpha',parent_zone=None,
     """Model current boundary authority separately from the declaration."""
     import rfc8785,copy
     from kinetic_trust_library.v3.boundary import InstalledBoundaryVerifier,AuthenticatedBoundaryContext
-    from kinetic_trust_library.v3.demand_supplier import _digest
+    from kinetic_trust_library.v3.request_binding import digest_canonical_value
     from kinetic_trust_library.v3.demand_operation import digest_demand_operation
     raw=rfc8785.dumps(profile);parent=None
     if parent_zone is not None:
         parent=copy.deepcopy(profile);parent['profile_id']='fixture-enclosing-deployment'
-    state=dict(deployment_digest=_digest(profile,'sha256'),operation_digest=digest_demand_operation(operation,algorithm='sha256'),
-        enclosing_deployment_digest=None if parent is None else _digest(parent,'sha256'),checked_at=now,expires_at=now+10,
+    state=dict(deployment_digest=digest_canonical_value(profile, algorithm='sha256'),operation_digest=digest_demand_operation(operation,algorithm='sha256'),
+        enclosing_deployment_digest=None if parent is None else digest_canonical_value(parent, algorithm='sha256'),checked_at=now,expires_at=now+10,
         zone_id=zone,enclosure_zone=parent_zone,topology_epoch=5,subject=operation['actor'],subject_class=subject_class,
         resource=operation['resource'],affected_outside_classes=[],authority_within_limits=True,
         resolved_resources={operation['resource']:[operation['resource']]},

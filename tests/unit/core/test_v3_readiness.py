@@ -302,7 +302,7 @@ class ReadinessTests(unittest.TestCase):
             evaluated_at=1000, clock_healthy=True,
         ).reason, "READINESS_PROOF_INVALID")
         decision = original_decision
-        from kinetic_trust_library.v3 import InstalledNativeEvaluationVerifier
+        from kinetic_trust_library.v3.native_evaluation import InstalledNativeEvaluationVerifier
         from kinetic_trust_library.v3.geometry_verifier import InstalledGeometryVerifier,AuthenticatedGeometryReproduction
         geometry=json.loads((root/"spec/proposals/decision-geometry-v1.json").read_text())["bodies"]["complete"]
         geometry.update(evaluated_at=1000,ktp_release="unreleased-v3.0.0",subject=operation["subject"],actor=operation["actor"],

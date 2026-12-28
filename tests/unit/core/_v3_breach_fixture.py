@@ -18,10 +18,10 @@ class BreachFreeZone:
 
     def change_ambient_profile(self, **changes):
         import rfc8785
-        from kinetic_trust_library.v3.demand_supplier import _digest
+        from kinetic_trust_library.v3.request_binding import digest_canonical_value
         self.ambient_profile.update(changes)
         self.ambient = replace(self.ambient, profile_bytes=rfc8785.dumps(self.ambient_profile))
-        self.ambient_state["profile_digest"] = _digest(self.ambient_profile, self.algorithm)
+        self.ambient_state["profile_digest"] = digest_canonical_value(self.ambient_profile, algorithm=self.algorithm)
 
     def geometry_input(self, operation, evaluated_at):
         """The Decision Geometry term that binds this zone's current assessment."""
@@ -34,7 +34,7 @@ class BreachFreeZone:
 def breach_free_zone(operation, deployment, *, now=1000, zone="zone:alpha", algorithm="sha256", lifetime=8):
     import rfc8785
     from kinetic_trust_library.v3.demand_operation import digest_demand_operation
-    from kinetic_trust_library.v3.demand_supplier import _digest
+    from kinetic_trust_library.v3.request_binding import digest_canonical_value
     from kinetic_trust_library.v3.installed_ambient_repair import AuthenticatedAmbientContext
     from kinetic_trust_library.v3.installed_repair import AuthenticatedRepairContext
     from tests.unit.core.test_v3_installed_ambient import fixture as ambient_fixture
@@ -56,11 +56,11 @@ def breach_free_zone(operation, deployment, *, now=1000, zone="zone:alpha", algo
     current = state["current"]
     current.update(prior_stock=0, arrivals=[], prior_stock_by_class=dict.fromkeys(current["prior_stock_by_class"], 0))
     normalizer = json.loads(ambient.normalizer_profile_bytes)
-    profile["normalizer"]["digest"] = _digest(normalizer, algorithm)
+    profile["normalizer"]["digest"] = digest_canonical_value(normalizer, algorithm=algorithm)
     head = algorithm + ":" + "a" * (96 if algorithm == "sha384" else 64)
     state.update(ledger_head=head, window_ledger_head=head)
     for policy, record in ((repair_profile, repair_state), (profile, state)):
-        record.update(deployment_digest=_digest(deployment, algorithm), profile_digest=_digest(policy, algorithm),
+        record.update(deployment_digest=digest_canonical_value(deployment, algorithm=algorithm), profile_digest=digest_canonical_value(policy, algorithm=algorithm),
                       operation_digest=digest_demand_operation(operation, algorithm=algorithm),
                       expires_at=now + lifetime)
     return BreachFreeZone(

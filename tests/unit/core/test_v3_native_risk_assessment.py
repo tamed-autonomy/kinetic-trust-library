@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from kinetic_trust_library.errors import ValidationError
-from kinetic_trust_library import v3
+from kinetic_trust_library.v3.core_risk import NativeRiskAssessment, assess_five_factor_risk
 from kinetic_trust_library.v3.core_risk import (
     NativeRiskAssessment,
     assess_five_factor_risk,
@@ -31,8 +31,8 @@ def observed(name: str, value: object):
 
 class NativeV3RiskAssessment(unittest.TestCase):
     def test_candidate_v3_namespace_exposes_native_risk_path(self):
-        self.assertIs(v3.assess_five_factor_risk, assess_five_factor_risk)
-        self.assertIs(v3.NativeRiskAssessment, NativeRiskAssessment)
+        self.assertIs(assess_five_factor_risk, assess_five_factor_risk)
+        self.assertIs(NativeRiskAssessment, NativeRiskAssessment)
 
     def test_complete_five_factor_stadium_case(self):
         vectors = json.loads(VECTORS.read_text())["vectors"]

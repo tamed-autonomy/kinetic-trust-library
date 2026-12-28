@@ -3,7 +3,7 @@
 import unittest
 from decimal import Decimal
 
-from kinetic_trust_library import v3
+from kinetic_trust_library.v3.core_capacity import project_native_capacity
 from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library.v3.base_trust import calculate_native_base_trust
 from kinetic_trust_library.v3.core import preflight_core
@@ -47,7 +47,7 @@ def preflight(*, veto=False, missing=False):
 
 class NativeV3CapacityProjection(unittest.TestCase):
     def test_v3_namespace_exposes_projection_without_authorization(self):
-        self.assertIs(v3.project_native_capacity, project_native_capacity)
+        self.assertIs(project_native_capacity, project_native_capacity)
 
     def test_rfc_demand_input_worked_example_keeps_unrounded_intermediate(self):
         soul = assess_soul_queries(

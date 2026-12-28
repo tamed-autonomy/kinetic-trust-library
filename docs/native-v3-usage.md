@@ -2,8 +2,14 @@
 
 Import the native API from `kinetic_trust_library` or
 `kinetic_trust_library.v3.api`. Both expose the same entry points and immutable
-RFC v3.0.0 pin. Install the `v3-proofs` extra for canonical JSON, schema and
-cryptographic operations. The prerelease still includes historical modules
+RFC v3.0.0 pin. One import place holds every installed checker and issuer, the
+`Authenticated...` types that your Sources return to them, the failures those
+Sources may raise, and the digests that bind them together.
+`digest_canonical_value` calculates a `profile_digest` or `deployment_digest`.
+Requests, operations and complete proofs have their own digest functions.
+Modules below `kinetic_trust_library.v3` can still change, so import from
+them only what this guide names. Install the `v3-proofs` extra for canonical
+JSON, schema and cryptographic operations. The prerelease still includes historical modules
 for the v2 examples. Native evaluation uses the v3 contracts throughout.
 
 In this guide, "the Service", "the host", "the caller" and "the consuming
