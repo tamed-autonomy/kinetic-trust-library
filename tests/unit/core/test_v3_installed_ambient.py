@@ -259,7 +259,8 @@ class InstalledAmbientTests(unittest.TestCase):
     def test_native_environment_core_claims_and_geometry_use_current_floor(self):
         import rfc8785
         from tests.unit.core.test_v3_egress import fixture as core_fixture
-        from kinetic_trust_library.v3.installed_environment import InstalledEnvironmentVerifier,AuthenticatedEnvironmentEvidence
+        from kinetic_trust_library.v3.installed_environment import AuthenticatedEnvironmentEvidence
+        from tests.unit.core._v3_declaration_fixture import read_sensors
         from kinetic_trust_library.v3.core_projection import project_classified_native_core
         from kinetic_trust_library.v3.core_claims import NativeCoreClaimsSource
         from kinetic_trust_library.v3.native_issuance import InstalledProofIssuer
@@ -269,8 +270,8 @@ class InstalledAmbientTests(unittest.TestCase):
         v,state,op,profile,calls=fixture(json.loads(original.context.operation_bytes),json.loads(original.context.deployment_profile_bytes))
         class Environment:
             def verify(self,*args,**kwargs):return AuthenticatedEnvironmentEvidence(original.core.environment_assessment.authenticated_body_bytes,("body.hardware.bmc_reachable",))
-        env=InstalledEnvironmentVerifier(original.context.deployment_profile_bytes,Environment(),"sha256",ambient_verifier=v).evaluate(
-            b"modeled-base-environment",actual_operation=op,evaluated_at=1030)
+        deployment=json.loads(original.context.deployment_profile_bytes)
+        env=read_sensors(deployment,op,1030,Environment(),ambient_verifier=v)
         context=replace(original.context,ambient_profile_bytes=v.profile_bytes)
         core=project_classified_native_core(original.core.soul_assessment,standing=original.standing,environment=env,
             context=context,demand=original.core.classified_demand,enclosure=original.core.enclosure_assessment,boundary=original.core.boundary_assessment)
@@ -298,8 +299,7 @@ class InstalledAmbientTests(unittest.TestCase):
         metadata=json.loads(original.assertion_metadata_bytes);metadata["exp"]=1038
         with self.assertRaisesRegex(ValidationError,"ambient"):replace(claims,assertion_metadata_bytes=rfc8785.dumps(metadata))
         state["parent"]["heard_index"]=None
-        unknown_env=InstalledEnvironmentVerifier(original.context.deployment_profile_bytes,Environment(),"sha256",ambient_verifier=v).evaluate(
-            b"modeled-base-environment",actual_operation=op,evaluated_at=1030)
+        unknown_env=read_sensors(deployment,op,1030,Environment(),ambient_verifier=v)
         pressure=next(item for item in unknown_env.factors if item.factor=="adversarial_pressure")
         self.assertIsNone(pressure.value)
         self.assertEqual(pressure.decision_stress,1)
@@ -308,15 +308,13 @@ class InstalledAmbientTests(unittest.TestCase):
         self.assertIsNone(unknown_core.risk.measured_risk)
         self.assertFalse(unknown_core.capacity.capacity_known)
         state["parent"]["heard_index"]=0;state["topology_epoch"]=4
-        foreign_env=InstalledEnvironmentVerifier(original.context.deployment_profile_bytes,Environment(),"sha256",ambient_verifier=v).evaluate(
-            b"modeled-base-environment",actual_operation=op,evaluated_at=1030)
+        foreign_env=read_sensors(deployment,op,1030,Environment(),ambient_verifier=v)
         with self.assertRaisesRegex(ValidationError,"topology"):
             project_classified_native_core(original.core.soul_assessment,standing=original.standing,environment=foreign_env,
                 context=context,demand=original.core.classified_demand,enclosure=original.core.enclosure_assessment,boundary=original.core.boundary_assessment)
         state["topology_epoch"]=5
         def current_geometry(policy):
-            current_env=InstalledEnvironmentVerifier(original.context.deployment_profile_bytes,Environment(),"sha256",ambient_verifier=policy).evaluate(
-                b"modeled-base-environment",actual_operation=op,evaluated_at=1030)
+            current_env=read_sensors(deployment,op,1030,Environment(),ambient_verifier=policy)
             selected=replace(context,ambient_profile_bytes=policy.profile_bytes)
             current_core=project_classified_native_core(original.core.soul_assessment,standing=original.standing,environment=current_env,
                 context=selected,demand=original.core.classified_demand,enclosure=original.core.enclosure_assessment,boundary=original.core.boundary_assessment)

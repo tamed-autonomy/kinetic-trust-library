@@ -129,26 +129,114 @@ or rescaling, required boundary/readiness binding, numeric controls, catalog
 membership, aliases, normalization and known category dependencies. It performs
 no network schema/catalog retrieval and does not approve a policy installation.
 
-Environmental component validation checks the environmental declaration even
-outside that complete graph. Its Source returns `AuthenticatedEnvironmentEvidence`
-with `body_bytes` and a mandatory immutable `label_set_dependencies` tuple of
-aggregated signal IDs. This is authenticated measurement metadata: the complete
-actual category, denominator-predicate and bin dependencies of the measurements,
-not a conformance flag. Every listed dependency requires installed labels; known
-pinned enum/boolean, entropy and reviewed predicate dependencies cannot be omitted.
-The Source must add all remaining actual dependencies, including derived numeric
-classifiers. The SDK does not infer them from signal names or pretend the pinned
-catalog encodes them all. The exact additional labels, measurement envelopes
-and normalization execution remain authenticated Source duties.
-The Library-derived `catalog/label-requirements.json` is explicitly separate from
-the unmodified source catalog and records its scope and the 15-vs-17 entropy
-inventory discrepancy. Historical component fixtures are amended only inside tests.
-The provisional fixed-slot helper also requires authenticated feed-to-observation
-identities for every configured alternative. It rejects a mapping that could
-reuse one observation in different slots, including under an alias. The Source
-must establish current, independent, equivalent complete population before
-marking an alternative admissible; a cooler subset is not a backup merely
-because its reading is lower.
+### Sensors
+
+`InstalledEnvironmentVerifier` turns raw readings into the five Risk Factors. Install
+it with the deployment declaration, your source, the digest algorithm and one
+KTP-SENSORS 2.2 configuration for each Risk Factor:
+
+```python
+InstalledEnvironmentVerifier(deployment_bytes, source, "sha256", (density, trend, pressure, resistance, coverage))
+```
+
+Each configuration is canonical JSON. Together they must agree with the deployment,
+or the installation is refused:
+
+- The configured feeds of a factor are exactly the declared `feeds` that populate one
+  of its signals, with the same `independence_group` and `independence_evidence`.
+- `aggregation`, and each slot's `id` and `weight`, repeat the factor's own
+  `aggregation` and `signals`. For `max` and `min` a slot's weight is 1.
+- A signal with several feeds needs an `aggregation_slots` entry. The order of its
+  `alternatives` is the order in which they are tried.
+- No feed fills two slots of one factor.
+- A feed in two configurations differs only in its `normalization` and `weight`. A
+  feed's own `weight` is never used, because the slot's weight counts.
+
+**Freshness.** `stale_threshold_ms` is how old a reading may be. Without it the limit
+is five times `refresh_interval_ms`. A longer limit needs a text in
+`stale_threshold_reason`. The RFC asks for a recorded reason but gives the member no
+name, so this name is this package's choice. A feed with `refresh_interval_ms` 0 is
+asked for every evaluation, and its limit is 0. A feed without a refresh interval is
+refused.
+
+**Scale.** `normalization` gives the raw values that mean 0 and 1. The Library
+calculates the position between them exactly, applies `clamp` (default true) and then
+`invert` (default false), and rounds only a value without a finite decimal, upward.
+With `clamp` false, a value outside the scale counts as no reading. Three rules join
+this to the deployment:
+
+- A signal that the catalogue already ranges from 0 to 1 as a ratio needs no scale.
+- For a declared `min-max` method, the scale must equal its `source_range`.
+- A category, a text, a moment, or a method other than `min-max` cannot be calculated
+  here. Its feeds take no scale, the source reports a `normalized` value, and the
+  assessment lists the signal in `attested_normalizations`.
+
+**What the source returns.** `verify` receives the evidence, the installed deployment,
+the sensor configurations, the operation and the time. It returns
+`AuthenticatedEnvironmentEvidence` with this body and the label dependencies:
+
+```json
+{"factors": {"evidence_density": {"signals": {"world.chemical.co2": {
+  "coverage_complete": true,
+  "denominator": 1,
+  "equivalent_backups": ["co2-b"],
+  "readings": {"co2-a": {
+    "observation_id": "co2-a/8812",
+    "observed_at_ms": 1764072000123,
+    "raw": 1800,
+    "authenticated": true,
+    "new_response": true,
+    "independence_confirmed": true}}}}}}}
+```
+
+| Member | What the source states |
+| --- | --- |
+| `coverage_complete` | The readings cover the signal's whole declared population. |
+| `denominator` | How many events or items a rate was taken over, and 1 for a plain measurement. With 0 the signal is unknown. |
+| `equivalent_backups` | Feeds after the first that measure the same signal, scope, population and interval. |
+| `observation_id` | One name for one observation, whichever feed delivers it. |
+| `observed_at_ms` | When it was measured. Sending or signing it again does not change this. For an aggregated window, use the window's start. |
+| `raw` | A number, or a KTP-TRANSPORT 9.3 aggregation entry, whose `value` counts only with a `sample_count` above 0. For another statistic, call `read_aggregation_statistic` and report the number. |
+| `authenticated`, `new_response` | The reading is genuine. The feed answered this evaluation, not an earlier one. |
+| `independence_confirmed` | The declared failure domain of this feed is established. |
+
+Leave out a feed that did not answer. `evaluate` takes the time twice, as
+`evaluated_at` in seconds and `evaluated_at_ms` in milliseconds, plus
+`clock_healthy`. Both must name the same second.
+
+**What the Library then decides.** A feed is current if it is enabled, genuine, not
+from the future and not older than its limit. A reading exactly at the limit is
+current. A feed that failed for one signal failed for every signal it populates, in
+every factor, and each of those factors lists it in `undefined_inputs` as `absent`,
+`unanswered`, `undefined` or `stale`. The first current feed of a slot counts. A backup
+counts only if it is equivalent, its failure domain is confirmed, and that domain
+differs from the domain of every failed feed before it. If nobody knows what a failed
+feed depended on, nothing can replace it. One observation that appears twice is
+refused, also under another feed's name. A signal without a usable reading, a complete
+population or any declared feed is unknown, never zero, and makes its factor
+unobservable with a decision stress of 1.
+
+The assessment also returns `feeds_active`: for each factor, how many feeds were
+current and how many are configured. KTP-AUDIT 3.2 records both.
+
+Name the same configurations in `NativeCoreContext(sensor_config_bytes=...)`, and in
+`NativePersonClaimsSource` for a person. Core refuses an environment that was read
+under others, and the signed geometry lists their digests as evidence.
+
+Finding outliers, calibrating a sensor and comparing feeds that disagree
+(KTP-SENSORS 6.3 and 7) stay with the source. It reports `authenticated: false` for a
+reading that it does not accept.
+
+**Label dependencies.** `label_set_dependencies` is a tuple of aggregated signal IDs:
+every category, denominator predicate and bin that the measurements depend on. Each
+listed signal needs installed labels, and the known enum, boolean, entropy and reviewed
+predicate dependencies cannot be left out. The source adds all others, including those
+of derived numeric classifiers. The Library does not infer them from signal names.
+`catalog/label-requirements.json` is the Library's own list. It is separate from the
+unmodified source catalogue and records its scope and the 15-vs-17 entropy inventory
+discrepancy.
+
+### Factor totals
 
 The Library calculates each factor's total itself, from the signal values and the
 declared `aggregation`:
@@ -161,21 +249,13 @@ declared `aggregation`:
 
 The RFC leaves the method name open and gives these three as examples. A deployment
 that names another method, or parameters its method does not define, is refused when
-it is installed. The environment adapter may still report `measured_stress`. It must
+it is installed. The source may still report `measured_stress` beside `signals`. It must
 then lie within 0 to 1 and match the calculated total at twelve decimal places, and
 the calculated total is what counts. A `null` total does not match; leave the member
 out instead. A total that the Library's 34-digit decimals cannot hold is rounded up
 at twelve places.
 
-A signal counts as measured only while one of its declared `feeds` can populate it.
-A signal that no feed lists is unknown, never zero, and makes its factor
-unobservable. A feed that the adapter reports as failed counts as failed for every
-signal it populates, in every factor, and each of those factors lists it in its
-`undefined_inputs`. Another feed can take over only if both the
-RFC's `independence_group` and `independence_evidence` are declared for it, and the
-failed feed declares a different group. If the failed feed declares none, nothing
-can replace it. A blank group counts as none, spaces around a group are ignored, and
-evidence must be an absolute URI. A failure must name a declared feed.
+### Declaration checks before a proof
 
 `NativeCoreContext` and `NativePersonClaimsSource` apply the same complete
 installation declaration check before proof production. A declaration alone

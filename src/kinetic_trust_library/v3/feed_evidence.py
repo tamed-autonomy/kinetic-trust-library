@@ -1,4 +1,4 @@
-"""Current normalized measurements and ordered, equivalent feed alternatives.
+"""Raw readings, current feeds and ordered, equivalent feed alternatives.
 
 The provider authenticates observations, clock, evaluation-specific responses,
 coverage and independence for the installed signal. These inputs are not a
@@ -6,10 +6,46 @@ wire format. Only the installed profile can choose aggregation and weights.
 """
 from dataclasses import dataclass
 from decimal import Decimal
+from fractions import Fraction
 
 from kinetic_trust_library._decimal import DecimalLike, as_decimal
 from kinetic_trust_library.errors import ValidationError
 from .root_lifecycle import _time
+from .wire_precision import finite_or_ceiling
+
+
+@dataclass(frozen=True, slots=True)
+class ReadingScale:
+    """The declared raw values that mean 0 and 1 (KTP-SENSORS 2.2, normalization)."""
+    minimum: DecimalLike
+    maximum: DecimalLike
+    invert: bool = False
+    clamp: bool = True
+
+    def __post_init__(self):
+        low = as_decimal(self.minimum, name="scale minimum")
+        if not low < as_decimal(self.maximum, name="scale maximum"):
+            raise ValidationError("a reading scale needs a minimum below its maximum")
+
+    def normalize(self, raw: object) -> Decimal | None:
+        """Return the reading's position on the scale, or None if it has none.
+
+        The position is exact. One without a finite decimal rounds up, toward
+        stress. A value outside a scale that does not clamp is no measurement.
+        """
+        if type(raw) not in (int, float, Decimal):
+            return None
+        try:
+            value = Fraction(as_decimal(raw, name="raw reading"))
+        except ValidationError:
+            return None
+        low, high = (Fraction(as_decimal(end, name="scale end")) for end in (self.minimum, self.maximum))
+        position = (value - low) / (high - low)
+        if self.clamp:
+            position = min(max(position, Fraction(0)), Fraction(1))
+        elif not 0 <= position <= 1:
+            return None
+        return finite_or_ceiling(1 - position if self.invert else position)
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,31 +93,42 @@ def assess_feed(feed: FeedObservation, *, evaluated_at_ms: int, clock_healthy: b
     return dict(input=feed.name, layer="feed", state="unavailable", reason=reason)
 
 
+def _established_group(feed: FeedObservation) -> str | None:
+    """Name the failure domain the source confirmed, or None if nobody knows it."""
+    group = feed.independence_group
+    if feed.independence_confirmed is not True or type(group) is not str:
+        return None
+    return group.strip() or None
+
+
 def populate_signal(
     alternatives: tuple[FeedObservation, ...], *, evaluated_at_ms: int, clock_healthy: bool,
     coverage_complete: bool, denominator: int, equivalent_backups: frozenset[str],
+    failed: frozenset[str] = frozenset(),
 ) -> Decimal | None:
     """Select the first usable reading under a complete-population rule.
 
-    The first feed is primary. A backup needs affirmative equivalence and
-    independent support relative to the failed primary. Unknowns stay absent.
+    The first feed is primary. A backup needs affirmative equivalence and a
+    failure domain that differs from that of every failed feed before it
+    (missing-evidence section 3). ``failed`` names feeds that already failed in
+    this evaluation. Unknowns stay absent.
     """
-    if (type(alternatives) is not tuple or type(equivalent_backups) is not frozenset
+    if (type(alternatives) is not tuple or type(equivalent_backups) is not frozenset or type(failed) is not frozenset
             or any(type(item) is not FeedObservation or type(item.name) is not str for item in alternatives)
             or len({item.name for item in alternatives}) != len(alternatives)
             or not equivalent_backups <= {item.name for item in alternatives[1:]}):
         raise ValidationError("invalid signal alternative mapping")
     if not alternatives or coverage_complete is not True or not _time(denominator) or denominator == 0:
         return None
-    primary = alternatives[0]
+    lost: set[str | None] = set()
     for feed in alternatives:
-        if feed is not primary:
-            groups = (primary.independence_group, feed.independence_group)
-            if (feed.name not in equivalent_backups or feed.independence_confirmed is not True
-                    or primary.independence_confirmed is not True or groups[0] == groups[1]
-                    or any(type(group) is not str or not group.strip() for group in groups)):
-                continue
+        group = _established_group(feed)
         record = assess_feed(feed, evaluated_at_ms=evaluated_at_ms, clock_healthy=clock_healthy)
-        if record["state"] == "current":
+        if feed.name in failed or record["state"] != "current":
+            lost.add(group)
+        elif not lost or (feed.name in equivalent_backups and None not in lost and group not in {None, *lost}):
             return record["value"]
     return None
+
+
+__all__ = ["FeedObservation", "ReadingScale", "assess_feed", "populate_signal"]

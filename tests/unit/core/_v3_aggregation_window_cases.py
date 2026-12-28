@@ -4,20 +4,30 @@ from decimal import Decimal
 import json
 from pathlib import Path
 
-from kinetic_trust_library.v3.installed_environment import read_aggregation_statistic
+from kinetic_trust_library.v3.api import read_aggregation_statistic
 
 
 _SPEC = Path(__file__).parents[3] / "spec/proposals/aggregation-empty-window-v1.json"
 
 
 def declare_host_feeds(profile):
-    """Declare every tagged host as a sensor of the factor these cases read."""
-    signals = profile["risk_factors"]["evidence_density"]["signals"]
-    for case in json.loads(_SPEC.read_text())["vectors"]:
-        given = case["given"]
-        entries = [*given.get("aggregations", []), case["expect"].get("entry", {})]
-        for host in [*given.get("hosts", {}), *(entry["host"] for entry in entries if "host" in entry)]:
-            profile["feeds"][host] = {"populates": list(signals)}
+    """Let each of the three tagged hosts alone read one signal of evidence_density."""
+    factor = profile["risk_factors"]["evidence_density"]
+    factor["signals"].append("time.sequence.dependency_depth")
+    factor["aggregation"]["parameters"]["weights"] = [0.4, 0.4, 0.2]
+    for name in [name for name, feed in profile["feeds"].items() if set(feed["populates"]) & set(factor["signals"])]:
+        del profile["feeds"][name]
+    for host, signal in zip(("host-001", "host-002", "host-003"), factor["signals"], strict=True):
+        profile["feeds"][host] = {"populates": [signal]}
+
+
+def report_entries(factor, entries):
+    """Report the tagged entries as raw readings. A host without one repeats the first value."""
+    level = next((value for value in map(read_aggregation_statistic, entries) if value is not None), 0)
+    reported = {entry["host"]: entry for entry in entries}
+    for signal in factor["signals"].values():
+        for host, reading in signal["readings"].items():
+            reading["raw"] = reported.get(host, float(level))
 
 
 def check_aggregation_windows(test, level, environment, operation_bytes, software, evaluate):

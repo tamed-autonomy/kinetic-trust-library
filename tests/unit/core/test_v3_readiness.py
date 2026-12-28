@@ -75,7 +75,7 @@ class ReadinessTests(unittest.TestCase):
         # so a declared allow margin would correctly refuse demand 35. Declared
         # margins are exercised in test_v3_declared_margins.
         deployment.pop("envelope_thresholds")
-        from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
+        from tests.unit.core._v3_declaration_fixture import ModeledSensors,declare_sources,read_sensors,sensor_configurations
         declare_sources(deployment)
         from tests.unit.core._v3_aggregation_window_cases import declare_host_feeds
         declare_host_feeds(deployment)
@@ -326,7 +326,6 @@ class ReadinessTests(unittest.TestCase):
         from kinetic_trust_library.v3.core_projection import NativeCoreContext, project_classified_native_core
         from kinetic_trust_library.v3.demand_classification import InstalledDemandClassifier
         from kinetic_trust_library.v3.installed_demand import DemandVerificationFailure, InstalledDemandVerifier
-        from kinetic_trust_library.v3.installed_environment import AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier
         from kinetic_trust_library.v3.installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
         from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
 
@@ -351,33 +350,17 @@ class ReadinessTests(unittest.TestCase):
                 return tuple(AuthenticatedSoulResponse(name, self.state, b"fixture-authenticated")
                              for name in required_frameworks)
 
-        from kinetic_trust_library.v3.installed_environment import read_aggregation_statistic
-        from tests.unit.core._v3_aggregation_window_cases import check_aggregation_windows
+        from tests.unit.core._v3_aggregation_window_cases import check_aggregation_windows, report_entries
 
-        class Environment:
+        class Environment(ModeledSensors):
             missing_factor = False
             aggregation_entries = None
 
-            def verify(self, *args, **kwargs):
-                factors = modeled_factors(deployment["risk_factors"])
+            def change(self, factors):
                 if self.missing_factor:
                     factors["evidence_density"] = {"signals": {}}
                 if self.aggregation_entries is not None:
-                    signals = deployment["risk_factors"]["evidence_density"]["signals"]
-                    readings = [read_aggregation_statistic(entry) for entry in self.aggregation_entries]
-                    if len(readings) == 1:
-                        readings *= len(signals)
-                    failures = [
-                        {"input": entry["host"], "layer": "feed", "state": "undefined"}
-                        for entry in self.aggregation_entries if read_aggregation_statistic(entry) is None
-                    ]
-                    factors["evidence_density"] = {
-                        "signals": dict(zip(signals, (None if value is None else float(value) for value in readings))),
-                        "measured_stress": None if failures else float(readings[0]),
-                        "feed_undefined": failures,
-                    }
-                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors": factors}),
-                    ("body.hardware.bmc_reachable",))
+                    report_entries(factors["evidence_density"], self.aggregation_entries)
 
         class Demand:
             def verify(self, *args, **kwargs):
@@ -389,7 +372,7 @@ class ReadinessTests(unittest.TestCase):
         demand_vectors = json.loads((root / "spec/proposals/demand-supplier-v1.json").read_text())
         deployment_bytes = rfc8785.dumps(deployment)
 
-        environment = Environment()
+        environment = Environment(deployment)
         soul_source = Soul()
 
         class Software:
@@ -437,15 +420,14 @@ class ReadinessTests(unittest.TestCase):
                 ).classify(demand, clock_healthy=True, **facts)
                 context = NativeCoreContext(
                     source_bytes, operation_bytes, evaluated_at, algorithm,
+                    sensor_config_bytes=sensor_configurations(source_profile),
                     normative_demand_profile_bytes=None if normative is None else normative.profile_bytes,
                     federation_profile_bytes=None if admission is None else admission.profile_bytes,
                 )
                 core = project_classified_native_core(
                     InstalledSoulVerifier(source_bytes, soul_source, algorithm).evaluate(**facts),
                     standing=standing, context=context, demand=classified,
-                    environment=InstalledEnvironmentVerifier(
-                        source_bytes, environment, algorithm,
-                    ).evaluate(b"authenticated-environment", **facts),
+                    environment=read_sensors(source_profile, actual_operation, evaluated_at, environment, algorithm=algorithm),
                     boundary=source_boundary.evaluate(clock_healthy=True, **facts),
                 )
                 return core, self.action_class

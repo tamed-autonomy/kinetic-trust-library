@@ -269,7 +269,8 @@ class NativeGeometrySource:
         wire=self.claim_source.wire_trust()
         for factor in core.risk.factors:
             add(factor.factor,"term","modeled" if factor.value is not None else "undefined",profile["sources"]["environment"],
-                (environment.original_evidence,environment.authenticated_body_bytes),wire_number(wire.stress[factor.factor]))
+                (environment.original_evidence,environment.authenticated_body_bytes,*environment.sensor_config_bytes),
+                wire_number(wire.stress[factor.factor]))
         for missing in core.risk.undefined_inputs:
             if (missing.input,missing.layer) not in inputs:
                 add(missing.input,missing.layer,missing.state,profile["sources"]["environment"],(environment.authenticated_body_bytes,))

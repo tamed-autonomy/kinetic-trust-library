@@ -28,6 +28,7 @@ from .demand_operation import digest_demand_operation
 from .installed_standing import NativeStandingAssessment
 from .installed_soul import NativeSoulAssessment
 from .installed_environment import NativeEnvironmentAssessment
+from .sensor_config import installed_signal_slots, same_configurations
 from .enclosure import EnclosureInputs, NativeEnclosureAssessment, check_declared_enclosure, _profile as _enclosure_profile
 from .boundary import BoundaryAssessment
 from .installed_repair import _profile as _repair_profile
@@ -48,6 +49,8 @@ class NativeCoreContext:
     federation_profile_bytes: bytes | None = None
     normative_demand_profile_bytes: bytes | None = None
     execution_profile: str = ORDINARY_NATIVE_EXECUTION_PROFILE
+    # One configuration for each Risk Factor. Only a Soul stop needs none.
+    sensor_config_bytes: tuple[bytes, ...] | None = None
 
     def __post_init__(self):
         if (type(self.deployment_profile_bytes) is not bytes or type(self.operation_bytes) is not bytes
@@ -70,6 +73,8 @@ class NativeCoreContext:
         if self.ambient_profile_bytes is not None:
             if type(self.ambient_profile_bytes) is not bytes:raise ValidationError("ambient profile must be immutable installed bytes")
             _ambient_profile(self.ambient_profile_bytes)
+        if self.sensor_config_bytes is not None:
+            installed_signal_slots(self.sensor_config_bytes, deployment)
         if self.federation_profile_bytes is not None:
             if type(self.federation_profile_bytes) is not bytes:raise ValidationError("federation profile must be immutable installed bytes")
             _federation_profile(_parse_jcs_object(self.federation_profile_bytes))
@@ -232,6 +237,8 @@ def project_classified_native_core(
             or environment.operation_digest != demand.operation_digest
             or environment.evaluated_at != context.evaluated_at):
         raise ValidationError("environment belongs to another Core context")
+    if not same_configurations(environment.sensor_config_bytes, context.sensor_config_bytes):
+        raise ValidationError("environment was not read under the selected sensor configurations")
     ambient=environment.ambient
     if context.ambient_profile_bytes is not None:
         if (ambient is None or ambient.profile_bytes!=context.ambient_profile_bytes or ambient.deployment_digest!=deployment_digest

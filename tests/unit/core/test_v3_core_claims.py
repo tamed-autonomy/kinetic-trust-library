@@ -36,7 +36,6 @@ class CoreClaimsTests(unittest.TestCase):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
         from kinetic_trust_library.v3.installed_soul import InstalledSoulVerifier, AuthenticatedSoulResponse
-        from kinetic_trust_library.v3.installed_environment import InstalledEnvironmentVerifier, AuthenticatedEnvironmentEvidence
         from kinetic_trust_library.v3.installed_standing import InstalledStandingVerifier, AuthenticatedStandingEvidence
         from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
         from kinetic_trust_library.v3.demand_supplier import _digest
@@ -50,7 +49,7 @@ class CoreClaimsTests(unittest.TestCase):
         vectors=json.loads((Path(__file__).parents[3]/"spec/proposals/demand-supplier-v1.json").read_text())
         profile,operation=vectors["deployment_profile"],vectors["operation"]
         operation={**operation,"actor":"agent:guarantor:7gen:optimized:a1b2c3d4"}
-        from tests.unit.core._v3_declaration_fixture import declare_sources,modeled_factors
+        from tests.unit.core._v3_declaration_fixture import ModeledSensors,read_sensors,sensor_configurations
         from tests.unit.core._v3_declaration_fixture import complete_core_declaration,fixture_boundary
         complete_core_declaration(profile,operation)
         raw=rfc8785.dumps(profile)
@@ -61,12 +60,7 @@ class CoreClaimsTests(unittest.TestCase):
                     rfc8785.dumps(dict(soul=1,constraint_type="ocap",authority="urn:ktp:authority:fixture")) if self.state=="veto" else None)
                     for f in required_frameworks)
         soul_adapter=Soul()
-        class Environment:
-            absent=False
-            def verify(self,*args,**kwargs):
-                return AuthenticatedEnvironmentEvidence(rfc8785.dumps({"factors":
-                    {} if self.absent else modeled_factors(profile["risk_factors"])}),("body.hardware.bmc_reachable",))
-        environment_adapter=Environment()
+        sensors=ModeledSensors(profile)
         roots=select_assessed_roots((),context_bytes=rfc8785.dumps(dict(subject=operation["actor"],subject_profile="software",
             generation=7,lineage="guarantor",hop_bound=profile["external_root"]["hop_bound"],deployment_digest=_digest(profile,"sha256"))),
             evaluated_at=1030,algorithm="sha256")
@@ -95,7 +89,7 @@ class CoreClaimsTests(unittest.TestCase):
             def classify(self,operation_bytes,*,criticality,classifier_profile_bytes): return 10+criticality*10
         classifier_profile=rfc8785.dumps(dict(id="urn:ktp:classifier:core-test",version="test-v1",unit="urn:ktp:unit:action-risk-points",formula="10 + 10 * moment_criticality"))
         demand=InstalledDemandClassifier(raw,Classifier(),"sha256",classifier_profile).classify(assessed,actual_operation=operation,evaluated_at=1030)
-        context=NativeCoreContext(raw,rfc8785.dumps(operation),1030,"sha256")
+        context=NativeCoreContext(raw,rfc8785.dumps(operation),1030,"sha256",sensor_config_bytes=sensor_configurations(profile))
         metadata=rfc8785.dumps(dict(iss="https://oracle.example.com",aud=operation["audience"],jti="native-core-proof",exp=1040,zone="zone:alpha",advancement_floor=0))
         private=Ed25519PrivateKey.from_private_bytes(bytes(range(32)))
         key=dict(kid="native-test",alg="EdDSA",kty="OKP",crv="Ed25519",issuer="https://oracle.example.com",zone="zone:alpha",
@@ -109,9 +103,9 @@ class CoreClaimsTests(unittest.TestCase):
         for soul_state,absent,expected in (("clear",False,"TP_CLEAR"),("clear",True,"TP_UNDETERMINED"),("veto",False,"TP_VETO"),("unanswered",False,"TP_UNDETERMINED")):
             with self.subTest(soul=soul_state,absent=absent):
                 soul_adapter.state=soul_state
-                environment_adapter.absent=absent
+                sensors.absent=absent
                 soul=InstalledSoulVerifier(raw,soul_adapter,"sha256").evaluate(actual_operation=operation,evaluated_at=1030)
-                environment=InstalledEnvironmentVerifier(raw,environment_adapter,"sha256").evaluate(b"environment",actual_operation=operation,evaluated_at=1030)
+                environment=read_sensors(profile,operation,1030,sensors)
                 core=project_classified_native_core(soul,standing=standing,environment=environment,context=context,demand=demand,boundary=fixture_boundary(profile,operation,1030))
                 source=NativeCoreClaimsSource(core,standing,context,metadata)
                 issued=InstalledProofIssuer(source,Signer(),verifier,"EdDSA",key["kid"]).issue(now=1030,clock_healthy=True)
