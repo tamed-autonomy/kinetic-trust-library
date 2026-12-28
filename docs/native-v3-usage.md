@@ -438,9 +438,8 @@ return valid software prerequisites with this Library revision.
 A score of 85 does not open Admin by itself. KTP-ENFORCE 5.1.1 also asks for a
 risk below 0.10, generation 7 or higher, and a zone Mass Ceiling of at least 95.
 The evaluator checks all of them twice: in the signed proof and in the live
-reading. The standing source supplies the zone's ceiling as `zone_mass` in
-`additional_ceilings`. If it is missing, the ceiling is unknown and every Admin
-action is refused with `SOFTWARE_TIER_RESTRICTED`. A person needs the risk
+reading. Without an installed ceiling it is unknown, and every Admin action is
+refused with `SOFTWARE_TIER_RESTRICTED`. A person needs the risk
 condition but not the generation or zone condition; pass the measured risk as
 `zone_risk` to `assess_person_tier_and_capacity`.
 That function reports `TRUST_INSUFFICIENT` when a person has no operational trust
@@ -460,6 +459,27 @@ Three points follow this Library's reading, because the RFC is not settled:
   score's own resilience share.
 - KTP-CORE limitation L20 says the recommended zone ceilings of 92 and 90 leave
   no software Admin in those zones. This Library keeps the limit of 95.
+
+## The zone's Mass Ceiling
+
+KTP-ENFORCE says every zone MUST define a Mass Ceiling: the most E_base that one
+agent may hold. The RFC's deployment profile has no field for it, so install one
+`InstalledZoneMassCeiling(zone_id, ceiling)` in three places:
+
+- as `zone_mass` on `InstalledStandingVerifier`, which caps E_base and puts the
+  ceiling in the proof. The standing source can no longer supply it.
+- as `zone_mass` on `InstalledNativeEvaluationVerifier`, which refuses a live
+  reading under any other value.
+- as `zone_mass` in the proof policy's `required_ceilings`, so that a proof without
+  it is `TP_INVARIANT`. Construction fails if the values differ.
+
+If it is missing, `NativeEvaluationResult.settings_missing` names
+`zone_mass_ceiling`. Record that with the decision. This package reports it and
+refuses only Admin, and never fills in a value that the RFC recommends.
+
+`NativeStandingAssessment.mass_review_required` tells you that only this ceiling
+holds an agent down. KTP-ENFORCE flags such an agent for mass review, which stays
+with the product. The ceiling does not apply to a person's own standing.
 
 ## Standard threshold participation evidence
 

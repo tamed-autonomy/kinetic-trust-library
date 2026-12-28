@@ -94,6 +94,7 @@ class NativeDeployment:
         self.live_history = None
         self.live_stress = None
         self.action_class = "Write (logs)"
+        self.zone_mass = 95  # The zone's Mass Ceiling; None when the zone defines none.
         self.additional_ceilings = {}
         self.live_additional_ceilings = None
         self.live_generation = None
@@ -227,6 +228,10 @@ class NativeDeployment:
                 rfc8785.dumps(attestation), decide)
 
     # Production Core over the modeled evidence.
+    def zone_mass_policy(self):
+        from kinetic_trust_library import InstalledZoneMassCeiling
+        return None if self.zone_mass is None else InstalledZoneMassCeiling(ZONE, self.zone_mass)
+
     def roots(self, at=None):
         import rfc8785
         from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
@@ -298,7 +303,8 @@ class NativeDeployment:
         classified = InstalledDemandClassifier(self.raw, Demand(), "sha256", rfc8785.dumps(CLASSIFIER)).classify(
             assessed, **facts)
         standing = InstalledStandingVerifier(self.raw, Standing(), "sha256", require_resilience_history=True,
-                                             federation_verifier=self.federation, repair_verifier=self.zone.repair).evaluate(
+                                             federation_verifier=self.federation, repair_verifier=self.zone.repair,
+                                             zone_mass=self.zone_mass_policy()).evaluate(
             b"fixture-standing", roots=self.roots(), **facts)
         context = NativeCoreContext(
             self.raw, rfc8785.dumps(operation), self.now, "sha256",
@@ -315,6 +321,7 @@ class NativeDeployment:
         import rfc8785
         from kinetic_trust_library.v3.complete_proof_verifier import InstalledProofVerifier
         from kinetic_trust_library.v3.native_proof_profile import RootProofBinding, native_schema_bundle
+        from kinetic_trust_library.v3.wire_precision import wire_number
 
         def revocations(**question):
             return replace(never_revoked(**question), revoked=self.revoked)
@@ -328,7 +335,8 @@ class NativeDeployment:
         return InstalledProofVerifier(
             native_schema_bundle(), rfc8785.dumps({key["kid"]: key}), rfc8785.dumps(dict(
                 issuer=key["issuer"], audience=self.operation["audience"], zone=ZONE, subject=self.operation["actor"],
-                subject_kind="software_agent", required_ceilings={}, ring_depth=0)),
+                subject_kind="software_agent", ring_depth=0,
+                required_ceilings={} if self.zone_mass is None else {"zone_mass": wire_number(self.zone_mass)})),
             ("EdDSA",), rooted if self.delay else RootProofBinding(roots, ZONE, self.no_credit_reason(roots)),
             revocation_source=revocations)
 
@@ -472,7 +480,7 @@ class NativeDeployment:
             InstalledGeometryVerifier(Reproduction(), verifier, "sha256"), issued_at, 1006,
             boundary_verifier=InstalledBoundaryVerifier(self.raw, Boundary(), "sha256"),
             repair_verifier=self.zone.repair, ambient_verifier=self.zone.ambient,
-            federation_verifier=self.federation, software_source=Software(),
+            federation_verifier=self.federation, software_source=Software(), zone_mass=self.zone_mass_policy(),
             human_verifier=self.human, software_requesters=self.software_requesters, hibernation_source=hibernation)
         if change_policy is not None:
             policy = change_policy(policy)
