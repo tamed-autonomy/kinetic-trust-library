@@ -205,7 +205,9 @@ class TaggedRepairTests(unittest.TestCase):
 
     def sponsor(self, case, g, e):
         import rfc8785
-        v, state, ctx, raw, _, profile = sponsorship()
+        v, state, ctx, raw, body, profile = sponsorship()
+        state["root"] = body["terminator"]["reference"] = g["root"]
+        state["body_digest"] = _digest(body, "sha256")
         count = g["profile"]["unreconciledSponsorshipCount"]
         profile["aggregate_count_limit"] = count
         for entry in profile["entry_classes"].values():

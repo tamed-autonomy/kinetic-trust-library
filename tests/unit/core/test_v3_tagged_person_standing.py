@@ -17,6 +17,7 @@ from kinetic_trust_library.v3.installed_root import AuthenticatedRootInstrument,
 from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
 from kinetic_trust_library.v3.person_standing import calculate_imported_person_standing, calculate_person_standing
 from kinetic_trust_library.v3.sponsorship_capital import BondCapital, project_sponsor_capital
+from tests.unit.core._v3_breach_policy import breach_policy
 from kinetic_trust_library.v3.trust_tier import classify_trust_tier
 from tests.unit.core.test_v3_installed_person_standing import fixture
 from tests.unit.core.test_v3_person_federation import fixture as federation_fixture
@@ -35,9 +36,19 @@ def instrument(name):
     return json.loads((SPEC / "external-root-v1.json").read_bytes())["instruments"][name]["body"]
 
 
-def assess(body, context, now, *, standing=None, sponsor_ial=None):
-    """Model the adapter's authenticated snapshot, including facts outside the wire body."""
+def assess(body, context, now, *, standing=None, sponsor_ial=None, breaches_checked=True):
+    """Model the adapter's authenticated snapshot, including facts outside the wire body.
+
+    The vectors state no breach inventory for a bond's root. Model an empty one.
+    """
     import rfc8785
+
+    policy = None
+    if body["kind"] == "sponsorship_bond" and breaches_checked:
+        deployment = json.loads(fixture()["v"].deployment_profile_bytes)
+        policy, context["sponsorship_repair_profile_digest"] = breach_policy(
+            body, deployment=deployment, zone=context["receiving_zone"])
+        context["deployment_digest"] = _digest(deployment, "sha256")
 
     class Source:
         def verify(self, evidence, *, context_bytes, evaluated_at):
@@ -52,7 +63,7 @@ def assess(body, context, now, *, standing=None, sponsor_ial=None):
             return AuthenticatedRootInstrument(evidence, (), issuer_zone=context["receiving_zone"], sponsor_commitments=(),
                                                person_standing_bytes=facts, sponsor_ial=sponsor_ial)
 
-    return InstalledRootVerifier(Source(), "sha256").evaluate(
+    return InstalledRootVerifier(Source(), "sha256", sponsorship_repair_verifier=policy).evaluate(
         rfc8785.dumps(body), context_bytes=rfc8785.dumps(context), evaluated_at=now)
 
 
@@ -269,7 +280,7 @@ class TaggedPersonStandingTests(unittest.TestCase):
                                            stake_percentage=offer["stake_percentage"])
             self.assertEqual(stake, e["stake_amount"])
             bond = BondCapital(body["id"], stake, g["sponsored"]["intrinsic_E_base"], 1,
-                               body["start_time"], body["end_time"])
+                               body["start_time"], body["end_time"], violated=False)
             capital = project_sponsor_capital(sponsor_base=sponsor["E_base"], bonds=(bond,), now=f["now"])
             self.assertEqual(capital.available_base, e["sponsor_available_E_base"])
             base = calculate_native_base_trust(por_contribution=0, root_score=root.score, peer_share=0,

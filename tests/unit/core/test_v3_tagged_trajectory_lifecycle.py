@@ -146,7 +146,7 @@ class Chain:
         return AuthenticatedTrajectoryContext(
             self.t.canonical(self.state), self.t.canonical(self.keys), b"modeled registry snapshot",
             None if born is None or self.bond is None else AuthenticatedGenesisSponsorship(
-                born.get("record_hash"), self.bond, self.bond_context),
+                born.get("record_hash"), self.bond, self.bond_context, sponsor_ial=3, sponsor_commitments=()),
         )
 
     def verify(self, record=None, *, healthy=True):

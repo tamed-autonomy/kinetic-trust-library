@@ -80,6 +80,7 @@ class InstalledPersonStandingVerifier:
                 or context.get("hop_bound")!=dp["external_root"]["hop_bound"]
                 or set(context)&{"generation","lineage","mass_ceiling","mitosis"}):
             raise ValidationError("person Root context differs from installed subject/zone/deployment")
+        if roots.selected is not None:roots.selected.require_breach_check()
         source=self.context_source.resolve(deployment_profile_bytes=self.deployment_profile_bytes,profile_bytes=self.profile_bytes,
             operation_bytes=op_bytes,root_selection=roots,evaluated_at=evaluated_at)
         if (type(source) is not AuthenticatedPersonStandingContext or type(source.state_bytes) is not bytes

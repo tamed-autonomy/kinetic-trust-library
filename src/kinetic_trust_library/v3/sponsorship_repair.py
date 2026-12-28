@@ -36,6 +36,20 @@ def _profile(raw):
 
 
 
+def accountable_roots(body):
+    """Return the names that KTP-REPAIR 5.2 may mean by a bond's root.
+
+    KTP-CORE 5.1.1 calls the person at the end of the chain the External Root and the
+    institution behind that person the terminator. KTP-REPAIR names parties by
+    terminator. A sponsoring agent is neither.
+    """
+    terminator=body.get("terminator")
+    issuer=body.get("issuer")
+    names=(body.get("root_person"),terminator.get("reference") if type(terminator) is dict else None,
+           issuer if type(issuer) is str and issuer.startswith("person:") else None)
+    return tuple(name for name in names if type(name) is str and name)
+
+
 def sponsorship_counts_eligible(profile,counts,blocked,aggregate_blocked,hard_blocked):
     """Internal predicate for an authenticated, validated published profile."""
     if (type(counts) is not dict or counts.keys()!=profile["entry_classes"].keys() or any(not _time(value) for value in counts.values())
@@ -101,7 +115,7 @@ class InstalledSponsorshipRepairVerifier:
         context=_parse_jcs_object(context_bytes);profile=_profile(self.profile_bytes)
         deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm);policy=_digest(profile,self.algorithm)
         if (context.get("deployment_digest")!=deployment or context.get("sponsorship_repair_profile_digest")!=policy
-                or context.get("subject_profile")!="software"):
+                or context.get("subject_profile") not in ("software","person")):
             raise ValidationError("sponsorship policy differs from installed identity/deployment context")
         source=self.context_source.resolve(instrument_bytes=instrument_bytes,context_bytes=context_bytes,
             deployment_profile_bytes=self.deployment_profile_bytes,profile_bytes=self.profile_bytes,evaluated_at=evaluated_at)
@@ -116,9 +130,9 @@ class InstalledSponsorshipRepairVerifier:
                 or state["context_digest"]!=_digest(context,self.algorithm) or state["instrument_digest"]!=digest
                 or state["body_digest"]!=_digest(body,self.algorithm) or body.get("kind")!="sponsorship_bond"
                 or state["subject"]!=context.get("subject") or state["subject"]!=body.get("subject")
-                or state["root"]!=body.get("issuer") or state["bond_id"]!=body.get("id")
+                or state["bond_id"]!=body.get("id")
                 or any(type(state[name]) is not str or not state[name] for name in ("root","subject","bond_id"))
-                or state["zone_id"]!=self.expected_zone or state["opening_anchor_verified"] is not True
+                or state["root"] not in accountable_roots(body) or state["zone_id"]!=self.expected_zone or state["opening_anchor_verified"] is not True
                 or not _time(state["checked_at"]) or state["checked_at"]!=evaluated_at
                 or not _time(state["expires_at"]) or state["expires_at"]<=evaluated_at
                 or not _time(state["opened_at"]) or not _time(body.get("start_time")) or not _time(body.get("end_time"))

@@ -119,6 +119,7 @@ class NativeDeployment:
         self.instrument_events = ()
         self.posting = {}  # What the registry established when the bond was posted.
         self.sponsor = None
+        self.breach_policy = True  # Whether the breach rule is checked for a bond's root.
         self.human = None
         self.human_claims = None
 
@@ -243,12 +244,16 @@ class NativeDeployment:
             def verify(self, evidence, **kwargs):
                 return AuthenticatedRootInstrument(evidence, events, **posting)
 
-        facts = dict(context_bytes=rfc8785.dumps(dict(
+        context, policy = dict(
             subject=self.operation["actor"], subject_profile="software", generation=self.generation, lineage=self.lineage,
-            hop_bound=self.deployment["external_root"]["hop_bound"], deployment_digest=digest(self.deployment))),
-            evaluated_at=self.now if at is None else at)
+            hop_bound=self.deployment["external_root"]["hop_bound"], deployment_digest=digest(self.deployment)), None
+        if bonded and self.breach_policy:
+            from tests.unit.core._v3_breach_policy import breach_policy
+            policy, context["sponsorship_repair_profile_digest"] = breach_policy(
+                self.instrument, deployment=self.deployment, zone=ZONE)
+        facts = dict(context_bytes=rfc8785.dumps(context), evaluated_at=self.now if at is None else at)
         candidates = () if self.instrument is None else (
-            InstalledRootVerifier(Registry(), "sha256").evaluate(
+            InstalledRootVerifier(Registry(), "sha256", sponsorship_repair_verifier=policy).evaluate(
                 self.instrument_bytes or rfc8785.dumps(self.instrument), **facts),)
         return select_assessed_roots(candidates, algorithm="sha256", **facts)
 

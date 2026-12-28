@@ -1105,8 +1105,9 @@ earned act. No adapter/profile may be silently selected or omitted.
 `InstalledSponsorshipRepairVerifier` checks an independently authenticated bond
 opening against the root's complete lineage-summed breach inventory at that
 opening. The source authenticates the complete bond or its current anchor,
-actual issuer/subject/opening time, the published policy, counts by entry class,
-and prior blocking history. The Library checks exact deployment, internal policy,
+actual issuer/subject/opening time, the accountable root (the bond's root person or
+its terminator, never the sponsoring agent), the published policy, counts by entry
+class, and prior blocking history. The Library checks exact deployment, internal policy,
 context, complete-instrument/body digests, identity, zone and current snapshot.
 Today’s counts are not substituted for the opening-time inventory.
 
@@ -1481,8 +1482,8 @@ that ceiling at its lowest value. They add nothing to the imported amount.
 `sponsorship_capital` supplies exact pure Identity accounting for a complete
 home-zone inventory. The input sponsor base is current base standing before
 reserve deductions. Each active liability contributes the greater of its
-depth-decayed ancestral floor and `stake * (1 - intrinsic_base / 80)`. Expiry,
-maturity and previously established closure retain the floor. A later standing
+depth-decayed ancestral floor and `stake * (1 - intrinsic_base / 80)`. Expiry
+without a violation, maturity and previously established closure retain the floor. A later standing
 loss does not reopen a closed bond's active capital charge.
 
 Termination without cause does not release capital. A pending for-cause claim at

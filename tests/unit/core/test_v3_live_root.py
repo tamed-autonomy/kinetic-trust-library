@@ -16,7 +16,7 @@ class LiveRootTests(unittest.TestCase):
         from tests.unit.core.test_v3_federated_sponsorship import fixture
         _,_,foreign,foreign_raw,raw_context=fixture()
         context=json.loads(raw_context);context.pop("receiving_zone");context.pop("federated_sponsorship_profile_digest")
-        local=deepcopy(foreign);local.update(id="local:bond",issuer="urn:local:sponsor");local["inputs"]["sponsor_e_base"]=50
+        local=deepcopy(foreign);local.update(id="local:bond",issuer="agent:guarantor:7gen:local:0001");local["inputs"]["sponsor_e_base"]=50
         class Adapter:
             def verify(self,evidence,**kwargs):return AuthenticatedRootInstrument(rfc8785.dumps(local if evidence==b"local" else foreign),(),
                 issuer_zone="zone-b" if evidence==b"local" else "zone-a",sponsor_ial=3,sponsor_commitments=())

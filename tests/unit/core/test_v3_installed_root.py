@@ -80,7 +80,7 @@ class InstalledRootTests(unittest.TestCase):
         opened = body["start_time"]
 
         def held(name, amount, **changes):
-            return BondCapital(name, amount, 0, 1, opened - 100, opened + 100, **changes)
+            return BondCapital(name, amount, 0, 1, opened - 100, opened + 100, violated=False, **changes)
 
         def assess(commitments):
             class Adapter:

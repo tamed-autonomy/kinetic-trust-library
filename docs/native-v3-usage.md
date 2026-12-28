@@ -399,6 +399,29 @@ void, so it never names a sponsor. Both policy Sources must therefore answer for
 ended bond too, and the authenticator must return the same two facts for one. What
 cannot be confirmed establishes no sponsor.
 
+### Who may open a bond, and when it closes
+
+- **Sponsor:** a person, or an agent whose identifier is `agent:guarantor:` with
+  generation 7 or higher (KTP-IDENTITY 8.3). Any other issuer is
+  `invalid_instrument`. The authenticator still has to establish that the sponsor
+  really was at that stage; the identifier alone does not show it.
+- **Breaches:** a root that carries more unreconciled breaches than its published
+  count cannot open a bond (KTP-REPAIR 5.2). Install
+  `InstalledSponsorshipRepairVerifier` on the root verifier, for a bond on an agent
+  and for a bond on a person. Without it, `InstalledStandingVerifier` and
+  `InstalledPersonStandingVerifier` refuse the credit with
+  `SPONSORSHIP_BREACH_POLICY_REQUIRED`, and an ended bond names no sponsor.
+- **Which root:** the policy Source sets `root` to the bond's `root_person` or to its
+  terminator's `reference`. The RFC does not say which of the two it means, so this
+  package accepts both. It refuses the sponsoring agent, which is not a root.
+- **Genesis:** a bond gives a genesis only if its sponsor could have posted it. Return
+  `sponsor_ial` and `sponsor_commitments` on `AuthenticatedGenesisSponsorship` too.
+- **Closure:** a bond closes at its expiry only if the subject committed no violation
+  (KTP-IDENTITY 6.4). `BondCapital.violated` has no default, because the inventory
+  has to say so. After a violation the sponsor's reserve stays until the subject
+  reaches intrinsic standing 80, a sustained for-cause claim, or a closure that your
+  source authenticates. The bond's credit still ends at its expiry.
+
 Person scores use that standing directly; exposure and capacity still establish
 applicable instrument validity but do not rank person instruments. Invalid,
 expired, unavailable and zero-exposure instruments give no credit. A valid

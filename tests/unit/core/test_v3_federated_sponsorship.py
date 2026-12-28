@@ -14,12 +14,13 @@ def fixture(subject=None,receiving_zone="zone-b",now=1000):
     from tests.unit.core.test_v3_federation import fixture as federation_fixture
     fed,state,op,fed_profile,_=federation_fixture()
     fed_profile["enforcement_classes"]["blue"]["factor_ceiling"]=1
+    sponsor=state["subject"]=state["attestation"]["subject"]="agent:guarantor:7gen:optimized:a1b2c3d4"
     subset={key:state[key] for key in ("subject","subject_profile","from_zone","to_zone","enforcement_class","action_class",
         "substrate_profile","receiver_accepting","required_sovereignty","lowered_factors","agreement","attestation","ingress_at")}
     subset["attestation"].update(attested_base=90,exportable_base=90)
     import copy
     opening_admission=copy.deepcopy(subset);current_admission=copy.deepcopy(subset)
-    body=dict(id="bond:new",kind="sponsorship_bond",issuer=op["actor"],subject="urn:agent:new",start_time=900,end_time=1100,
+    body=dict(id="bond:new",kind="sponsorship_bond",issuer=sponsor,subject="urn:agent:new",start_time=900,end_time=1100,
         terminator=dict(kind="employer",reference="urn:test:accountable"),root_person="person:root:1",chain_length=2,
         inputs=dict(sponsor_e_base=90,stake_percentage=20))
     profile=dict(id="urn:test:cross-zone-bond",version=1,receiving_zone="zone-b",formula="home-reserve-and-receiver-measure-v1",
@@ -28,11 +29,11 @@ def fixture(subject=None,receiving_zone="zone-b",now=1000):
         deployment_digest=_digest(dict(id="urn:test:deployment"),"sha256"),
         federated_sponsorship_profile_digest=_digest(profile,"sha256"))
     instrument=b"modeled-complete-signed-bond"
-    legacy=asdict(BondCapital("bond:legacy",20,0,1,800,1200))
-    current=asdict(BondCapital("bond:new",18,12,1,900,1100))
+    legacy=asdict(BondCapital("bond:legacy",20,0,1,800,1200,violated=False))
+    current=asdict(BondCapital("bond:new",18,12,1,900,1100,violated=False))
     state=dict(deployment_digest=context["deployment_digest"],profile_digest=context["federated_sponsorship_profile_digest"],
         context_digest=_digest(context,"sha256"),instrument_digest="sha256:"+hashlib.sha256(instrument).hexdigest(),body_digest=_digest(body,"sha256"),
-        checked_at=1000,expires_at=1007,receiving_zone="zone-b",home_zone="zone-a",root="root:sponsor",sponsor=body["issuer"],
+        checked_at=1000,expires_at=1007,receiving_zone="zone-b",home_zone="zone-a",root=body["root_person"],sponsor=body["issuer"],
         subject=body["subject"],bond_id=body["id"],opened_at=900,
         opening=dict(home_base=90,commitments=[copy.deepcopy(legacy)],repair_zones=[],sponsor_admission=opening_admission,
             sponsor_otherwise_admissible=True,home_recorded=True,receiving_anchor_verified=True),
@@ -143,6 +144,16 @@ class FederatedSponsorshipTests(unittest.TestCase):
             counts={key:2 if key=="misattestation" else 0 for key in HARD_ENTRIES},blocked_classes=[],aggregate_blocked=False,hard_blocked=False)]
         self.assertFalse(self.evaluate(v,instrument,context).opening_valid)
         with self.assertRaises(ValidationError):self.evaluate(v,instrument+b"substitution",context)
+
+    def test_only_the_bonds_accountable_root_has_its_breaches_counted(self):
+        from kinetic_trust_library.errors import ValidationError
+        v,state,body,instrument,context=fixture()
+        for root in (body["root_person"],body["terminator"]["reference"]):
+            state["root"]=root
+            self.assertTrue(self.evaluate(v,instrument,context).opening_valid)
+        for root in (body["issuer"],"person:another"):
+            state["root"]=root
+            with self.assertRaises(ValidationError):self.evaluate(v,instrument,context)
 
     def test_agreement_end_caps_credit_and_clock_crossing_updates_the_semantic_frame(self):
         v,state,body,instrument,context=fixture()

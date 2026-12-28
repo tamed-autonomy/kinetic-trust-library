@@ -5,7 +5,7 @@ actual intrinsic standing, prior closure, current adjudication and transfer
 provenance. These facts do not establish a bond, current External Root credit,
 genesis, a reservation or permission. The taper is accounting only.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass,field
 from fractions import Fraction
 from kinetic_trust_library.errors import ValidationError
 from .ambient_repair import ratio
@@ -47,6 +47,9 @@ class BondCapital:
     depth: int
     opened_at: int
     expires_at: int
+    # Whether the subject committed a violation while this bond was open. No default:
+    # a bond closes at its expiry only if the inventory says that none occurred.
+    violated: bool = field(kw_only=True)
     without_cause_terminated: bool = False
     for_cause_state: str = "none"
     transferred_residual: object | None = None
@@ -65,6 +68,10 @@ class BondCapitalProjection:
 def project_bond_capital(facts,*,now):
     """Return exact reserve; expiry/closure retains the ancestral floor.
 
+    KTP-IDENTITY 6.4 closes a bond when its duration expires without violations.
+    After a violation the reserve therefore stays until intrinsic standing 80, a
+    sustained for-cause claim, or a closure that the source authenticates.
+
     A transferred residual keeps its authenticated current value rather than
     being recalculated at its receiving ancestor's depth. Only a sustained
     for-cause finding discharges it. Resource bounds are not protocol depth caps.
@@ -73,6 +80,7 @@ def project_bond_capital(facts,*,now):
             or type(facts.depth) is not int or not 1<=facts.depth<=4096
             or any(not _time(value) for value in (facts.opened_at,facts.expires_at,now))
             or not facts.opened_at<facts.expires_at or now<facts.opened_at
+            or type(facts.violated) is not bool
             or type(facts.without_cause_terminated) is not bool or type(facts.previously_closed) is not bool
             or type(facts.for_cause_state) is not str or facts.for_cause_state not in ("none","pending","sustained","rejected","misattestation")):
         raise ValidationError("invalid current sponsorship capital facts")
@@ -85,7 +93,7 @@ def project_bond_capital(facts,*,now):
     liability=stake/Fraction(10)**facts.depth if transferred is None else transferred
     if facts.for_cause_state=="sustained":
         reserve=liability=Fraction(0);phase="released"
-    elif facts.previously_closed or transferred is not None or now>=facts.expires_at or intrinsic>=80:
+    elif facts.previously_closed or transferred is not None or intrinsic>=80 or now>=facts.expires_at and not facts.violated:
         reserve=liability;phase="residual"
     else:
         reserve=max(liability,stake*(1-intrinsic/80));phase="active"

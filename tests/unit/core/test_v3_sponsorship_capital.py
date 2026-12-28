@@ -7,7 +7,7 @@ from kinetic_trust_library.v3.sponsorship_capital import BondCapital,project_bon
 
 
 def bond(**kw):
-    return BondCapital(**{**dict(bond_id="bond:1",stake_amount=20,intrinsic_base=0,depth=1,opened_at=100,expires_at=200),**kw})
+    return BondCapital(**{**dict(bond_id="bond:1",stake_amount=20,intrinsic_base=0,depth=1,opened_at=100,expires_at=200,violated=False),**kw})
 
 
 class SponsorshipCapitalTests(unittest.TestCase):
