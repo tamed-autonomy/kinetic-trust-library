@@ -76,6 +76,20 @@ class InstalledTotalTests(unittest.TestCase):
             self.factor()
         self.body[FACTOR]["measured_stress"] = 1
         self.assertEqual(self.factor().value, 1)
+        for value, reported in ((0, 1e-12), (0, -1e-13), (1, 1 - 1e-12), (1, 1 + 1e-13), (0, 1)):
+            self.body[FACTOR].update(signals=dict.fromkeys(self.signals, value), measured_stress=reported)
+            with self.subTest(value=value, reported=reported), self.assertRaisesRegex(ValidationError, "reported total"):
+                self.factor()
+
+    def test_a_reported_total_may_carry_binary_rounding(self):
+        self.body[FACTOR].update(signals=dict(zip(self.signals, (0.1, 0.6))), measured_stress=0.1 * 0.6 + 0.6 * 0.4)
+        self.assertEqual(self.factor().value, Decimal("0.3"))
+
+    def test_a_total_too_small_for_a_decimal_rounds_toward_stress(self):
+        from kinetic_trust_library.v3.wire_precision import finite_or_ceiling
+        self.assertEqual(finite_or_ceiling(Fraction(1, 10**6143)), Decimal("1e-6143"))
+        self.assertEqual(finite_or_ceiling(Fraction(1, 10**6144)), Decimal("1e-12"))
+        self.assertEqual(finite_or_ceiling(Fraction(0)), 0)
 
     def test_a_total_without_a_finite_decimal_rounds_toward_stress(self):
         self.profile["risk_factors"][FACTOR]["aggregation"] = dict(method="weighted_average", parameters=dict(weights=[1, 2]))
@@ -129,7 +143,12 @@ class InstalledTotalTests(unittest.TestCase):
         self.assertUnknown(self.signals[0])
         feeds["feed-0"].update(BACKUP)
         self.assertUnknown(self.signals[0])
-        feeds["feed-0"]["independence_group"] = "primary"
+        for failed, backup in ((" ", "backup"), ("primary", " "), ("", "backup"), ("primary", "")):
+            feeds["feed-0"]["independence_group"], feeds["feed-b"]["independence_group"] = failed, backup
+            with self.subTest(failed=failed, backup=backup):
+                from kinetic_trust_library.v3.installed_environment import _has_current_feed
+                self.assertFalse(_has_current_feed(self.signals[0], feeds, {"feed-0"}))
+        feeds["feed-0"]["independence_group"], feeds["feed-b"]["independence_group"] = "primary", "backup"
         factor = self.factor()
         self.assertEqual((factor.state, factor.value), ("observable", 0))
         self.assertEqual([entry.input for entry in factor.undefined_inputs], ["feed-0"])
@@ -146,10 +165,30 @@ class InstalledTotalTests(unittest.TestCase):
         self.assertEqual((factor.state, factor.decision_stress), ("unobservable", 1))
         self.assertIn((signal, "signal"), [(entry.input, entry.layer) for entry in factor.undefined_inputs])
 
+    def test_every_factor_records_the_failed_feeds_that_it_reads(self):
+        other, third = "trust_trend", "adversarial_pressure"
+        signal = self.profile["risk_factors"][other]["signals"][0]
+        feeds = self.profile["feeds"]
+        backup = next(name for name, feed in feeds.items() if signal in feed["populates"])
+        feeds[backup].update(BACKUP)
+        feeds["feed-0"].update(independence_group="primary", independence_evidence="urn:fixture:independence")
+        feeds["feed-0"]["populates"].append(signal)
+        def failed_feeds(name):
+            return [(e.input, e.state) for e in self.factor(name).undefined_inputs if e.layer == "feed"]
+        self.body[FACTOR]["feed_undefined"] = [dict(input="feed-0", layer="feed", state="stale")]
+        self.assertEqual([failed_feeds(name) for name in (FACTOR, other, third)], [[("feed-0", "stale")]] * 2 + [[]])
+        self.assertEqual(self.factor(other).state, "observable")
+        self.body[other]["feed_undefined"] = list(self.body[FACTOR]["feed_undefined"])
+        self.assertEqual(failed_feeds(other), [("feed-0", "stale")])
+        # A report stays with its own factor, whatever the feed populates.
+        self.body[third]["feed_undefined"] = list(self.body[FACTOR]["feed_undefined"])
+        self.assertEqual(failed_feeds(third), [("feed-0", "stale")])
+
     def test_a_failure_must_name_a_declared_feed(self):
-        self.body[FACTOR]["feed_undefined"] = [dict(input="feed-typo", layer="feed", state="stale")]
-        with self.assertRaisesRegex(ValidationError, "undeclared feed"):
-            self.factor()
+        for name, message in (("feed-typo", "undeclared feed"), ([], "feed failure"), ({}, "feed failure"), (None, "feed failure")):
+            self.body[FACTOR]["feed_undefined"] = [dict(input=name, layer="feed", state="stale")]
+            with self.subTest(name=name), self.assertRaisesRegex(ValidationError, message):
+                self.factor()
 
 
 if __name__ == "__main__":

@@ -18,6 +18,8 @@ class InstalledEnvironmentTests(unittest.TestCase):
         profile["feeds"]["feed-02"]=dict(populates=["world.security.anomaly_score"],independence_group="backup",
             independence_evidence="urn:fixture:independence")
         body = {"factors": modeled_factors(profile["risk_factors"])}
+        # A reported total never stands in for a missing signal.
+        for factor in body["factors"].values(): factor["measured_stress"] = 0
         class Adapter:
             dependencies=("body.hardware.bmc_reachable",)
             def verify(self, *args, **kwargs):

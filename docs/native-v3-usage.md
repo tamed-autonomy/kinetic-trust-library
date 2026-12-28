@@ -154,17 +154,19 @@ declared `aggregation`:
 The RFC leaves the method name open and gives these three as examples. A deployment
 that names another method, or parameters its method does not define, is refused when
 it is installed. The environment adapter may still report `measured_stress`. It must
-then match the calculated total, and the calculated total is what counts. A `null`
-total does not match; leave the member out instead. A total that no 34-digit decimal
-holds exactly is rounded up at twelve places.
+then lie within 0 to 1 and match the calculated total at twelve decimal places, and
+the calculated total is what counts. A `null` total does not match; leave the member
+out instead. A total that the Library's 34-digit decimals cannot hold is rounded up
+at twelve places.
 
 A signal counts as measured only while one of its declared `feeds` can populate it.
 A signal that no feed lists is unknown, never zero, and makes its factor
 unobservable. A feed that the adapter reports as failed counts as failed for every
-signal it populates, in every factor. Another feed can take over only if both the
+signal it populates, in every factor, and each of those factors lists it in its
+`undefined_inputs`. Another feed can take over only if both the
 RFC's `independence_group` and `independence_evidence` are declared for it, and the
 failed feed declares a different group. If the failed feed declares none, nothing
-can replace it. A failure must name a declared feed.
+can replace it. A blank group counts as none. A failure must name a declared feed.
 
 `NativeCoreContext` and `NativePersonClaimsSource` apply the same complete
 installation declaration check before proof production. A declaration alone
@@ -219,7 +221,9 @@ A kinematic capacity veto requires `policyCode: KINETIC_CAPACITY_EXCEEDED`.
 Issuance preflight and consumption use the same policy-code check.
 
 The consumer binds the complete current repair and ambient evidence that the
-native evaluator used. `commit_conditions_bytes` carries both, so Service can
+native evaluator used. `commit_conditions_bytes` carries both states
+(`repair_state`, `ambient_state`) and the SHA-256 digest of the audit evidence
+behind each (`repair_evidence_digest`, `ambient_evidence_digest`), so Service can
 recheck them in its transaction. It still refuses a native evaluator with a
 federation or normative demand policy, whose evidence it does not bind.
 
@@ -378,6 +382,11 @@ for the sponsor's other bonds and residuals in every zone. An empty tuple
 asserts that there were none. Without a tuple the bond is `unverifiable` and
 gives no credit; if the stake exceeds what remains it is `invalid_instrument`.
 A cross-zone bond uses the inventory of its selected sponsorship policy instead.
+
+An ended bond still names the accountable sponsor of an agent, without credit, but
+only if it was valid as posted. `RootAssessment.bond_terms_verified` tells which.
+Return the same two facts for an ended bond, a cross-zone one included. Without
+them it establishes no sponsor.
 
 Person scores use that standing directly; exposure and capacity still establish
 applicable instrument validity but do not rank person instruments. Invalid,

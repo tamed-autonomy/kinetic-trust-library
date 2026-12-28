@@ -190,6 +190,50 @@ class SponsorTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValidationError, "sponsor"):
                     installed.evaluate()
 
+    def test_an_ended_or_undeclared_bond_with_invalid_terms_establishes_no_sponsor(self):
+        """The reason a bond gives no credit says nothing about its other terms."""
+        states = dict(expired=dict(end_time=1000), undeclared=dict(chain_length=None), too_long=dict(chain_length=12))
+        invalid = dict(
+            lifetime=dict(start_time=900, end_time=800),
+            stake=dict(inputs=dict(sponsor_e_base=80, stake_percentage=60)),
+            standing=dict(inputs=dict(sponsor_e_base=101, stake_percentage=20)),
+            no_stake=dict(inputs=dict(sponsor_e_base=80)),
+            accountable_person=dict(issuer="person:sponsor", root_person="person:another"))
+        for state, ended in states.items():
+            for name, terms in invalid.items():
+                with self.subTest(state=state, terms=name):
+                    installed = self.sponsored()
+                    installed.instrument.update(ended)
+                    self.assertEqual(installed.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+                    installed.instrument.update(terms)
+                    installed.sponsor = installed.instrument["issuer"]
+                    with self.assertRaisesRegex(ValidationError, "sponsor"):
+                        installed.evaluate()
+
+    def test_an_ended_bond_that_the_sponsor_could_not_cover_establishes_no_sponsor(self):
+        from kinetic_trust_library.v3.sponsorship_capital import BondCapital
+        for change in (dict(sponsor_commitments=(BondCapital("bond-0", 75, 0, 1, 800, 3000),)),
+                       dict(sponsor_commitments=None), dict(sponsor_ial=1)):
+            with self.subTest(**change):
+                installed = self.ended("expired")
+                self.assertEqual(installed.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+                installed.posting.update(change)
+                with self.assertRaisesRegex(ValidationError, "sponsor"):
+                    installed.evaluate()
+
+    def test_an_unreadable_instrument_does_not_break_a_proof_without_credit(self):
+        import json
+        import rfc8785
+        from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
+        installed = self.ended("expired")
+        installed.evaluate()
+        claims = json.loads(installed.issued.payload_bytes)
+        held = installed.roots()
+        installed.instrument_bytes = b"{not json"
+        unreadable = select_assessed_roots(held.candidates + installed.roots().candidates, algorithm="sha256",
+            context_bytes=held.context_bytes, evaluated_at=held.evaluated_at)
+        self.assertTrue(installed.proof_verifier(unreadable).root_verifier(rfc8785.dumps(claims), 1000))
+
     def test_every_ended_state_still_names_the_sponsor(self):
         from kinetic_trust_library.v3.root_lifecycle import RootLifecycleEvent
         for finding in ("rejected", "sustained", "misattestation"):
@@ -218,6 +262,8 @@ class SponsorTests(unittest.TestCase):
 class PersonRequestTests(unittest.TestCase):
     """KTP-ENFORCE, Enforcement Flow: a missing human policy denies the affected request."""
 
+    OTHER_AGENT = "agent:independent:4gen:acme:0002"
+
     def requested_by(self, requester="person:alice", *, installed=True, **options):
         from tests.unit.core._v3_native_fixture import NativeDeployment
         deployment = NativeDeployment(requester=requester, **options)
@@ -235,12 +281,14 @@ class PersonRequestTests(unittest.TestCase):
 
     def test_software_requesters_need_no_human_policy(self):
         actor = self.requested_by(installed=False).operation["actor"]
-        for requester in (actor, "agent:independent:4gen:acme:0002"):
+        self.assertEqual(self.requested_by(actor, installed=False).evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+        for requester in (self.OTHER_AGENT, "urn:fixture:scheduler"):
             with self.subTest(requester=requester):
-                self.assertEqual(self.requested_by(requester, installed=False).evaluate().reason, "NATIVE_PREREQUISITES_VALID")
-        declared = self.requested_by("urn:fixture:scheduler", installed=False)
-        declared.software_requesters = ("urn:fixture:scheduler",)
-        self.assertEqual(declared.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+                declared = self.requested_by(requester, installed=False)
+                # KTP-CORE: dispatch uses an authenticated principal type, "not a request label".
+                self.assertEqual(declared.evaluate().reason, "HUMAN_POLICY_REQUIRED")
+                declared.software_requesters = (requester,)
+                self.assertEqual(declared.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
         # RFC 3986: a URI scheme has no case.
         for person in ("person:alice", "Person:alice", "PERSON:alice"):
             declared.software_requesters = (person,)
@@ -252,7 +300,9 @@ class PersonRequestTests(unittest.TestCase):
         result = deployment.evaluate()
         self.assertEqual((result.reason, result.supervision), ("NATIVE_PREREQUISITES_VALID", "stable"))
         self.assertEqual(result.human.reason, "HUMAN_ELIGIBLE")
-        without = self.requested_by("agent:independent:4gen:acme:0002", installed=False).evaluate()
+        without = self.requested_by(self.OTHER_AGENT, installed=False)
+        without.software_requesters = (self.OTHER_AGENT,)
+        without = without.evaluate()
         self.assertEqual(result.expires_at, without.expires_at)
         self.assertEqual(result.tightened_constraints_bytes, without.tightened_constraints_bytes)
         deployment = self.requested_by()
@@ -296,11 +346,16 @@ class PersonRequestTests(unittest.TestCase):
                 return AuthenticatedExistingAssociation(rfc8785.dumps(state), b"fixture-reservation")
 
         reserved = InstalledExistingAssociationVerifier(policy.association_verifier, rfc8785.dumps(profile), Source())
-        def again():
+        def again(**claims):
             return policy.revalidate_existing(accepted, reservation_verifier=reserved, invocation_evidence=b"fixture-invocation",
-                                              now=1000, clock_healthy=True)
+                                              now=1000, clock_healthy=True, **claims)
         current = again()
         self.assertEqual((current.reason, current.human.reason), ("NATIVE_PREREQUISITES_VALID", "HUMAN_ELIGIBLE"))
+        # A replaced delegation needs new claims. The accepted ones stay the default.
+        deployment.expire_delegation(1001)
+        self.assertEqual(again().reason, "HUMAN_INELIGIBLE")
+        renewed = again(human_claims_bytes=deployment.human_claims)
+        self.assertEqual((renewed.reason, renewed.expires_at), ("NATIVE_PREREQUISITES_VALID", 1001))
         deployment.human_evidence["context"]["status"] = "suspended"
         self.assertEqual(again().reason, "HUMAN_INELIGIBLE")
 

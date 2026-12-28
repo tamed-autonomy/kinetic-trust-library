@@ -10,8 +10,12 @@ def check_consequential_release(test,checkpoint,current,raw,operation,readiness,
         checkpoint_profile_digest=_digest(json.loads(checkpoint.profile_bytes),'sha256'),
         budget_profile_digest=_digest(f['p'],'sha256'))
     v=InstalledConsequentialReleaseVerifier(checkpoint,f['v'],rfc8785.dumps(p))
-    def evaluate(previous=current):return v.evaluate(raw,previous,actual_operation=operation,
-        invocation_evidence=b'fixture-actual-invocation',evaluated_at=1001,clock_healthy=True)
+    def evaluate(previous=current,**inputs):return v.evaluate(raw,previous,actual_operation=operation,
+        invocation_evidence=b'fixture-actual-invocation',evaluated_at=1001,clock_healthy=True,**inputs)
+    from tests.unit.core._v3_software_checkpoint_checks import renewed_claims,watch_human_claims
+    with watch_human_claims() as claims:
+        renewed=renewed_claims(current.native_result)
+        evaluate(human_claims_bytes=renewed);test.assertEqual(claims,[renewed])
     good=evaluate();test.assertTrue(good.conditional_release,good.reason);test.assertFalse(good.action_permitted)
     conditions=json.loads(good.commit_conditions_bytes)
     test.assertEqual(conditions['effect_budget']['request_id'],operation['request_id'])

@@ -46,7 +46,8 @@ class InstalledSoftwareCheckpointVerifier:
             raise ValidationError("checkpoint must pin the exact native/software/reservation graph before use")
 
     def evaluate(self,decision_bytes,previous_assessment,*,actual_operation,invocation_evidence,evaluated_at,clock_healthy,
-            readiness_decision_bytes=None,readiness_attestation_bytes=None,adjudication_token=_REUSE_TOKEN,adjudication_tokens=_REUSE_TOKEN):
+            readiness_decision_bytes=None,readiness_attestation_bytes=None,adjudication_token=_REUSE_TOKEN,adjudication_tokens=_REUSE_TOKEN,
+            human_claims_bytes=None):
         import rfc8785
         if type(previous_assessment) is SoftwareCheckpointAssessment:
             if previous_assessment.verifier is not self:raise ValidationError("prior checkpoint belongs to another installed graph")
@@ -67,7 +68,7 @@ class InstalledSoftwareCheckpointVerifier:
         native=verifier.revalidate_existing(previous.native_checkpoint,
             reservation_verifier=self.reservation_verifier,invocation_evidence=invocation_evidence,now=evaluated_at,clock_healthy=clock_healthy,
             decision_bytes=readiness_decision_bytes,attestation_bytes=readiness_attestation_bytes,
-            adjudication_token=adjudication_token,adjudication_tokens=adjudication_tokens)
+            adjudication_token=adjudication_token,adjudication_tokens=adjudication_tokens,human_claims_bytes=human_claims_bytes)
         consumption=self.consumer.evaluate(decision_bytes,native,actual_operation=actual_operation,evaluated_at=evaluated_at,
             clock_healthy=clock_healthy,previous_assessment=previous)
         conditions=None
