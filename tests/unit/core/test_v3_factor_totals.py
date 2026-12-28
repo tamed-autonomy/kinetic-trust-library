@@ -82,6 +82,18 @@ class InstalledTotalTests(unittest.TestCase):
         self.body[FACTOR].update(signals=dict(zip(self.signals, (1, 0))), measured_stress=1 / 3)
         self.assertEqual(self.factor().value, Decimal("0.333333333334"))
 
+    def test_an_exact_total_beyond_the_decimal_precision_rounds_toward_stress(self):
+        # 0.1 / 2**40 terminates only after 41 places.
+        self.profile["risk_factors"][FACTOR]["aggregation"] = dict(
+            method="weighted_average", parameters=dict(weights=[1, 2**40 - 1]))
+        self.body[FACTOR]["signals"] = dict(zip(self.signals, (0.3, 0.1)))
+        self.assertEqual(self.factor().value, Decimal("0.100000000001"))
+
+    def test_a_null_total_does_not_confirm_current_signals(self):
+        self.body[FACTOR]["measured_stress"] = None
+        with self.assertRaisesRegex(ValidationError, "reported total"):
+            self.factor()
+
     def test_an_undefined_method_is_refused_at_installation(self):
         from kinetic_trust_library.v3.deployment_declaration import validate_environment_declaration
         for aggregation in (dict(method="no-such-method"), dict(method="weighted_average", parameters=dict(weights=[-5, 1])),
@@ -113,12 +125,26 @@ class InstalledTotalTests(unittest.TestCase):
         feeds["feed-b"] = {"populates": [self.signals[0]]}
         self.assertUnknown(self.signals[0])
         feeds["feed-b"].update(BACKUP)
+        # Nothing says what the failed feed depended on.
+        self.assertUnknown(self.signals[0])
         feeds["feed-0"].update(BACKUP)
         self.assertUnknown(self.signals[0])
         feeds["feed-0"]["independence_group"] = "primary"
         factor = self.factor()
         self.assertEqual((factor.state, factor.value), ("observable", 0))
         self.assertEqual([entry.input for entry in factor.undefined_inputs], ["feed-0"])
+
+    def test_a_failed_feed_counts_in_every_factor_it_populates(self):
+        other = "trust_trend"
+        signal = self.profile["risk_factors"][other]["signals"][0]
+        feeds = {name: feed for name, feed in self.profile["feeds"].items() if signal not in feed["populates"]}
+        feeds["feed-0"]["populates"].append(signal)
+        self.profile["feeds"] = feeds
+        self.assertEqual(self.factor(other).state, "observable")
+        self.body[FACTOR]["feed_undefined"] = [dict(input="feed-0", layer="feed", state="stale")]
+        factor = self.factor(other)
+        self.assertEqual((factor.state, factor.decision_stress), ("unobservable", 1))
+        self.assertIn((signal, "signal"), [(entry.input, entry.layer) for entry in factor.undefined_inputs])
 
     def test_a_failure_must_name_a_declared_feed(self):
         self.body[FACTOR]["feed_undefined"] = [dict(input="feed-typo", layer="feed", state="stale")]

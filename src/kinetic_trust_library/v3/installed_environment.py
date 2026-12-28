@@ -55,16 +55,34 @@ def _has_current_feed(signal: str, feeds: dict, failed: set[str]) -> bool:
     if not lost:
         return bool(populating)
     lost_groups = {feeds[name].get("independence_group") for name in lost}
+    if None in lost_groups:
+        return False
     return any(feeds[name].get("independence_group") not in {None, *lost_groups} for name in populating - failed)
 
 
-def _checked_total(aggregation: dict, values: tuple, reported) -> Decimal:
+def _checked_total(aggregation: dict, values: tuple, candidate: dict) -> Decimal:
     """Calculate the total. A reported one may only confirm it."""
     total = aggregate_factor(aggregation, values)
-    # The tolerance covers binary rounding by the reporter. It never changes the result.
-    if reported is not None and abs(Fraction(as_decimal(reported, name="reported total")) - total) > Fraction(1, 10**12):
-        raise ValidationError("a factor's reported total does not follow from its signals")
+    if "measured_stress" in candidate:
+        reported = as_decimal(candidate["measured_stress"], name="reported total")
+        # The tolerance covers binary rounding by the reporter. It never changes the result.
+        if abs(Fraction(reported) - total) > Fraction(1, 10**12):
+            raise ValidationError("a factor's reported total does not follow from its signals")
     return finite_or_ceiling(total)
+
+
+def _feed_failures(candidate: dict, feeds: dict) -> tuple[UndefinedInputState, ...]:
+    """Read the feed failures that one factor reports."""
+    failures = candidate.get("feed_undefined", [])
+    if type(failures) is not list:
+        raise ValidationError("authenticated factor signal population is invalid")
+    for failure in failures:
+        if (type(failure) is not dict or set(failure) != {"input", "layer", "state"}
+                or failure["layer"] != "feed"):
+            raise ValidationError("authenticated feed failure is invalid")
+        if failure["input"] not in feeds:
+            raise ValidationError("authenticated feed failure names an undeclared feed")
+    return tuple(UndefinedInputState(**failure) for failure in failures)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,31 +154,25 @@ class InstalledEnvironmentVerifier:
         supplied = body.get("factors")
         if set(body) != {"factors"} or type(supplied) is not dict or not set(supplied) <= set(_FACTORS):
             raise ValidationError("authenticated environment factor population is invalid")
+        feeds, failures = profile.get("feeds", {}), {}
+        for name, candidate in supplied.items():
+            if type(candidate) is not dict or not set(candidate) <= {"signals", "measured_stress", "feed_undefined"}:
+                raise ValidationError("authenticated factor fields are invalid")
+            failures[name] = _feed_failures(candidate, feeds)
+        # A feed that failed for one factor failed for every signal it populates.
+        failed = {failure.input for reported in failures.values() for failure in reported}
         factors = []
         for name in _FACTORS:
             required = tuple(profile["risk_factors"][name]["signals"])
             candidate = supplied.get(name, {})
-            if type(candidate) is not dict or not set(candidate) <= {"signals", "measured_stress", "feed_undefined"}:
-                raise ValidationError("authenticated factor fields are invalid")
             signals = candidate.get("signals", {})
-            failures = candidate.get("feed_undefined", [])
-            if (type(signals) is not dict or not set(signals) <= set(required) or type(failures) is not list):
+            if type(signals) is not dict or not set(signals) <= set(required):
                 raise ValidationError("authenticated factor signal population is invalid")
-            undefined = []
-            feeds = profile.get("feeds", {})
-            for failure in failures:
-                if (type(failure) is not dict or set(failure) != {"input", "layer", "state"}
-                        or failure["layer"] != "feed"):
-                    raise ValidationError("authenticated feed failure is invalid")
-                if failure["input"] not in feeds:
-                    raise ValidationError("authenticated feed failure names an undeclared feed")
-                undefined.append(UndefinedInputState(**failure))
-            failed = {entry.input for entry in undefined}
             values = {signal: signals.get(signal) if _has_current_feed(signal, feeds, failed) else None for signal in required}
             stress = None if None in values.values() else _checked_total(
-                profile["risk_factors"][name]["aggregation"], tuple(values.values()), candidate.get("measured_stress"))
+                profile["risk_factors"][name]["aggregation"], tuple(values.values()), candidate)
             factors.append(assess_required_factor(factor=name, required_signals=required,
-                populated_signals=values, measured_stress=stress, feed_undefined=tuple(undefined)))
+                populated_signals=values, measured_stress=stress, feed_undefined=failures.get(name, ())))
         ambient=None
         if self.ambient_verifier is not None:
             ambient=self.ambient_verifier.evaluate(actual_operation=operation,evaluated_at=evaluated_at,clock_healthy=True)
