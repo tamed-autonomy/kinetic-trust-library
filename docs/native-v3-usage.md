@@ -160,8 +160,9 @@ or the installation is refused:
 is five times `refresh_interval_ms`. A longer limit needs a text in
 `stale_threshold_reason`. The RFC asks for a recorded reason but gives the member no
 name, so this name is this package's choice. A feed with `refresh_interval_ms` 0 is
-asked for every evaluation, and its limit is 0. A feed without a refresh interval is
-refused.
+asked for every evaluation, and its limit is 0. Its answer must be new and at most 10
+seconds old. The RFC gives no number, so this package takes the longest life of a Trust
+Proof. A feed without a refresh interval is refused.
 
 **Scale.** `normalization` gives the raw values that mean 0 and 1. The Library
 calculates the position between them exactly, applies `clamp` (default true) and then
@@ -170,7 +171,10 @@ With `clamp` false, a value outside the scale counts as no reading. Three rules 
 this to the deployment:
 
 - A signal that the catalogue already ranges from 0 to 1 as a ratio needs no scale.
-- For a declared `min-max` method, the scale must equal its `source_range`.
+- A declared `min-max` method needs `source_range` in its `parameters`, and `invert` or
+  `clamp` where they differ from the defaults. The scale must equal all three. Of the
+  RFC's other examples only `edge_value_normalization`, a note, may stand beside them:
+  the Library refuses a parameter that it would not apply.
 - A category, a text, a moment, or a method other than `min-max` cannot be calculated
   here. Its feeds take no scale, the source reports a `normalized` value, and the
   assessment lists the signal in `attested_normalizations`.
@@ -742,12 +746,15 @@ cannot show that, so keep one `HibernationState` per agent and zone:
   `actor`, `zone` and `evaluated_at` and returns an `AuthenticatedHibernationState`
   with the last stored state. It vouches that no later reading was below 22.
 - The evaluator advances the state itself. Store `NativeEvaluationResult.hibernation`
-  when it is not None, also after a refusal.
+  when it is not None, also after a refusal. A score below 22 is reported whatever else
+  stops the action, and a score that interrupts a recovery too. A better score is
+  reported only when every check before the score has passed.
 
 An agent still in Hibernation gets `SOFTWARE_HIBERNATING` for anything but a
 heartbeat. Without a source the reason is `HIBERNATION_POLICY_REQUIRED`, and with
 an unusable answer `HIBERNATION_UNAVAILABLE`.
 
+Times are whole seconds, so the minute can be short by less than one second.
 The RFC does not define "sustained". Here, two readings more than 10 seconds apart
 start the minute again, because that is the longest life of a Trust Proof. The
 RFC's optional two-point hysteresis at the other tier boundaries is not applied.

@@ -16,7 +16,7 @@ from .federated_sponsorship import _commitments
 from .root_lifecycle import _time
 from .sponsorship_capital import BondPenalty, BondViolation, SponsorObligation, project_sponsor_obligations
 from .trust_proof_json import _parse_jcs_object
-from .wire_precision import finite_or_floor
+from .wire_precision import ceiling_floor
 
 # The ceiling name under which a proof carries the standing left after penalties.
 SPONSOR_PENALTY_CEILING = "sponsor_penalty"
@@ -64,7 +64,7 @@ class SponsorObligationsAssessment:
 
     def standing_left(self, base_trust) -> Decimal:
         """Return E_base after every penalty, never below zero."""
-        return finite_or_floor(max(Fraction(0), Fraction(base_trust) - self.total_penalty))
+        return ceiling_floor(max(Fraction(0), Fraction(base_trust) - self.total_penalty))
 
 
 @dataclass(frozen=True, slots=True)

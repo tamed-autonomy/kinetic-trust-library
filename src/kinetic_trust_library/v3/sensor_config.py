@@ -93,12 +93,24 @@ def _scale(signal: str, feed: dict, deployment: dict) -> ReadingScale | None:
         ends = [0, 1]
     if None in ends:
         raise ValidationError("a numeric signal needs a scale with the raw values that mean 0 and 1")
-    source_range = ends if rule is None else rule.get("parameters", {}).get("source_range", ends)
+    invert, clamp = declared.get("invert", False), declared.get("clamp", True)
+    source_range = ends
+    if rule is not None:
+        # A relying party calculates the mapping from the declaration, so it must say all of it.
+        parameters = rule.get("parameters", {})
+        unknown = set(parameters) - {"source_range", "invert", "clamp", "edge_value_normalization"}
+        if unknown:
+            raise ValidationError("this Library cannot apply the declared min-max parameter " + min(unknown))
+        if "source_range" not in parameters:
+            raise ValidationError("a declared min-max mapping requires its source_range")
+        source_range = parameters["source_range"]
+        if parameters.get("invert", False) is not invert or parameters.get("clamp", True) is not clamp:
+            raise ValidationError("a feed's scale differs from the deployment's declared invert or clamp")
     if (type(source_range) is not list or any(type(end) not in (int, float) for end in source_range)
             or [as_decimal(end, name="source range") for end in source_range]
             != [as_decimal(end, name="scale end") for end in ends]):
         raise ValidationError("a feed's scale differs from the deployment's declared source range")
-    return ReadingScale(*ends, declared.get("invert", False), declared.get("clamp", True))
+    return ReadingScale(*ends, invert, clamp)
 
 
 def _factor_slots(configuration: dict, deployment: dict) -> dict[str, tuple[ConfiguredFeed, ...]]:

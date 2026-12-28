@@ -1,5 +1,6 @@
 """Installed root boundary with authenticated fixture-body adapter."""
 import base64
+from decimal import Decimal
 import hashlib
 import json
 import unittest
@@ -64,6 +65,10 @@ class InstalledRootTests(unittest.TestCase):
         # KTP-IDENTITY: IAL2 stakes at most 20 E_base and IAL3 at most 50, whoever posts the bond.
         self.assertEqual(score(2).score, 40)
         self.assertEqual(score(3, percentage=50).score, 80)
+        self.assertEqual(score(3, base=95, percentage=1).score, Decimal("1.9"))
+        # Section 7.1 also bounds the standing that such a sponsor can hold at all.
+        for refused in (score(2, base=81, percentage=1), score(3, base=96, percentage=1)):
+            self.assertEqual(refused.score, 0)
         for refused in (score(2, percentage=26), score(1), score(None), score(True), score(4)):
             self.assertEqual(refused.score, 0)
             self.assertEqual(json.loads(refused.projection_bytes),

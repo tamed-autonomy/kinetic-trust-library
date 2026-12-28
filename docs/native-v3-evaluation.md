@@ -1120,8 +1120,8 @@ exact canonical `payload_bytes`, opaque `evidence_bytes`, actual verified
 proposal schema and checks exact issuer, actor/action/possession/grant/evidence/
 zone/epoch binding and integer `iat <= now < exp`. If payload `kid` is present,
 it must match the verified key. Malformed, invalidly signed, expired, corrected
-or misbound tokens are `ADJ_ABSENT`; unavailable current source state is
-`ADJ_UNAVAILABLE`. Neither result invents a measurement or an additional gate.
+or misbound tokens are `ADJ_ABSENT`; unavailable current source state, or state of
+another topology than the ambient policy reports, is `ADJ_UNAVAILABLE`. Neither result invents a measurement or an additional gate.
 Favorable and unfavorable assessments retain exact authenticated evidence,
 original token bytes and the verified key ID/issuer for audit and current-key
 fencing. They are bounded by token and source expiry and contain no capacity
@@ -1219,7 +1219,7 @@ example because a policy of the product wants an approval.
 | `SUPERVISION_POLICY_REQUIRED` | The action needs supervision and no policy is installed. |
 | `SUPERVISION_REQUIRED` | A valid statement is missing, or a person is not eligible to supervise. |
 | `SUPERVISION_REFUSED` | A participant said no. |
-| `SUPERVISION_UNAVAILABLE` | Nobody independent can supervise at this level, or the current facts cannot be read. |
+| `SUPERVISION_UNAVAILABLE` | Nobody independent can supervise at this level, or the current facts cannot be read or are of another topology. |
 
 Each of these refusals keeps the level, so the caller knows what to obtain. The
 check runs last: a veto, a readiness failure or an adjudication gate is reported
@@ -1234,7 +1234,8 @@ These rules are also this package's choice, because the RFC is silent:
 - **An agent never supervises itself above `metacognitive`.** A level with no
   declared participant stays closed. Two participants may not share a key.
 - **`maximum_statement_seconds` limits how long an approval lasts.**
-- **A person must be eligible to supervise.** The eligibility is checked for the
+- **A person must be eligible to supervise.** An identifier with the prefix `person:` must
+  be declared as `human`. The eligibility is checked for the
   operation `human_operation`, with the person as actor and the parameters `level`,
   `operation` and `parameters` of the action they approve.
 - **A self-check is weak evidence.** It shows that the agent looked again, not that

@@ -248,8 +248,35 @@ class InstalledSlotTests(unittest.TestCase):
                 valid = copy.deepcopy(self.profile)
                 valid["normalization"][mean]["parameters"]["source_range"] = [0, 1]
                 installed_signal_slots(sensor_configurations(valid), self.profile)
-        del self.profile["normalization"][mean]["parameters"]
-        self.assertEqual(self.install(second(min=0, max=7))[FACTOR][mean][0].scale.maximum, 7)
+
+    def test_a_declared_mapping_is_the_calculated_one(self):
+        """A relying party reproduces the mapping from the declaration alone."""
+        mean = self.signals[1]
+        rule = self.profile["normalization"][mean]
+
+        def scaled(**normalization):
+            return lambda c: c[FACTOR]["feeds"][1].update(normalization=dict(min=0, max=1) | normalization)
+        note = dict(edge_value_normalization="declared with the edge value that it averages")
+        for declared, configured in (({}, {}), (note, {}), (dict(invert=False, clamp=True), {}), (dict(invert=True), dict(invert=True)),
+                                     (dict(clamp=False), dict(clamp=False))):
+            rule["parameters"] = dict(source_range=[0, 1], **declared)
+            with self.subTest(declared=declared):
+                scale = self.install(scaled(**configured))[FACTOR][mean][0].scale
+                self.assertEqual((scale.invert, scale.clamp), (configured.get("invert", False), configured.get("clamp", True)))
+        for declared, configured in ((dict(invert=True), {}), ({}, dict(invert=True)), (dict(invert=False), dict(invert=True)),
+                                     (dict(invert=0), {}), (dict(clamp=False), {}), ({}, dict(clamp=False))):
+            rule["parameters"] = dict(source_range=[0, 1], **declared)
+            with self.subTest(declared=declared, configured=configured):
+                self.assertRefused("differs from the deployment's declared", scaled(**configured))
+        for unknown in (dict(target_range=[1, 0]), dict(scale="log")):
+            rule["parameters"] = dict(source_range=[0, 1], **unknown)
+            with self.subTest(unknown=unknown):
+                self.assertRefused(next(iter(unknown)), scaled())
+        for missing in ({}, dict(note)):
+            rule["parameters"] = missing
+            self.assertRefused("source_range", scaled())
+        del rule["parameters"]
+        self.assertRefused("source_range", scaled())
 
     def test_a_source_normalized_signal_takes_no_scale(self):
         def scaled(configurations):

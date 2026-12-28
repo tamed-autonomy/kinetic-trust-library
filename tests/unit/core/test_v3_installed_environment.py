@@ -163,6 +163,10 @@ class InstalledEnvironmentTests(unittest.TestCase):
             configurations[FACTOR]["feeds"][0].update(refresh_interval_ms=0)
         self.assertEqual(self.factor(configure=configure).state, "observable")
         self.assertUnknown(self.factor(self.reading(new_response=False), configure=configure), feeds=[("feed-0", "stale")])
+        # The source calls it new, but nobody observed that just now. Seconds instead of milliseconds look the same.
+        self.assertEqual(self.factor(self.reading(observed_at_ms=NOW_MS - 10000), configure=configure).state, "observable")
+        for old in (NOW_MS - 10001, NOW_MS // 1000):
+            self.assertUnknown(self.factor(self.reading(observed_at_ms=old), configure=configure), feeds=[("feed-0", "stale")])
 
     def test_an_unhealthy_clock_makes_every_reading_unknown(self):
         result = self.assess(clock_healthy=False)

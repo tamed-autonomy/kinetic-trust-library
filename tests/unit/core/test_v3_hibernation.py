@@ -100,6 +100,97 @@ class HibernationEvaluationTests(unittest.TestCase):
         self.assertEqual((result.reason, result.hibernation),
                          ("SOVEREIGNTY_CONSTRAINT", api.HibernationState(True, None, 1000)))
 
+    def early_refusals(self):
+        """Yield deployments that a gate before the live software check refuses."""
+        def too_risky(installed):
+            installed.demand = 31
+
+        def too_late(installed):
+            installed.delay = 7
+
+        def not_software(installed):
+            installed.policy_changes = dict(software_requesters=())
+
+        def no_repair_policy(installed):
+            installed.policy_changes = dict(repair_verifier=None)
+
+        def sponsor_who_may_owe(installed):
+            from tests.unit.core._v3_native_fixture import NativeDeployment
+            self.installed = NativeDeployment(generation=7)
+            self.installed.live_sponsor_obligations = None
+        for change, reason in ((too_risky, "NATIVE_EVALUATION_RESTRICTED"), (too_late, "DG_CONTEXT"),
+                               (not_software, "HUMAN_POLICY_REQUIRED"), (no_repair_policy, "REPAIR_POLICY_REQUIRED"),
+                               (sponsor_who_may_owe, "SPONSOR_OBLIGATIONS_REQUIRED")):
+            self.setUp()
+            change(self.installed)
+            yield reason
+
+    def refused(self, *state, trust, reason, source=None):
+        from dataclasses import replace
+        self.installed.live_additional_ceilings = {"fixture": trust}
+        changes = getattr(self.installed, "policy_changes", {}) | ({} if source is None else dict(hibernation_source=source))
+        result = self.evaluate(*(state or (False, None, 995)), change_policy=lambda policy: replace(policy, **changes))
+        self.assertEqual(result.reason, reason)
+        return result
+
+    def test_an_earlier_refusal_does_not_hide_a_low_score(self):
+        """Otherwise asking for too much would keep the agent awake."""
+        for reason in self.early_refusals():
+            with self.subTest(reason=reason):
+                result = self.refused(False, None, 995, trust=21, reason=reason)
+                asleep = api.HibernationState(True, None, result.checked_at)
+                self.assertEqual(result.hibernation, asleep)
+                # 22 to 24 starts the minute again.
+                self.assertEqual(self.refused(True, 941, 995, trust=23, reason=reason).hibernation, asleep)
+
+    def test_an_earlier_refusal_vouches_for_nothing_good(self):
+        """Its gate might have shown that this score does not hold."""
+        for reason in self.early_refusals():
+            with self.subTest(reason=reason):
+                self.assertIsNone(self.refused(False, None, 995, trust=23, reason=reason).hibernation)
+                result = self.refused(True, 941, 995, trust=30, reason=reason)
+                self.assertEqual((result.hibernation, result.live_reading_bytes), (None, None))
+
+    def test_a_low_score_needs_no_earlier_state(self):
+        def outage(**question):
+            raise ConnectionError("fixture outage")
+        self.installed.demand = 10
+        for source in (outage, lambda **question: None):
+            result = self.refused(trust=21, reason="HIBERNATION_UNAVAILABLE", source=source)
+            self.assertEqual(result.hibernation, api.HibernationState(True, None, 1000))
+        self.installed.policy_changes = dict(hibernation_source=None)
+        result = self.refused(trust=21, reason="HIBERNATION_POLICY_REQUIRED")
+        self.assertEqual(result.hibernation, api.HibernationState(True, None, 1000))
+
+    def test_a_low_score_of_another_moment_does_not_count(self):
+        from dataclasses import replace
+        self.installed.live_additional_ceilings = {"fixture": 21}
+        kept = []
+
+        def keeping(policy):
+            source = policy.software_source
+
+            class Kept:
+                def assess(self, *args, **kwargs):
+                    if not kept:
+                        kept.append(source.assess(*args, **kwargs))
+                    return kept[0]
+            return replace(policy, software_source=Kept())
+        self.assertEqual(self.evaluate(False, None, 995, change_policy=keeping).hibernation, api.HibernationState(True, None, 1000))
+        self.installed.delay = 1
+        result = self.evaluate(False, None, 995, change_policy=keeping)
+        self.assertEqual((result.reason, result.checked_at, result.hibernation), ("SOFTWARE_CORE_BINDING", 1001, None))
+
+    def test_the_source_is_asked_once(self):
+        asked = []
+
+        def source(**question):
+            asked.append(question)
+            return api.AuthenticatedHibernationState(question["actor"], question["zone"], question["evaluated_at"],
+                                                     api.HibernationState(False, None, 995))
+        self.refused(trust=30, reason="NATIVE_PREREQUISITES_VALID", source=source)
+        self.assertEqual(len(asked), 1)
+
     def test_missing_state_never_permits(self):
         from dataclasses import replace
         result = self.evaluate(False, None, 995, change_policy=lambda policy: replace(policy, hibernation_source=None))

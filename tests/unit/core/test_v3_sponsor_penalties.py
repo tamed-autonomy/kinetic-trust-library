@@ -174,6 +174,12 @@ class InstalledObligationsTests(unittest.TestCase):
         self.owe({"severity": "CRITICAL"}, stake=50, penalty_rate=5)
         self.assertEqual(self.base().base_trust, 0)
 
+    def test_a_very_distant_ancestor_still_gets_its_proof(self):
+        """The liability never ends, and at depth 40 the penalty has 40 decimal places."""
+        self.owe(dict(occurred_at=950, severity="MINOR", after_closure=True), expires_at=900, depth=40)
+        result = self.installed.evaluate()
+        self.assertEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
+
     def test_the_penalty_comes_off_the_standing_that_every_ceiling_allows(self):
         self.installed.zone_mass = 20
         self.owe({})
@@ -304,6 +310,9 @@ class PersonObligationsTests(unittest.TestCase):
         self.assertEqual(dict(result.standing.ceilings)["sponsor_penalty"], F("60.78"))
         self.assertEqual(result.sponsor_obligations.total_penalty, F("5.22"))
         self.assertIsNone(self.evaluate(None).sponsor_obligations)
+        late = dict(occurred_at=950, severity="MINOR", after_closure=True)
+        distant = self.evaluate([obligation([late], expires_at=900, depth=40)])
+        self.assertEqual(distant.standing.base_trust, Decimal("65.999999999999"))
 
     def test_a_result_ends_with_its_inventory_and_stays_in_its_zone(self):
         self.assertEqual(self.evaluate(lifetime=1).expires_at, self.evaluate().evaluated_at + 1)
