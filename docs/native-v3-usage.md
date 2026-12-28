@@ -52,10 +52,11 @@ an `Authenticated…` type does not authenticate it.
 `InstalledManagementVerifier`, `InstalledAuthoritySeparationVerifier`, registered
 hand-back/template/non-clearance verifiers and actual provider interfaces are
 installed before these composed paths. The software consumer requires current
-management and structural authority checks. Its initial adapter explicitly
-rejects relational/reissue, repair, ambient, federation and normative-demand
-prerequisite combinations until their complete original-artifact bindings are
-selected and implemented.
+management and structural authority checks. It binds the current repair and
+ambient state that every evaluation needs. Its initial adapter still explicitly
+rejects relational/reissue, federation and normative-demand prerequisite
+combinations until their complete original-artifact bindings are selected and
+implemented.
 Protected native carriage includes its complete signed geometry carrier in the
 required software prerequisite order; a local-only order cannot downgrade it.
 Selected adjudication gates pin exact ordered policy identities and bind every
@@ -192,6 +193,13 @@ It accepts only `ktp-software-substrate-decision-v1` and
 `software-substrate-execution-v1`. Earlier unversioned artifacts are rejected.
 A kinematic capacity veto requires `policyCode: KINETIC_CAPACITY_EXCEEDED`.
 Issuance preflight and consumption use the same policy-code check.
+
+The consumer binds the complete current repair and ambient evidence that the
+native evaluator used. `commit_conditions_bytes` carries both states
+(`repair_state`, `ambient_state`) and the SHA-256 digest of the audit evidence
+behind each (`repair_evidence_digest`, `ambient_evidence_digest`), so Service can
+recheck them in its transaction. It still refuses a native evaluator with a
+federation or normative demand policy, whose evidence it does not bind.
 
 The private installed evidence profile now requires:
 
@@ -387,8 +395,9 @@ return valid software prerequisites with this Library revision.
 
 ## Standard threshold participation evidence
 
-Install an `InstalledThresholdPolicy` on the Level 2 readiness decision
-verifier to require threshold evidence for that path. The policy pins a named
+A Level 2 readiness decision verifier requires an `InstalledThresholdPolicy`.
+Construction fails without one, because KTP-CRYPTO requires threshold signatures
+for Trust Proof issuance at Standard. The policy pins a named
 profile, membership and signer minimum. Standard requires at least two
 signers and three enrolled members. Its trusted provider verifies
 participation under independently installed keys and returns evidence for the
@@ -396,8 +405,8 @@ exact request, compact proof, readiness attestation and decision digests at
 the current evaluation time. Library checks binding, freshness and distinct
 installed members, then caps the result's expiry by that evidence.
 
-A policy without an authenticated participation result fails closed. A
-readiness verifier with no threshold policy reports classical artifact
+A policy without an authenticated participation result fails closed. Only a
+Level 1 verifier may omit the policy; it reports classical artifact
 verification. The threshold source is the integration boundary for a reviewed
 threshold implementation. A modeled source establishes Library behavior and
 needs an interoperable provider run before supporting a Standard claim.

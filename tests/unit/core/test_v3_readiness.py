@@ -182,16 +182,24 @@ class ReadinessTests(unittest.TestCase):
         def seal_decision():
             decision.update(sign_decision(decision))
         seal_decision()
-        dv=InstalledReadinessDecisionVerifier(verifier,pv)
         from kinetic_trust_library.errors import ValidationError
-        def check_decision(now=1000):return dv.verify(rfc8785.dumps(decision),rfc8785.dumps(attestation),association,evaluated_at=now,clock_healthy=True)
-        valid_decision = check_decision()
-        self.assertEqual(valid_decision.reason, "READINESS_DECISION_VALID")
-        self.assertEqual(valid_decision.verified_signature_scope, "classical_artifacts")
-        from dataclasses import replace
         from kinetic_trust_library.v3.threshold_assurance import (
             AuthenticatedThresholdParticipation, InstalledThresholdPolicy,
         )
+
+        class SignedThreshold:
+            def verify(self, binding):
+                return AuthenticatedThresholdParticipation(binding, ("one", "two"), 1008)
+
+        threshold_policy = None if level == 1 else InstalledThresholdPolicy(
+            "urn:fixture:standard-threshold", ("one", "two", "three"), 2, SignedThreshold())
+        dv=InstalledReadinessDecisionVerifier(verifier,pv,threshold_policy)
+        def check_decision(now=1000):return dv.verify(rfc8785.dumps(decision),rfc8785.dumps(attestation),association,evaluated_at=now,clock_healthy=True)
+        valid_decision = check_decision()
+        self.assertEqual(valid_decision.reason, "READINESS_DECISION_VALID")
+        self.assertEqual(valid_decision.verified_signature_scope,
+                         "classical_artifacts" if level == 1 else "classical_and_threshold_participation")
+        from dataclasses import replace
 
         if level == 2:
             class ThresholdSource:
@@ -237,7 +245,7 @@ class ReadinessTests(unittest.TestCase):
         issuer_key["revoked"] = False
         self.assertEqual(check_decision(1001).reason, "READINESS_BINDING_INVALID")
         from dataclasses import replace
-        other_policy = InstalledReadinessDecisionVerifier(verifier, replace(pv))
+        other_policy = InstalledReadinessDecisionVerifier(verifier, replace(pv), threshold_policy)
         self.assertEqual(other_policy.verify(
             rfc8785.dumps(decision), rfc8785.dumps(attestation), association,
             evaluated_at=1000, clock_healthy=True,
@@ -281,7 +289,7 @@ class ReadinessTests(unittest.TestCase):
         original_decision = decision.copy()
         decision["proof_digest"] = "sha256:" + hashlib.sha256(strong_proof.encode("ascii")).hexdigest()
         seal_decision()
-        stronger_decision_verifier = InstalledReadinessDecisionVerifier(verifier, stronger_proof_verifier)
+        stronger_decision_verifier = InstalledReadinessDecisionVerifier(verifier, stronger_proof_verifier, threshold_policy)
         self.assertEqual(stronger_decision_verifier.verify(
             rfc8785.dumps(decision), rfc8785.dumps(attestation), rotated,
             evaluated_at=1000, clock_healthy=True,
@@ -439,7 +447,12 @@ class ReadinessTests(unittest.TestCase):
                 return core, self.action_class
 
         software = Software()
-        native=InstalledNativeEvaluationVerifier(av,dv,gv,1000,1006,boundary_verifier=bv,software_source=software)
+        from tests.unit.core._v3_breach_fixture import breach_free_zone
+        zone=breach_free_zone(operation,deployment)
+        zone_input=zone.geometry_input(operation,1000)
+        geometry["inputs"].append(zone_input)
+        native=InstalledNativeEvaluationVerifier(av,dv,gv,1000,1006,boundary_verifier=bv,software_source=software,
+            repair_verifier=zone.repair,ambient_verifier=zone.ambient)
         from dataclasses import replace
         from tests.unit.core._v3_signed_core_cases import (
             check_capacity_cases, check_constraints, check_declaration_installation, check_prior_veto, check_proof_times, check_soul_cases, check_tier_cases,
@@ -457,7 +470,10 @@ class ReadinessTests(unittest.TestCase):
                     return AuthenticatedBoundaryContext(rfc8785.dumps(full_boundary_state), b"full-fixture-boundary")
 
             full_boundary = InstalledBoundaryVerifier(full_deployment, FullBoundary(), "sha384")
+            full_zone = breach_free_zone(operation, json.loads(full_deployment), algorithm="sha384")
             full_geometry = dict(level3(geometry), association=json.loads(bound))
+            full_geometry["inputs"] = [full_zone.geometry_input(operation, 1000) if entry["name"] == "ambient_repair"
+                                       else entry for entry in full_geometry["inputs"]]
 
             class FullGeometry:
                 def reproduce(self, *, evaluated_at):
@@ -467,6 +483,7 @@ class ReadinessTests(unittest.TestCase):
                 association_verifier, decision_verifier,
                 InstalledGeometryVerifier(FullGeometry(), association_verifier.proof_verifier, "sha384"),
                 1000, 1006, boundary_verifier=full_boundary,
+                repair_verifier=full_zone.repair, ambient_verifier=full_zone.ambient,
                 software_source=Software(full_deployment, full_boundary),
             )
 
@@ -1141,7 +1158,7 @@ class ReadinessTests(unittest.TestCase):
         current_ambient=ambient_verifier.evaluate(actual_operation=operation,evaluated_at=1000,clock_healthy=True)
         item=dict(name="ambient_repair",layer="term",state="modeled",source="urn:test:ambient-source",
             value=current_ambient.geometry_value(),evidence_digests=sorted([current_ambient.profile_digest,current_ambient.frame_digest]))
-        geometry["inputs"].append(item)
+        geometry["inputs"].remove(zone_input);geometry["inputs"].append(item)
         with_ambient=whole()
         self.assertEqual(with_ambient.reason,"NATIVE_PREREQUISITES_VALID")
         self.assertEqual(with_ambient.ambient.pressure_floor,0)
@@ -1196,7 +1213,7 @@ class ReadinessTests(unittest.TestCase):
         ambient_state["profile_digest"]=_digest(ambient_profile,"sha256")
         native=replace(native,ambient_verifier=replace(ambient_verifier,profile_bytes=rfc8785.dumps(ambient_profile)))
         self.assertEqual(whole().reason,"AMBIENT_HOSTING_FORBIDDEN")
-        geometry["inputs"].remove(item);native=no_norm
+        geometry["inputs"].remove(item);geometry["inputs"].append(zone_input);native=no_norm
         from tests.unit.core.test_v3_federation import fixture as federation_fixture
         federation_policy,federation_state,_,federation_profile,_=federation_fixture(operation,deployment,1000,"zone:alpha")
         federation_profile["standing_binding"]="admission-digest-ceiling-v1"
@@ -1318,7 +1335,8 @@ class ReadinessTests(unittest.TestCase):
             def sign(self,message,**kwargs):return private.sign(message)
         carrier=InstalledGeometryCarrierIssuer(GeometrySource(),GeometrySigner(),cv,"EdDSA",carrier_key["kid"]).issue(now=1000,clock_healthy=True)
         protected_av=InstalledRequestAssociationVerifier(Invocation(),pv,Replay(),"sha256",True,AssociationGeometryCarrier(carrier.compact,cv))
-        protected=InstalledNativeEvaluationVerifier(protected_av,dv,boundary_verifier=bv,software_source=software)
+        protected=InstalledNativeEvaluationVerifier(protected_av,dv,boundary_verifier=bv,software_source=software,
+            repair_verifier=zone.repair,ambient_verifier=zone.ambient)
         protected_result=protected.verify(actual_bytes,association_bytes,ordinary_compact,decision_bytes=rfc8785.dumps(decision),
             attestation_bytes=rfc8785.dumps(attestation),invocation_evidence=b"fixture-actual-invocation",now=1000,clock_healthy=True)
         self.assertEqual(protected_result.reason,"NATIVE_PREREQUISITES_VALID")

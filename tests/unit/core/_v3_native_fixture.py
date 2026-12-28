@@ -37,7 +37,7 @@ def history(*groups):
 
 class NativeDeployment:
     def __init__(self, *, edit=None, thresholds=dict(veto=0, assisted_floor=.05, metacognitive_floor=.1, allow=.2),
-                 federated=False):
+                 federated=False, level=2):
         import rfc8785
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
         from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -49,6 +49,7 @@ class NativeDeployment:
         self.key = dict(kid="fixture-key", alg="EdDSA", kty="OKP", crv="Ed25519", revoked=False,
                         not_before=800, not_after=2000,
                         x=segment(self.private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)))
+        self.level = level
         self.deployment = complete_core_declaration(deepcopy(self.vectors["deployment_profile"]), self.operation)
         self._declare_readiness()
         if edit is not None:
@@ -77,6 +78,9 @@ class NativeDeployment:
             state["profile_digest"] = digest(profile)
             self.federation_state = state
             self.federation = replace(policy, profile_bytes=rfc8785.dumps(profile))
+        from tests.unit.core._v3_breach_fixture import breach_free_zone
+        self.zone = breach_free_zone(self.operation, self.deployment, now=NOW, zone=ZONE)
+        self.live_breach = None
 
     # Installed readiness policy and evidence.
     def _declare_readiness(self):
@@ -85,7 +89,7 @@ class NativeDeployment:
         scope = dict(zone_id=ZONE, resource_id=operation["resource"], environment_digest=label("environment"),
                      parameters_digest=digest(operation["parameters"]))
         self.readiness_profile = dict(
-            profile_version="ktp-readiness-profile-v1", profile_id="fixture-readiness", version=2, conformance_level=2,
+            profile_version="ktp-readiness-profile-v1", profile_id="fixture-readiness", version=2, conformance_level=self.level,
             assessor_registry_digest=label("registry"),
             operations=[dict(operation_id=operation["operation"], scope=scope, assessment_spec_digest=label("spec"),
                              max_age_seconds=300, required_checks=["rollback"], assessor_ids=["assessor-1"])])
@@ -141,7 +145,7 @@ class NativeDeployment:
                 attestation_digest=digest(attestation), readiness_epoch=3, evaluated_at=NOW,
                 expires_at=self.readiness_expires_at, issuer_id="oracle-1", **common), "decision-key", "ktp-readiness-decision-v1")
 
-        return (InstalledReadinessVerifier(self.raw, rfc8785.dumps(self.readiness_profile), Source(), 2, ZONE),
+        return (InstalledReadinessVerifier(self.raw, rfc8785.dumps(self.readiness_profile), Source(), self.level, ZONE),
                 rfc8785.dumps(attestation), decide)
 
     # Production Core over the modeled evidence.
@@ -205,14 +209,16 @@ class NativeDeployment:
         classified = InstalledDemandClassifier(self.raw, Demand(), "sha256", rfc8785.dumps(CLASSIFIER)).classify(
             assessed, **facts)
         standing = InstalledStandingVerifier(self.raw, Standing(), "sha256", require_resilience_history=True,
-                                             federation_verifier=self.federation).evaluate(
+                                             federation_verifier=self.federation, repair_verifier=self.zone.repair).evaluate(
             b"fixture-standing", roots=self.roots(), **facts)
         context = NativeCoreContext(
             self.raw, rfc8785.dumps(operation), NOW, "sha256",
+            repair_profile_bytes=self.zone.repair.profile_bytes, ambient_profile_bytes=self.zone.ambient.profile_bytes,
             federation_profile_bytes=None if self.federation is None else self.federation.profile_bytes)
         core = project_classified_native_core(
             InstalledSoulVerifier(self.raw, Soul(), "sha256").evaluate(**facts), standing=standing,
-            environment=InstalledEnvironmentVerifier(self.raw, Environment(), "sha256").evaluate(b"fixture-environment", **facts),
+            environment=InstalledEnvironmentVerifier(
+                self.raw, Environment(), "sha256", ambient_verifier=self.zone.ambient).evaluate(b"fixture-environment", **facts),
             context=context, demand=classified, boundary=fixture_boundary(deployment, operation, NOW))
         return core, standing, context, classified
 
@@ -250,7 +256,8 @@ class NativeDeployment:
             core_deployment_digest=digest(self.deployment), numeric_convention="exact-decimal-boundaries-binary64-margin-v1",
             constraint_policy="retain-grant-and-prior-v1", input_order="layer-then-name-v1",
             sources={name: "urn:ktp:source:" + name for name in ("soul", "core", "environment", "demand", "authority")},
-            magnitudes={"max_calls": {"unit": "calls", "direction": "maximum"}}, thresholds=self.thresholds)
+            magnitudes={"max_calls": {"unit": "calls", "direction": "maximum"}}, thresholds=self.thresholds,
+            ambient_repair_profile_digest=digest(self.zone.ambient_profile))
         if self.federation is not None:
             profile["federation_profile_digest"] = digest(json.loads(self.federation.profile_bytes))
         return profile
@@ -269,6 +276,18 @@ class NativeDeployment:
         return NativeGeometrySource(claims, classified, compact, verifier, rfc8785.dumps(self.geometry_profile()),
                                     Authority(), "native-decision", True)
 
+    def threshold_policy(self):
+        """Model two of three Oracles signing exactly what is asked of them."""
+        from kinetic_trust_library.v3.threshold_assurance import (
+            AuthenticatedThresholdParticipation, InstalledThresholdPolicy)
+
+        class Participation:
+            def verify(self, binding):
+                return AuthenticatedThresholdParticipation(binding, ("oracle-1", "oracle-2"), NOW + 8)
+
+        return InstalledThresholdPolicy(
+            "urn:fixture:standard-threshold", ("oracle-1", "oracle-2", "oracle-3"), 2, Participation())
+
     def evaluate(self, *, change_geometry=None, change_policy=None):
         """Issue, bind and evaluate; change_geometry edits the unsigned local body."""
         import rfc8785
@@ -282,6 +301,8 @@ class NativeDeployment:
 
         claims, classified = self.claims()
         self.issued = self.issue(claims)
+        if self.live_breach is not None:
+            self.zone.repair_state["breaches"].append(self.live_breach)
         compact = self.issued.compact
         verifier = self.proof_verifier(claims.standing.roots)
         source = self.geometry(claims, classified, compact, verifier)
@@ -320,9 +341,11 @@ class NativeDeployment:
         readiness, attestation, decide = self._readiness()
         policy = InstalledNativeEvaluationVerifier(
             InstalledRequestAssociationVerifier(Invocation(), verifier, Replay(), "sha256"),
-            InstalledReadinessDecisionVerifier(readiness, verifier),
+            InstalledReadinessDecisionVerifier(
+                readiness, verifier, self.threshold_policy() if self.level == 2 else None),
             InstalledGeometryVerifier(Reproduction(), verifier, "sha256"), NOW, 1006,
             boundary_verifier=InstalledBoundaryVerifier(self.raw, Boundary(), "sha256"),
+            repair_verifier=self.zone.repair, ambient_verifier=self.zone.ambient,
             federation_verifier=self.federation, software_source=Software())
         if change_policy is not None:
             policy = change_policy(policy)

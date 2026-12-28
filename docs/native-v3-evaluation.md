@@ -184,7 +184,9 @@ coordinates, `not_before`, `not_after`, and `revoked: false`. Assessor and decis
 purposes are respectively `ktp-readiness-attestation-v1` and
 `ktp-readiness-decision-v1`.
 
-`InstalledReadinessDecisionVerifier(readiness_verifier, proof_verifier).verify`
+`InstalledReadinessDecisionVerifier(readiness_verifier, proof_verifier,
+threshold_policy=None)` cannot be built at Level 2 or 3 without a
+`threshold_policy`; Level 1 needs none. Its `verify` method
 accepts complete canonical sidecar and attestation bytes, a derived
 `RequestAssociationResult`, and current time/clock health. It requires
 `RB_BOUND`, freshly queries readiness again, re-verifies the exact ordinary
@@ -196,16 +198,18 @@ before protected effects, and apply their declared safe transition on lost
 conditions. No cached positive readiness result can replace the live query.
 
 The standalone assessment verifier supports the reference's classical strength
-checks, including P-384/Ed448 for Level 3. Sidecar composition currently rejects
-Level 3 because the ordinary proof verifier does not yet establish that
-cryptographic profile. Threshold, hybrid, key-custody and broader conformance
-requirements remain separate implementation gates.
+checks, including P-384/Ed448 for Level 3. At Level 3 the sidecar also needs an
+ordinary proof verifier with an installed hybrid signature source, and its
+threshold policy is 3-of-5. Key custody and broader conformance requirements
+remain the deployment's.
 
 ## Combined native evaluation
 
 `InstalledNativeEvaluationVerifier(association_verifier, readiness_verifier,
 local_geometry_verifier=None, local_evaluated_at=None,
-local_profile_expires_at=None)` composes the paths above. Association, readiness
+local_profile_expires_at=None, repair_verifier=None, ambient_verifier=None, ...)`
+composes the paths above. Always install `repair_verifier` and `ambient_verifier`:
+without both, every action is refused as `REPAIR_POLICY_REQUIRED`. Association, readiness
 and local geometry must use the same installed ordinary proof verifier. Local
 use requires an independently installed geometry verifier, trusted evaluation
 time and profile-expiry ceiling. Protected use consumes the exact signed carrier
@@ -260,9 +264,20 @@ of other evidence cannot hide a veto.
 
 ### Checks that were not installed
 
-Adjudication, ambient breach, federation, normative demand, readiness threshold
-and repair policies are optional. `NativeEvaluationResult.checks_not_installed`
-names each one the deployment left out, including on a valid result.
+Every deployment installs a repair policy and an ambient breach policy. The
+repair policy finds breaches nobody has reconciled. The ambient policy measures
+the zone's breaches against its repair capacity. If either is missing, the
+evaluator refuses every action with `REPAIR_POLICY_REQUIRED`: nobody asked
+whether a breach is open, and KTP-CORE 6.8 does not let an unanswered input
+permit. A live Soul stop and a refused boundary are still reported first.
+
+A Level 2 readiness decision verifier needs a 2-of-3 threshold policy and a
+Level 3 verifier needs 3-of-5 and hybrid signatures. Construction fails without
+them.
+
+Adjudication, boundary, federation and normative demand policies depend on what
+the deployment declares. `NativeEvaluationResult.checks_not_installed` names each
+policy the deployment left out, including on a valid result.
 `PersonStandingAssessment.identity_ceiling_applied` and
 `TrajectoryVerificationResult.continuity_checked` report the same kind of gap.
 Record them with the decision; an absent check is not a passed one.
@@ -933,14 +948,12 @@ standing evidence. Core/claims reject asymmetric selection, foreign invocation,
 zone mismatch or support that expires before the proof. The assessment remains
 available at `NativeStandingAssessment.repair`.
 
-The native request facade can select the same deployment's repair verifier.
+The native request facade requires the same deployment's repair verifier.
 It checks current re-entry status before geometry/readiness, requires both
 numerical standing compliance and the declared applicable repair ceiling in
 the accepted proof, and requires a fresh readiness assessment strictly after
 the latest reconciliation anchor time. The result retains the assessment as
-`NativeEvaluationResult.repair` and cannot outlive it. Final public composition
-must install all applicable policies; omission of an optional component from a
-partial fixture is not a complete repair conformance claim.
+`NativeEvaluationResult.repair` and cannot outlive it.
 
 This path implements record closure, the re-entry cost and current
 readiness/standing enforcement. Ambient breach/capacity/criticality and rule-repair
@@ -1048,9 +1061,26 @@ re-establishes, but does not demonstrate durable throughput. Hard-record times
 advance even for an interval-excluded record. Same-repairer records at the same
 instant require distinct authenticated `anchor_order` values when the interval
 matters; record hashes do not supply event order. Duplicate anchors and omitted
-window intervals fail validation. No backlogged demonstration leaves a positive
-declaration empirically unbounded/unknown in this reference policy; explicit
-zero or no accountable roots still establishes zero.
+window intervals fail validation. Explicit zero or no accountable roots
+establishes zero.
+
+When none of the supplied windows held a backlog, the zone's records demonstrate
+nothing. KTP-REPAIR, Declared Repair Capacity, does not say what such a zone may
+use. This Library uses the declared capacity while no breach is open.
+`demonstrated_capacity` stays `None`, so a reader can tell a declared rate from a
+proven one. This is a Library choice, not a requirement of the RFC, and it can
+change when the RFC settles the question.
+
+The rule looks only at the declared recovery windows. It covers a new zone, and
+also a zone that repaired an earlier backlog and then stayed quiet for all of
+them: its declaration counts again, even if it once demonstrated less. A zone that
+knows its rate to be lower must lower its declaration.
+
+A zone that declares no capacity, or supplies no window, still has unknown
+capacity. So has a zone with a breach open now. `open_stock`, and per class
+`open_stock_by_class`, is the authenticated stock after current arrivals and
+anchored closures, not only what earlier windows carried over. Only a stated zero
+lets the declaration stand; a missing value leaves the capacity unknown.
 
 `reference_criticality_valid` evaluates the informative reference condition
 `K > 1/(1-sqrt(g))` by exact rational comparison, avoiding rounded square roots.
@@ -1133,11 +1163,10 @@ a class shortage or outstanding class debt. Explicitly unknown declarations stay
 unknown. Pooled and class debt are separate views, never additive stock counts.
 This named reference composition is not a universal RFC formula or a claim that
 all 41 source cases pass. Recovery tiers and rule-repair amendments remain
-implementation work. The empty-backlog case also needs reconciliation:
-this reference leaves a positive declaration without qualifying demonstration
-unknown; it does not claim that the RFC universally requires startup denial or
-that an unmeasured declaration is measured throughput. A final approved policy
-can resolve that selection without changing the Core measurement boundary.
+implementation work. A zone or class with no backlog in its complete windows and
+no open breach uses its declared capacity, as described above. The RFC does not settle this
+case, so this is a Library choice. It does not turn the declaration into measured
+throughput.
 
 `repair_recovery.project_recovery` now provides a pure exact recovery-tier
 projection. It requires the full declared trailing window to leave a tier, with
