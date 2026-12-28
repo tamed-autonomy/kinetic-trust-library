@@ -187,7 +187,7 @@ class InstalledNativeEvaluationVerifier:
                 or _parse_jcs_object(self.federation_verifier.profile_bytes).get("standing_binding")!="admission-digest-ceiling-v1"):
             raise ValidationError("federation policy differs from native deployment/receiving zone or admission binding")
         if (type(self.software_requesters) is not tuple or len(set(self.software_requesters))!=len(self.software_requesters)
-                or any(type(name) is not str or not name or name.startswith("person:") for name in self.software_requesters)):
+                or any(type(name) is not str or not name or name.lower().startswith("person:") for name in self.software_requesters)):
             raise ValidationError("software requesters must be distinct identities and never a person")
         human=self.human_verifier
         if human is not None and (type(human) is not InstalledHumanEligibilityVerifier

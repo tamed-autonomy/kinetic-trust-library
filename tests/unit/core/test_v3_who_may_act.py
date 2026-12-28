@@ -236,9 +236,11 @@ class PersonRequestTests(unittest.TestCase):
         declared = self.requested_by("urn:fixture:scheduler", installed=False)
         declared.software_requesters = ("urn:fixture:scheduler",)
         self.assertEqual(declared.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
-        declared.software_requesters = ("person:alice",)
-        with self.assertRaises(ValidationError):
-            declared.evaluate()
+        # RFC 3986: a URI scheme has no case.
+        for person in ("person:alice", "Person:alice", "PERSON:alice"):
+            declared.software_requesters = (person,)
+            with self.subTest(person=person), self.assertRaises(ValidationError):
+                declared.evaluate()
 
     def test_eligible_person_shortens_but_never_extends_the_result(self):
         deployment = self.requested_by()
