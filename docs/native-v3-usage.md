@@ -424,7 +424,9 @@ action is refused with `SOFTWARE_TIER_RESTRICTED`. A person needs the risk
 condition but not the generation or zone condition; pass the measured risk as
 `zone_risk` to `assess_person_tier_and_capacity`.
 That function reports `TRUST_INSUFFICIENT` when a person has no operational trust
-left, even for an act without risk. It accepts all five signed act kinds.
+left, even for an act without risk. It accepts all five signed act kinds. A
+contested decision depends on neither check, because KTP-CORE 5.1.1 never makes
+standing a condition for explanation, correction or review.
 
 Three points follow this Library's reading, because the RFC is not settled:
 

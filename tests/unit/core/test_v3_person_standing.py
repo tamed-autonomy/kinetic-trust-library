@@ -92,6 +92,17 @@ class PersonStandingTests(unittest.TestCase):
                 self.assertFalse(assess_person_tier_and_capacity(
                     effective_trust=90, operational_e=1, action_risk=0, **act).silent_veto)
 
+    def test_a_contest_never_depends_on_standing(self):
+        """KTP-CORE 5.1.1: standing is never a prerequisite for explanation, correction or review."""
+        from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
+        for operational, risk in ((0, 0), (0, 40), (10, 40)):
+            with self.subTest(operational=operational, risk=risk):
+                facts = dict(effective_trust=0, operational_e=operational, action_risk=risk)
+                contest = assess_person_tier_and_capacity(ledger_act="decision_contested", **facts)
+                self.assertEqual((contest.capacity_checked, contest.silent_veto, contest.veto_reason), (False, False, None))
+                approval = assess_person_tier_and_capacity(ledger_act="approval", **facts)
+                self.assertEqual((approval.capacity_checked, approval.veto_reason), (True, "TRUST_INSUFFICIENT"))
+
     def test_every_signed_act_kind_can_be_checked(self):
         from kinetic_trust_library.v3.person_action import assess_person_tier_and_capacity
         from kinetic_trust_library.v3.person_standing import ACT_KINDS

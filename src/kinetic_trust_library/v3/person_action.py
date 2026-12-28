@@ -21,6 +21,7 @@ from .trust_tier import person_trust_tier, tier_allows_action
 class PersonActionChecks:
     tier: str
     tier_checked: bool
+    capacity_checked: bool
     capacity_e: Decimal
     capacity_passed: bool
     silent_veto: bool
@@ -38,6 +39,9 @@ def assess_person_tier_and_capacity(
 ) -> PersonActionChecks:
     """Check the two person-specific boundaries using authenticated inputs.
 
+    KTP-CORE 5.1.1: standing is never a prerequisite for explanation, correction
+    or review, so neither check applies to a contested decision.
+
     Exactly one of an executed action class and a signed ledger act is needed.
     The caller must authenticate the adapter's E and classify the actual act.
     ``zone_risk`` is the measured R; without it no Admin action passes.
@@ -52,9 +56,11 @@ def assess_person_tier_and_capacity(
     tier_checked = action_class is not None
     tier_passed = not tier_checked or tier_allows_action(tier, action_class)
     # KTP-CORE 6.7: no trust left is a veto, even for an act without risk.
+    capacity_checked = ledger_act != "decision_contested"
     capacity_passed = 0 < operational and risk <= operational
-    reason = "TIER_RESTRICTION" if not tier_passed else "TRUST_INSUFFICIENT" if not capacity_passed else None
-    return PersonActionChecks(tier, tier_checked, operational, capacity_passed, reason is not None, reason)
+    reason = ("TIER_RESTRICTION" if not tier_passed
+              else "TRUST_INSUFFICIENT" if capacity_checked and not capacity_passed else None)
+    return PersonActionChecks(tier, tier_checked, capacity_checked, operational, capacity_passed, reason is not None, reason)
 
 
 __all__ = ["PersonActionChecks", "assess_person_tier_and_capacity"]
