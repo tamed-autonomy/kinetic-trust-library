@@ -345,8 +345,10 @@ context, allowing authorized profile/key transitions without trusting the
 predecessor's own assertions. The verifier checks both records' signatures,
 complete hashes, exact sequence/hash/state continuity and strictly increasing
 event timestamps. Key metadata uses the shared purpose-bound JWK projection
-described above. Signing validity is checked at the event/Oracle times; history
-does not expire simply because the signing key later reaches its validity end.
+described above. The agent's key must be valid at the event time and at the Oracle's
+attestation time, because the event time is the agent's own word. The Oracle's key must
+be valid at its attestation time. History does not expire simply because a signing key
+later reaches its validity end. The agent and its Oracle must be two different parties.
 Current revocation and evidence admissibility remain resolver obligations.
 
 A pair of records shows the birth and the generation step of those two records only.
@@ -354,7 +356,9 @@ From the third record on, the resolver must therefore add `predecessor_rules` to
 state: the `verification_rules` value that a verified result gave for the predecessor.
 Store it with each accepted head. If it is missing, or names an older rule set, the
 result is `TRAJECTORY_HISTORY_REQUIRED`. Verify the [whole chain](#checking-a-whole-chain)
-to repair that. This member is a Library format.
+to repair that. This member is a Library format. The value also says whether the
+[numbers in the records](#numbers-that-cannot-be-true) were checked. A verifier that
+checks them needs a predecessor for which they were checked too.
 
 Every record's lineage stage must derive from its generation, and a generation
 may not fall or rise by more than one between adjacent records. KTP-IDENTITY also
@@ -373,13 +377,28 @@ evaluation profile as `evaluation_profile_bytes`, and the verifier also compares
 numbers in the record with each other. It refuses the record when:
 
 - `friction` is not the five-factor risk of the signed `risk_factors`, using the
-  profile's weights.
+  profile's weights, or a rounding puts it into another friction category.
 - `e_trust` is above `e_base` × (1 − `friction`), or `tier` is above what `e_trust`,
   risk and generation allow. Lower values pass, because a zone may set other limits.
 - `e_base` is above the ceiling of the generation.
-- a `success` has an `action_risk` above the trust that the agent had before the act.
+- a `success` has an `action_risk` above the trust that the agent had before the act, or
+  above the larger `e_trust` recorded before and after it.
 - `GENESIS` appears after the first record, or the first record is not a `success`.
 - a record repeats its predecessor's `record_id`.
+- two completed acts carry the same readiness decision. A decision is for one request, and
+  the RFC accepts a request once. That the decision stands in `action.details.readiness`
+  is the RFC's rule, that it may not come back is this Library's.
+
+The same checks run on the first record when the second one is verified. If the first
+record names another profile, the result is `TRAJECTORY_HISTORY_REQUIRED` unless
+`predecessor_rules` shows that a whole chain was checked.
+
+Some limits do not show in a record: the Mass Ceiling of the zone and the ceilings for
+identity assurance, number of transactions and adversity. This check therefore cannot find
+an `e_base` above them. [Standing](#resilience-attestations) applies them.
+
+A profile that declares `enclosure` is refused. In a zone inside another, the risk also
+carries the enclosure's exposure, and a record has no place for that.
 
 `state_checked` is false on a result if the profile was not installed. A record names
 its evaluation profile only by digest, and the RFC does not say what is in it. This
@@ -430,8 +449,9 @@ A valid result also has `transaction_count`, `generation_started_at` and
 A long chain need not be read again each time. Keep `checkpoint_bytes` with the
 accepted head. Next time, return it as `checkpoint` and pass the records from that
 head on, including the head itself. Such a result covers only the records it read:
-it cannot see a repeated `record_id` further back, and `continuity_checked` says
-nothing about older records. Check the whole chain again after a signing key is
+it cannot see a repeated `record_id` or readiness decision further back, and
+`continuity_checked` says nothing about older records. `record_ids` and
+`readiness_digests` on each result let you compare them yourself. Check the whole chain again after a signing key is
 revoked for the past. There is no way to check only a sample, because one unread
 record can hide a break. The state members and the checkpoint are Library formats.
 
@@ -506,8 +526,14 @@ still needs its required threshold/hybrid/custody mechanisms.
 
 Two installed parts write a record: one for the agent, one for the Oracle. Both take an
 `InstalledTrajectoryVerifier` with `evaluation_profile_bytes`. It supplies the expected
-context and the policies, and its own adapter is not asked. Both check the complete
-transition before a key is used, and raise `ValidationError` if a check fails.
+context and the policies, and its own adapter is not asked. Both raise `ValidationError`
+before a key is used if a check fails.
+
+The Oracle checks the complete transition. The agent checks only what it can know: the
+link, the identity, its key, the limits and the numbers. It does not check the
+sponsorship, the evidence for a generation step, a migration, the permission, the
+readiness decision, or whether the predecessor was checked. A proposal is therefore no
+sign that the Oracle will accept it.
 
 ```python
 proposed = proposer.propose(transaction_bytes, now=now, clock_healthy=True)
@@ -536,7 +562,7 @@ Their state has these members:
 | `predecessor`, `predecessor_context`, `head` | yes | yes | The accepted last record, its context and its authenticated head. All null for a first record. |
 | `risk_factors` | yes | yes | The five factors at the time of the action. The Oracle uses its own measurement. |
 | `position_free` | | yes | `true` only if no record was ever signed or committed at this position. For a migration, also that the old chain was not migrated before. |
-| `action_permitted` | | yes | `true` only if your records show that a completed action was permitted |
+| `action_permitted` | | yes | `true` only if your records show that a completed action was permitted and that it has no record yet. The Library compares only with the record before. |
 | `migration` | | yes | As for verification. For a new migrated first record, leave out `activated_at`, because the activation comes later. |
 | `predecessor_rules`, `advancement` | | when needed | As for verification |
 
@@ -550,6 +576,11 @@ A `success` after the first record needs a readiness decision. Pass the result o
 demand equal to `action_risk`, and valid at the time of the action. A refused action may
 leave it out. The Library does not compare `action_type` and `target` with the request.
 
+The finished record repeats the body several times, mostly encoded, and may have at most
+262,144 bytes. Both parts refuse a body that is too long for that before they sign, so a
+body has room for about 47,000 bytes. After its key is used, the Oracle only checks its own
+signature. No source can then refuse a record that already exists.
+
 **A signed record is not yet part of the history.** The reason is
 `TRAJECTORY_SIGNED_UNANCHORED`. Your product must first anchor `head_bytes` as the only
 head at this position, durably. If that fails, recover the record you signed. Never sign
@@ -561,6 +592,9 @@ These cases are refused:
   needs commit evidence, which this Library does not check.
 - A generation that the agent's identifier cannot carry. This includes every step from
   generation 2 to 3, as explained above.
+- A profile that declares `enclosure`, as explained [above](#numbers-that-cannot-be-true).
+- A key of the agent that has ended since the act.
+- An Oracle with the same name as the agent.
 - A person, because the RFC defines this record for agents.
 
 `assurance` is `classical_signature_only`: threshold and hybrid signatures and key custody
@@ -578,8 +612,11 @@ standing = standing_verifier.evaluate(evidence, roots=roots, actual_operation=op
                                       evaluated_at=now, history=history)
 ```
 
-`InstalledResilienceAttestationIssuer(expected_context_bytes, source, signer, algorithm,
-kid, oracle_id)` attests one act of a [verified chain](#checking-a-whole-chain). It copies
+`InstalledResilienceAttestationIssuer(expected_context_bytes, evaluation_profile_bytes,
+source, signer, algorithm, kid, oracle_id)` attests one act of a
+[verified chain](#checking-a-whole-chain). `evaluation_profile_bytes` is the deployment
+declaration that the context names. One that declares `oracle_consensus` or
+`emergency_policy` is refused, as for co-signing. The issuer copies
 the agent, friction and risk from the record. A record counts risk from 0 to 100, an
 attestation from 0 to 1, so the Library divides by 100. The source implements
 `resolve_facts(expected_context_bytes=..., record_hash=..., checked_at=...)` and returns
@@ -599,15 +636,20 @@ A completed act earns an attestation above a friction of 0.3. A refused act earn
 but has no outcome value for it, so an attestation of a recovery is refused.
 
 `InstalledResilienceHistoryVerifier(expected_context_bytes, source)` checks each
-attestation against its record and calculates the score. One act earns credit once. Its
+attestation against its record and calculates the score. An attestation is never older than
+the Oracle's signature on its record, and the agent cannot sign it. One act earns credit
+once. Its
 source implements `resolve_history(expected_context_bytes=..., checked_at=...)` and returns
 `AuthenticatedResilienceState` with `checked_at`, `context`, the current `head` of the
 chain and `corrections`. A correction has `attestation_id`, `authority`, `reason` and
 `recorded_at`. It takes an attestation out of the score. List every correction: the Library
 cannot know of one that is missing.
 
-`chains` holds one full chain result, followed by the results that continued it. Keep the
-results in memory, so that only new records need checking after each act.
+`chains` holds one full chain result, followed by the results that continued it. Each must
+have started from the `checkpoint_bytes` of the one before, and no record ID or readiness
+decision may appear twice in them. Keep the results in memory, so that only new records need
+checking after each act. `continuity_checked` on the history is true only if it is true on
+every one of them.
 
 | Reason | Meaning |
 |---|---|
@@ -620,8 +662,8 @@ Pass the history to `InstalledStandingVerifier.evaluate`. The Resilience Score, 
 exposure to adversity and the number of transactions then come from the agent's own
 records. The standing provider must leave out `resilience_history` and
 `trajectory_length` and give `trajectory_head`, the hash of the current last record. The
-history must be of the same second, agent, generation and deployment. An admitted foreign
-agent has its records in its home zone, so its history cannot be used here.
+history must be of the same second, agent, generation, deployment and zone. An admitted
+foreign agent has its records in its home zone, so its history is refused here.
 
 `history` is optional. Without it, standing uses the acts and the count that the provider
 vouches for, as before, and `agent_history` on the result is null.

@@ -124,6 +124,12 @@ class InstalledStandingVerifier:
             raise ValidationError("standing requires a verified resilience history")
         if not self.require_resilience_history or {"resilience_history", "trajectory_length"} & body.keys():
             raise ValidationError("a verified history replaces the numbers of the provider")
+        if self.federation_verifier is not None:
+            raise ValidationError("the home zone of a foreign agent keeps its records and its resilience history")
+        obligations = self.sponsor_obligations_verifier
+        zones = {one for one in (self.zone_mass and self.zone_mass.zone_id, obligations and obligations.zone) if one is not None}
+        if zones - {history.zone_id}:
+            raise ValidationError("the resilience history belongs to another zone")
         if ((history.agent_id, history.generation, history.deployment_digest, history.checked_at,
              _parse_jcs_object(history.head_bytes)["record_hash"])
                 != (body["subject"], body["generation"], deployment_digest, evaluated_at, body["trajectory_head"])):

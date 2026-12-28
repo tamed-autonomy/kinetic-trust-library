@@ -21,13 +21,16 @@ from .demand_supplier import _digest
 from .trust_proof_time import oracle_key_life_allowed
 from .base_trust import generation_ceiling
 from .risk import calculate_five_factor_risk
+from .software_por import friction_category
 from .trust_tier import _TIERS,software_trust_tier
 from .wire_precision import agrees_at_wire_precision,wire_ceiling
 
 
 # Names what a verified record was checked against: its birth, sponsor, generation
 # steps and lineage. Change it when a later Library checks more.
-TRAJECTORY_RULES="trajectory-birth-and-advancement-v1"
+TRAJECTORY_RULES="trajectory-birth-and-advancement-v2"
+# The same, and the numbers in every record up to this one follow from each other.
+TRAJECTORY_STATE_RULES="trajectory-birth-advancement-and-state-v1"
 _POLICY_DIGESTS=frozenset({"sponsorship_repair_profile_digest","federated_sponsorship_profile_digest","advancement_profile_digest"})
 
 
@@ -134,11 +137,13 @@ def _integrity(record,expected,keys,now):
     from ._jws_keys import load_key_binding as _binding
     agent,agent_key=_binding(keys,record["agent_signature"])
     oracle,oracle_key=_binding(keys,record["oracle_attestation"]["oracle_signature"])
+    if agent.subject==oracle.subject:raise t.InvalidRecord("an agent cannot be its own Oracle")
     evidence=t.verify_record(record,agent,oracle,**_expected(expected))
     event,attested=_seconds(record["timestamp"]),_seconds(record["oracle_attestation"]["attestation_time"])
     if not event<=attested<=now:
         raise t.InvalidRecord("record or Oracle attestation is in the future")
-    for key,instant in ((agent_key,event),(oracle_key,attested)):
+    # The event time is the agent's own word. Only the Oracle's time shows that its key still held.
+    for key,instant in ((agent_key,event),(agent_key,attested),(oracle_key,attested)):
         if not key["not_before"]<=instant<key["not_after"]:
             raise t.InvalidRecord("signature is outside its trusted key/role interval")
     if not oracle_key_life_allowed(oracle_key["not_before"],oracle_key["not_after"]):
@@ -155,6 +160,12 @@ def _check_link(record,previous):
         raise t.InvalidRecord("trajectory continuity failed")
 
 
+def _number(value,**bounds):
+    """Read a declared or authenticated JSON number. A text that looks like one is refused."""
+    if type(value) is str:raise ValidationError(bounds["name"]+" must be a JSON number")
+    return as_decimal(value,**bounds)
+
+
 def _evaluation_weights(raw,expected_digest):
     """Return the Risk Factor weights of the evaluation profile that records name.
 
@@ -167,7 +178,17 @@ def _evaluation_weights(raw,expected_digest):
     if type(expected_digest) is not str or _digest(profile,expected_digest.split(":")[0])!=expected_digest:
         raise ValidationError("evaluation profile differs from the one the trusted context names")
     validate_environment_declaration(profile)
+    if profile.get("enclosure") is not None:
+        raise ValidationError("the records of a zone inside another do not show the enclosure's exposure, so R cannot be checked")
     return {name:factor["weight"] for name,factor in profile["risk_factors"].items()}
+
+
+def _decision_used(record):
+    """Return the readiness decision that a completed action carries, or None."""
+    from . import _trajectory_reference as t
+    action=record["action"]
+    decision=action["details"].get("readiness") if action["result"]=="success" else None
+    return None if decision is None else t.digest(decision,2)
 
 
 def _check_state(record,previous,weights):
@@ -175,31 +196,41 @@ def _check_state(record,previous,weights):
 
     Signatures show who wrote a record, not that the state in it was possible
     (official case T06). Friction is the five-factor R of the signed snapshot. A
-    lower E_trust or tier stays possible, because other limits may apply.
+    lower E_trust or tier stays possible, because other limits may apply. The
+    exact R sets every bound, so a binary rounding of friction gains nothing.
     """
     from . import _trajectory_reference as t
     state,action=record["current_state"],record["action"]
     friction=as_decimal(record["friction"],name="friction",minimum=0,maximum=1)
-    if not agrees_at_wire_precision(friction,calculate_five_factor_risk(record["oracle_attestation"]["risk_factors"],weights)):
+    exact=calculate_five_factor_risk(record["oracle_attestation"]["risk_factors"],weights)
+    if not agrees_at_wire_precision(friction,exact):
         raise t.InvalidRecord("friction is not the risk of the signed snapshot")
+    if friction_category(friction)!=friction_category(exact):
+        raise t.InvalidRecord("friction is rounded into another category than the risk of the signed snapshot")
+    remaining=1-Fraction(exact)
     base,trust=(Fraction(as_decimal(state[name],name=name)) for name in ("e_base","e_trust"))
     if base>generation_ceiling(state["generation"]):
         raise t.InvalidRecord("base trust exceeds the generation ceiling")
-    if trust>Fraction(wire_ceiling(base*(1-Fraction(friction)))):
+    if trust>Fraction(wire_ceiling(base*remaining)):
         raise t.InvalidRecord("effective trust exceeds base trust under this friction")
     # A record does not carry the zone's Mass Ceiling, so that condition stays open.
-    highest=software_trust_tier(state["e_trust"],risk=friction,generation=state["generation"],zone_ceiling=100)
+    highest=software_trust_tier(state["e_trust"],risk=max(friction,exact),generation=state["generation"],zone_ceiling=100)
     if _TIERS.index(state["tier"])>_TIERS.index(highest):
         raise t.InvalidRecord("tier exceeds the effective trust")
     if (record["sequence"]==0)!=(action["action_type"]=="GENESIS") or record["sequence"]==0 and action["result"]!="success":
         raise t.InvalidRecord("exactly the first record is a completed GENESIS")
     if action["result"]=="success":
-        # Trust that the act itself earned cannot pay for it.
-        before=base if previous is None else Fraction(as_decimal(previous["current_state"]["e_base"],name="e_base"))
-        if as_decimal(action["action_risk"],name="action risk")>wire_ceiling(before*(1-Fraction(friction))):
+        # Trust that the act itself earned cannot pay for it. Another limit may have
+        # lowered E_trust, and the record shows it before and after the act.
+        before=state if previous is None else previous["current_state"]
+        recorded=max(trust,Fraction(as_decimal(before["e_trust"],name="e_trust")))
+        possible=Fraction(wire_ceiling(Fraction(as_decimal(before["e_base"],name="e_base"))*remaining))
+        if as_decimal(action["action_risk"],name="action risk")>min(recorded,possible):
             raise t.InvalidRecord("a completed action's demand exceeds the trust it had")
-    if previous is not None and record["record_id"]==previous["record_id"]:
-        raise t.InvalidRecord("record ID is used twice")
+    if previous is not None:
+        if record["record_id"]==previous["record_id"]:raise t.InvalidRecord("record ID is used twice")
+        if _decision_used(record) is not None and _decision_used(record)==_decision_used(previous):
+            raise t.InvalidRecord("a readiness decision is used for two completed actions")
 
 
 def _continuity_profile(raw):
@@ -211,7 +242,7 @@ def _continuity_profile(raw):
             or p["formula"]!="adjacent-record-continuity-v1" or type(p["minimum_traversal_seconds"]) is not list
             or len(p["minimum_traversal_seconds"])>65536):
         raise ValidationError("invalid installed continuity limits")
-    rate=Fraction(as_decimal(p["maximum_transaction_rate"],name="maximum transaction rate",minimum=0))
+    rate=Fraction(_number(p["maximum_transaction_rate"],name="maximum transaction rate",minimum=0))
     if rate==0:raise ValidationError("maximum transaction rate must be positive")
     routes={}
     for route in p["minimum_traversal_seconds"]:
@@ -219,7 +250,7 @@ def _continuity_profile(raw):
                 or any(type(route[name]) is not str or not route[name] for name in ("from","to"))
                 or route["from"]==route["to"] or (route["from"],route["to"]) in routes):
             raise ValidationError("invalid or duplicate declared traversal")
-        routes[route["from"],route["to"]]=Fraction(as_decimal(route["seconds"],name="minimum traversal seconds",minimum=0))
+        routes[route["from"],route["to"]]=Fraction(_number(route["seconds"],name="minimum traversal seconds",minimum=0))
     return rate,routes
 
 
@@ -241,7 +272,7 @@ def _advancement_profile(raw):
             or not _time(p["version"]) or p["version"]==0 or p["formula"]!="generation-advancement-v1"
             or type(floors) is not list or len(floors)!=len(_MINIMUM_DAYS)):
         raise ValidationError("invalid installed advancement floors")
-    return tuple(as_decimal(floor,name="minimum resilience",minimum=0) for floor in floors)
+    return tuple(_number(floor,name="minimum resilience",minimum=0) for floor in floors)
 
 
 def _check_advancement(record,previous,evidence,floors,*,known_start=None):
@@ -269,7 +300,7 @@ def _check_advancement(record,previous,evidence,floors,*,known_start=None):
         raise t.InvalidRecord("generation start contradicts the predecessor")
     if _seconds(record["timestamp"])-started<_MINIMUM_DAYS[leaving]*86400:
         raise t.InvalidRecord("generation step precedes its minimum time")
-    if as_decimal(evidence["resilience_score"],name="resilience score",minimum=0)<floors[leaving]:
+    if _number(evidence["resilience_score"],name="resilience score",minimum=0)<floors[leaving]:
         raise t.InvalidRecord("generation step is below the declared resilience floor")
     if type(evidence["critical_violations"]) is not int or evidence["critical_violations"]!=0:
         raise t.InvalidRecord("a CRITICAL violation in this generation bars the step")
@@ -390,13 +421,23 @@ def _accepted_predecessor(record,state,expected,keys,now):
 
 def _check_transition(verifier,record,previous,state,expected,keys,sponsorship,now):
     """Check what the signatures of a record do not show. Return who sponsored its birth."""
+    weights=(None if verifier.evaluation_profile_bytes is None
+        else _evaluation_weights(verifier.evaluation_profile_bytes,expected["trusted_profile_digest"]))
+    # Whoever checks states here needs a predecessor whose states were checked too.
+    checked=state.get("predecessor_rules") in ((TRAJECTORY_RULES,TRAJECTORY_STATE_RULES) if weights is None else (TRAJECTORY_STATE_RULES,))
     # This pair shows its own birth and steps, not those of earlier records.
-    if previous is not None and previous["sequence"]>0 and state.get("predecessor_rules")!=TRAJECTORY_RULES:
+    if previous is not None and previous["sequence"]>0 and not checked:
         raise _HistoryRequired()
     limits=None if verifier.continuity_profile_bytes is None else _continuity_profile(verifier.continuity_profile_bytes)
     _check_continuity(record,previous,limits)
-    if verifier.evaluation_profile_bytes is not None:
-        _check_state(record,previous,_evaluation_weights(verifier.evaluation_profile_bytes,expected["trusted_profile_digest"]))
+    if weights is not None:
+        if previous is not None and previous["sequence"]==0:
+            if state["predecessor_context"]["trusted_profile_digest"]==expected["trusted_profile_digest"]:
+                _check_state(previous,None,weights)
+            elif not checked:
+                # Another profile applied at the birth, so only the whole chain can show its state.
+                raise _HistoryRequired()
+        _check_state(record,previous,weights)
     if previous is not None and record["current_state"]["generation"]!=previous["current_state"]["generation"]:
         floors=None if verifier.advancement_profile_bytes is None else _advancement_profile(verifier.advancement_profile_bytes)
         _check_advancement(record,previous,state.get("advancement"),floors)
@@ -500,11 +541,12 @@ class InstalledTrajectoryVerifier:
         except _REFUSALS:
             values["reason"]="TRAJECTORY_INVALID"
             return result()
-        values.update(reason="TRAJECTORY_VERIFIED",verification_rules=TRAJECTORY_RULES,continuity_checked=self.continuity_profile_bytes is not None,
+        values.update(reason="TRAJECTORY_VERIFIED",
+            verification_rules=TRAJECTORY_RULES if self.evaluation_profile_bytes is None else TRAJECTORY_STATE_RULES,continuity_checked=self.continuity_profile_bytes is not None,
             state_checked=self.evaluation_profile_bytes is not None,canonical_record_bytes=record_bytes,record_hash=evidence["record_hash"],
             commit_intent=evidence["commit_intent"],authenticated_state_bytes=source.state_bytes,trusted_keys_bytes=source.trusted_keys_bytes,
             source_evidence_bytes=source.evidence_bytes)
         return result()
 
 
-__all__=["TRAJECTORY_RULES","InstalledTrajectoryVerifier","AuthenticatedTrajectoryContext","AuthenticatedGenesisSponsorship","TrajectoryVerificationResult","TrajectoryStateUnavailable"]
+__all__=["TRAJECTORY_RULES","TRAJECTORY_STATE_RULES","InstalledTrajectoryVerifier","AuthenticatedTrajectoryContext","AuthenticatedGenesisSponsorship","TrajectoryVerificationResult","TrajectoryStateUnavailable"]

@@ -7,6 +7,7 @@ import json
 import unittest
 
 from kinetic_trust_library.errors import ValidationError
+from kinetic_trust_library.v3.wire_precision import wire_floor
 from tests.unit.core._v3_trajectory_history import NOW, History
 
 INSTALLED = all(find_spec(name) for name in ("rfc8785", "jsonschema", "cryptography"))
@@ -21,7 +22,7 @@ def under(friction, *, risk=2, result="success"):
         factors = record["oracle_attestation"]["risk_factors"]
         factors.update(dict.fromkeys(factors, friction))
         record["friction"] = friction
-        record["current_state"]["e_trust"] = 0
+        record["current_state"]["e_trust"] = float(wire_floor(20 * (1 - Fraction(str(friction)))))
         record["action"].update(action_risk=risk, result=result)
     return change
 
@@ -70,7 +71,7 @@ class Attesting:
     def issuer(self):
         from kinetic_trust_library.v3.resilience_attestation import InstalledResilienceAttestationIssuer
         return InstalledResilienceAttestationIssuer(
-            self.t.canonical(self.history.expected), self, self, "EdDSA", "attest", "oracle-test")
+            self.t.canonical(self.history.expected), self.t.canonical(self.history.profile), self, self, "EdDSA", "attest", "oracle-test")
 
     @property
     def verifier(self):
@@ -173,6 +174,28 @@ class IssuingTests(unittest.TestCase):
                 attesting = Attesting(0.6)
                 attesting.keys["attest"].update(change)
                 self.assertUnsigned(attesting)
+
+    def test_a_consensus_deployment_is_refused_at_installation(self):
+        """One Oracle of a mesh cannot vouch for the ledger alone."""
+        from unittest.mock import patch
+        from kinetic_trust_library.v3 import resilience_attestation as module
+        attesting = Attesting(0.6)
+        with patch.object(module, "validate_native_capabilities", side_effect=ValidationError("consensus")) as check:
+            with self.assertRaisesRegex(ValidationError, "consensus"):
+                attesting.issuer
+        self.assertEqual(check.call_args.args, (attesting.history.profile,))
+        for wrong in (attesting.t.canonical(dict(attesting.history.profile, version=99)), b"{}", "text"):
+            with self.assertRaises(ValidationError):
+                replace(attesting.issuer, evaluation_profile_bytes=wrong)
+
+    def test_the_agent_does_not_attest_itself(self):
+        attesting = Attesting(0.6)
+        with self.assertRaisesRegex(ValidationError, "its own Oracle"):
+            replace(attesting.issuer, oracle_id=AGENT)
+
+    def test_a_clock_in_milliseconds_is_refused(self):
+        for now in (NOW * 1000, 2 ** 53 - 1):
+            self.assertUnsigned(Attesting(0.6), now=now)
 
     def test_time_source_signer_and_installation(self):
         from kinetic_trust_library.v3.resilience_attestation import IssuedResilienceAttestation
@@ -328,6 +351,68 @@ class HistoryTests(unittest.TestCase):
         # Verified, but no longer the end of the chain.
         self.assertRefused(attesting, attestations, None, "RESILIENCE_HISTORY_INCOMPLETE", chains=(first,))
 
+    def split(self, attesting, at, **checkpoint):
+        """Return a full result up to a record and one that continued, perhaps from another checkpoint."""
+        history = attesting.history
+        records, history.records = history.records, history.records[:at]
+        first = history.verify()
+        history.records, history.sponsored = records, False
+        history.checkpoint = json.loads(first.checkpoint_bytes) | checkpoint
+        rest = history.verify(records=records[at - 1:])
+        history.sponsored, history.checkpoint = True, None
+        history.verifier()
+        self.assertEqual((first.scope, rest.scope), ("full", "continued"))
+        return first, replace_state(rest, **history.expected)
+
+    def test_joined_results_continue_each_other_exactly(self):
+        attesting = Attesting(0.6, 0.6, 0.6)
+        self.assertEqual(attesting.verify((), chains=self.split(attesting, 3)).transaction_count, 3)
+        for change in (dict(transaction_count=1), dict(generation_started_at=None)):
+            with self.subTest(change=change):
+                self.assertRefused(attesting, (), None, chains=self.split(attesting, 3, **change))
+
+    def test_joined_results_repeat_neither_a_record_id_nor_a_decision(self):
+        attesting = Attesting(0.6, 0.6, 0.6)
+        attesting.history.edit(3, lambda r: r.update(record_id=attesting.history.records[1]["record_id"]))
+        self.assertRefused(attesting, (), None, chains=self.split(attesting, 3))
+        decision = dict(details=dict(readiness=dict(evaluated_at=1)))
+        for result, reason in (("success", INVALID), ("denied", VERIFIED)):
+            attesting = Attesting(0.6, 0.6, 0.6)
+            attesting.history.edit(1, lambda r: r["action"].update(decision))
+            attesting.history.edit(3, lambda r: r["action"].update(decision, result=result))
+            with self.subTest(result=result):
+                self.assertEqual(attesting.verify((), chains=self.split(attesting, 3)).reason, reason)
+
+    def test_the_result_says_whether_the_limits_were_checked(self):
+        attesting = Attesting(0.6, 0.6)
+        self.assertFalse(attesting.verify(()).continuity_checked)
+        attesting.history.limits = dict(id="urn:test:limits", version=1, formula="adjacent-record-continuity-v1",
+                                        maximum_transaction_rate=3, minimum_traversal_seconds=[])
+        limited = attesting.history.verify()
+        self.assertTrue(attesting.verify((), chains=(limited,)).continuity_checked)
+        first, rest = self.split(attesting, 2)
+        attesting.history.limits = None
+        unlimited, _ = self.split(attesting, 2)
+        self.assertTrue(attesting.verify((), chains=(first, rest)).continuity_checked)
+        self.assertFalse(attesting.verify((), chains=(unlimited, rest)).continuity_checked)
+
+    def test_an_attestation_is_not_older_than_its_record(self):
+        attesting = Attesting(0.6)
+        record = attesting.history.records[1]
+        record["oracle_attestation"]["attestation_time"] = "2026-09-06T12:10:00Z"
+        attesting.history.signing.seal(record)
+        attesting.chain = attesting.history.verify()
+        good = attesting.issue(1).attestation_bytes
+        for issued, reason in (("2026-09-06T12:09:59Z", INVALID), ("2026-09-06T12:10:00Z", VERIFIED)):
+            with self.subTest(issued=issued):
+                self.assertEqual(attesting.verify((attesting.resign(good, timestamp=issued),)).reason, reason)
+
+    def test_an_attestation_signed_by_the_agent_is_refused(self):
+        attesting = Attesting(0.6)
+        good = attesting.issue(1).attestation_bytes
+        attesting.keys["attest"]["subject"] = AGENT
+        self.assertRefused(attesting, (good,), 0)
+
     def test_a_chain_that_was_not_verified_for_this_agent_is_refused(self):
         attesting = Attesting(0.6)
         attestations = attesting.all()
@@ -388,7 +473,41 @@ class StandingTests(unittest.TestCase):
             subject=AGENT, subject_profile="software", generation=0, lineage="sponsored",
             hop_bound=self.profile["external_root"]["hop_bound"], deployment_digest=_digest(self.profile, "sha256"))))
 
-    def evaluate(self, *, history="own", required=True, **body):
+    def test_a_foreign_agents_records_stay_in_its_home_zone(self):
+        from unittest.mock import patch
+        from kinetic_trust_library.v3.installed_standing import InstalledStandingVerifier
+        original = InstalledStandingVerifier._check_history
+
+        def with_federation(verifier, *args):
+            # The admission itself is tested elsewhere. Here only the refusal counts.
+            object.__setattr__(verifier, "federation_verifier", object())
+            return original(verifier, *args)
+        with patch.object(InstalledStandingVerifier, "_check_history", with_federation):
+            with self.assertRaisesRegex(ValidationError, "home zone"):
+                self.evaluate()
+
+    def test_the_records_belong_to_the_zone_of_the_other_limits(self):
+        from kinetic_trust_library.v3.zone_mass import InstalledZoneMassCeiling
+        from types import SimpleNamespace
+        from kinetic_trust_library.v3.installed_standing import InstalledStandingVerifier
+        home = self.history.zone_id
+        self.assertIs(self.evaluate(installed=dict(zone_mass=InstalledZoneMassCeiling(home, 90))).agent_history, self.history)
+        with self.assertRaisesRegex(ValidationError, "another zone"):
+            self.evaluate(installed=dict(zone_mass=InstalledZoneMassCeiling("zone:other", 90)))
+        original = InstalledStandingVerifier._check_history
+        from unittest.mock import patch
+        for zone in (home, "zone:other"):
+            def with_obligations(verifier, *args):
+                object.__setattr__(verifier, "sponsor_obligations_verifier", SimpleNamespace(zone=zone))
+                return original(verifier, *args)
+            with self.subTest(zone=zone), patch.object(InstalledStandingVerifier, "_check_history", with_obligations):
+                if zone == home:
+                    self.assertIs(self.evaluate().agent_history, self.history)
+                else:
+                    with self.assertRaisesRegex(ValidationError, "another zone"):
+                        self.evaluate()
+
+    def evaluate(self, *, history="own", required=True, installed=None, **body):
         import rfc8785
         from kinetic_trust_library.v3.installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
         content = {name: value for name, value in (self.body | body).items() if value is not None}
@@ -397,7 +516,7 @@ class StandingTests(unittest.TestCase):
             def verify(self, *args, **kwargs):
                 return AuthenticatedStandingEvidence(rfc8785.dumps(content))
         return InstalledStandingVerifier(
-            rfc8785.dumps(self.profile), Adapter(), "sha256", require_resilience_history=required,
+            rfc8785.dumps(self.profile), Adapter(), "sha256", require_resilience_history=required, **(installed or {}),
         ).evaluate(b"standing", roots=self.roots, actual_operation=self.operation, evaluated_at=NOW,
                    history=self.history if history == "own" else history)
 

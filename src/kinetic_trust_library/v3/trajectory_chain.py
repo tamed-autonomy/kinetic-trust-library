@@ -14,17 +14,17 @@ from .federated_sponsorship import FederatedSponsorshipAssessment
 from .root_lifecycle import _time
 from .sponsorship_repair import SponsorshipRepairAssessment
 from .trajectory import (
-    TRAJECTORY_RULES, AuthenticatedGenesisSponsorship, InstalledTrajectoryVerifier, TrajectoryStateUnavailable, _REFUSALS,
+    TRAJECTORY_STATE_RULES, AuthenticatedGenesisSponsorship, InstalledTrajectoryVerifier, TrajectoryStateUnavailable, _REFUSALS,
     _HistoryRequired, _SourceFailed, _SponsorshipRequired, _advancement_profile, _check_advancement, _check_birth, _check_continuity,
-    _check_link, _check_migration, _check_sponsorship, _check_state, _continuity_profile, _evaluation_weights, _expected,
-    _integrity, _seconds,
+    _check_link, _check_migration, _check_sponsorship, _check_state, _continuity_profile, _decision_used, _evaluation_weights,
+    _expected, _integrity, _seconds,
 )
 from .trust_proof_json import _parse_jcs_object
 
 
 # Names what a checkpoint's records were checked against. Change it when a later
 # Library checks more, so that older checkpoints need the whole history again.
-TRAJECTORY_CHAIN_RULES = "trajectory-chain-v1"
+TRAJECTORY_CHAIN_RULES = "trajectory-chain-v2"
 _STATE = {"checked_at", "context", "head", "contexts", "advancements", "migration", "checkpoint"}
 
 
@@ -49,6 +49,10 @@ class TrajectoryChainResult:
     canonical_records: tuple[bytes, ...] | None
     # The final hash of each of these records, in the same order.
     record_hashes: tuple[str, ...] | None
+    # Also in this order. Neither an ID nor a decision may appear twice in one chain.
+    record_ids: tuple[str, ...] | None
+    # Digest of the readiness decision that a completed action used, else None.
+    readiness_digests: tuple[str | None, ...] | None
     head_bytes: bytes | None
     # Keep this with the accepted head to continue from here later.
     checkpoint_bytes: bytes | None
@@ -177,7 +181,8 @@ class InstalledTrajectoryChainVerifier:
             steps = _advancements(state["advancements"])
             limits = None if installed.continuity_profile_bytes is None else _continuity_profile(installed.continuity_profile_bytes)
             floors = None if installed.advancement_profile_bytes is None else _advancement_profile(installed.advancement_profile_bytes)
-            previous, names, hashes, count, started, sponsorship = None, set(), [], 0, None, (None, None)
+            previous, names, hashes, decisions, used = None, {}, [], [], set()
+            count, started, sponsorship = 0, None, (None, None)
             for index, raw in enumerate(records):
                 if len(raw) > 262144:
                     raise t.InvalidRecord("trajectory exceeds installed byte limit")
@@ -187,7 +192,13 @@ class InstalledTrajectoryChainVerifier:
                 _integrity(record, context, keys, now)
                 if record["record_id"] in names:
                     raise t.InvalidRecord("record ID is used twice")
-                names.add(record["record_id"])
+                names[record["record_id"]] = None
+                decision = _decision_used(record)
+                if decision is not None:
+                    if decision in used:
+                        raise t.InvalidRecord("a readiness decision is used for two completed actions")
+                    used.add(decision)
+                decisions.append(decision)
                 hashes.append(record["record_hash"])
                 if previous is None and record["sequence"] != 0 or previous is None and state["checkpoint"] is not None:
                     count, started = _resume(state["checkpoint"], record)
@@ -229,9 +240,10 @@ class InstalledTrajectoryChainVerifier:
         full = state["checkpoint"] is None
         return result(
             reason="TRAJECTORY_CHAIN_VERIFIED" if full else "TRAJECTORY_CHAIN_CONTINUED", scope="full" if full else "continued",
-            canonical_records=records, record_hashes=tuple(hashes), head_bytes=t.canonical(head), checkpoint_bytes=t.canonical(dict(
+            canonical_records=records, record_hashes=tuple(hashes), record_ids=tuple(names), readiness_digests=tuple(decisions),
+            head_bytes=t.canonical(head), checkpoint_bytes=t.canonical(dict(
                 rules=TRAJECTORY_CHAIN_RULES, head=head, transaction_count=count, generation_started_at=started)),
-            verification_rules=TRAJECTORY_RULES, transaction_count=count, generation_started_at=started,
+            verification_rules=TRAJECTORY_STATE_RULES, transaction_count=count, generation_started_at=started,
             continuity_checked=limits is not None, genesis_sponsorship=sponsorship[0], genesis_federated_sponsorship=sponsorship[1],
             authenticated_state_bytes=source.state_bytes, trusted_keys_bytes=source.trusted_keys_bytes,
             source_evidence_bytes=source.evidence_bytes)

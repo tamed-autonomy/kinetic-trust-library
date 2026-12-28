@@ -106,6 +106,17 @@ class AdvancementTests(unittest.TestCase):
         self.check("TRAJECTORY_INVALID", 0, generation=False)
         self.check("TRAJECTORY_INVALID", 1, generation=True)
 
+    def test_a_text_is_not_a_number(self):
+        for text in ("1", "1e3", "\uff11", None, True):
+            with self.subTest(text=text):
+                self.check("TRAJECTORY_INVALID", 3, resilience_score=text)
+        chain = self.chain(3)
+        floors = dict(self.PROFILE, minimum_resilience=["0"] * 7)
+        chain.context["advancement_profile_digest"] = chain.t.digest(floors, 2)
+        with self.assertRaises(ValidationError):
+            replace(chain.verifier, expected_context_bytes=chain.t.canonical(chain.context),
+                    advancement_profile_bytes=chain.t.canonical(floors))
+
     def test_full_evidence_never_permits_a_skip_or_a_return(self):
         self.check("TRAJECTORY_VERIFIED", 3, to=4)
         self.check("TRAJECTORY_INVALID", 3, to=5)

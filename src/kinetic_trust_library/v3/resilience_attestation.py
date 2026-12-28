@@ -6,18 +6,18 @@ Agent, friction and risk come from a verified trajectory record, never from the
 product. The product keeps the ledger and the corrections to it.
 """
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from fractions import Fraction
 
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
 
+from .native_capabilities import validate_native_capabilities
 from .root_lifecycle import _time
 from .software_por import SoftwareResilience, friction_category, score_software_resilience
-from .trajectory import _REFUSALS, TrajectoryStateUnavailable, _expected, _seconds
+from .trajectory import _REFUSALS, TrajectoryStateUnavailable, _evaluation_weights, _expected, _seconds
 from .trajectory_chain import TrajectoryChainResult
-from .trajectory_issuance import _sealed, _sign, _signing_key, _source
+from .trajectory_issuance import _sealed, _sign, _signing_key, _source, _utc
 from .trust_proof_json import _parse_jcs_object
 from .trust_proof_time import oracle_key_life_allowed
 from .wire_precision import wire_floor, wire_number
@@ -75,6 +75,8 @@ class VerifiedResilienceHistory:
     resilience: SoftwareResilience | None
     # Attestations that a correction took out of the score.
     corrected: tuple[str, ...] | None
+    # False means rate and location limits were not installed for every chain result, not that they held.
+    continuity_checked: bool
     authenticated_state_bytes: bytes | None
     trusted_keys_bytes: bytes | None
     source_evidence_bytes: bytes | None
@@ -99,14 +101,15 @@ def _context(raw):
 
 
 def _check_chain(chain, expected, now):
-    """Require a verified chain of the expected agent. Return the context it was verified under."""
+    """Require a verified chain of the expected agent. Return the state it was verified under."""
     from . import _trajectory_reference as t
     if chain.scope is None:
         raise t.InvalidRecord("the trajectory chain was not verified")
-    context = _parse_jcs_object(chain.authenticated_state_bytes)["context"]
+    state = _parse_jcs_object(chain.authenticated_state_bytes)
+    context = state["context"]
     if chain.checked_at > now or any(context[name] != expected[name] for name in ("expected_agent", "expected_zone", "expected_chain")):
         raise t.InvalidRecord("the trajectory chain belongs to another agent, zone, chain or time")
-    return context
+    return state
 
 
 def _earned(record, *, dormancy=True):
@@ -131,6 +134,8 @@ def _earned(record, *, dormancy=True):
 class InstalledResilienceAttestationIssuer:
     """The Oracle's side."""
     expected_context_bytes: bytes
+    # The deployment declaration that the current records name.
+    evaluation_profile_bytes: bytes
     source: object
     signer: object
     algorithm: str
@@ -138,11 +143,16 @@ class InstalledResilienceAttestationIssuer:
     oracle_id: str
 
     def __post_init__(self):
-        _context(self.expected_context_bytes)
+        expected = _context(self.expected_context_bytes)
         if (not callable(getattr(self.source, "resolve_facts", None)) or not callable(getattr(self.signer, "sign", None))
                 or self.algorithm not in ("ES256", "ES384", "EdDSA")
                 or any(type(name) is not str or not name for name in (self.kid, self.oracle_id))):
             raise ValidationError("installed resilience attestation issuer is invalid")
+        if self.oracle_id == expected["expected_agent"]:
+            raise ValidationError("an agent cannot be its own Oracle")
+        _evaluation_weights(self.evaluation_profile_bytes, expected["trusted_profile_digest"])
+        # One Oracle of a mesh cannot vouch for the shared ledger, and this Library checks no commit evidence.
+        validate_native_capabilities(_parse_jcs_object(self.evaluation_profile_bytes))
 
     def issue(self, chain: TrajectoryChainResult, record_hash: str, *, now: int,
               clock_healthy: bool) -> IssuedResilienceAttestation:
@@ -162,7 +172,7 @@ class InstalledResilienceAttestationIssuer:
                 raise t.InvalidRecord("the facts are not current for this installed context and record")
             if facts["friction_measured"] is not True or facts["already_attested"] is not False:
                 raise t.InvalidRecord("friction was not fully measured, or the act may be attested already")
-            context = _check_chain(chain, expected, now)
+            context = _check_chain(chain, expected, now)["context"]
             record = _parse_jcs_object(chain.canonical_records[chain.record_hashes.index(record_hash)])
             earned = _earned(record, dormancy=facts["dormancy_verified"])
             if earned["friction_category"] == "CRISIS" and facts["zone_wide"] is not True:
@@ -170,8 +180,7 @@ class InstalledResilienceAttestationIssuer:
             identifier = facts["attestation_id"]
             if type(identifier) is not str or not identifier:
                 raise t.InvalidRecord("attestation ID is missing")
-            issued = (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=now)).strftime("%Y-%m-%dT%H:%M:%SZ")
-            body = dict(earned, attestation_id=identifier, timestamp=issued)
+            body = dict(earned, attestation_id=identifier, timestamp=_utc(now))
             binding, key = _signing_key(
                 _parse_jcs_object(source.trusted_keys_bytes), self, t.RESILIENCE_TYPE, self.oracle_id, expected, now)
             if not oracle_key_life_allowed(key["not_before"], key["not_after"]):
@@ -193,14 +202,21 @@ class InstalledResilienceAttestationIssuer:
 def _whole_chain(chains, expected, head, now):
     """Return every verified record by its hash, and the last result."""
     from . import _trajectory_reference as t
-    records = {}
+    records, names, decisions = {}, [], []
     for index, chain in enumerate(chains):
-        context = _check_chain(chain, expected, now)
+        state = _check_chain(chain, expected, now)
         # A continued check begins with the record that the result before it ended with.
         if not (chain.scope == "full" if index == 0 else chain.record_hashes[0] == chains[index - 1].record_hashes[-1]):
             raise _Incomplete()
+        if index and t.canonical(state["checkpoint"]) != chains[index - 1].checkpoint_bytes:
+            raise t.InvalidRecord("a continued check began with other numbers than the result before it ended with")
         records.update(zip(chain.record_hashes, chain.canonical_records))
-    if context != expected:
+        # Both results hold the record between them.
+        names += chain.record_ids[index > 0:]
+        decisions += [one for one in chain.readiness_digests[index > 0:] if one is not None]
+    if len(set(names)) != len(names) or len(set(decisions)) != len(decisions):
+        raise t.InvalidRecord("a record ID or a readiness decision is used twice")
+    if state["context"] != expected:
         raise t.InvalidRecord("the chain was not verified for the current deployment")
     if chain.head_bytes != t.canonical(head):
         raise _Incomplete()
@@ -226,14 +242,14 @@ def _check_attestation(raw, records, expected, keys, now):
     body = {name: value for name, value in attestation.items() if name != "oracle_signature"}
     oracle, key = load_key_binding(keys, attestation["oracle_signature"])
     issued = _seconds(attestation["timestamp"])
-    if (oracle.purpose != t.RESILIENCE_TYPE or oracle.zone_id != expected["expected_zone"]
+    if (oracle.purpose != t.RESILIENCE_TYPE or oracle.subject == expected["expected_agent"] or oracle.zone_id != expected["expected_zone"]
             or not key["not_before"] <= issued < key["not_after"]
             or not oracle_key_life_allowed(key["not_before"], key["not_after"])):
         raise t.InvalidRecord("Oracle key is not authorized for this attestation")
     t.verify_jws(attestation["oracle_signature"], body, oracle, level=expected["trusted_level"])
     record = _parse_jcs_object(records[attestation["transaction_ref"]])
-    if not _seconds(record["timestamp"]) <= issued <= now:
-        raise t.InvalidRecord("the attestation predates its act or is in the future")
+    if not _seconds(record["oracle_attestation"]["attestation_time"]) <= issued <= now:
+        raise t.InvalidRecord("the attestation predates its signed record or is in the future")
     # This also refuses a missing or an additional field.
     if {name: body[name] for name in body if name not in ("attestation_id", "timestamp")} != _earned(record):
         raise t.InvalidRecord("the attestation differs from what its record earned")
@@ -263,7 +279,7 @@ class InstalledResilienceHistoryVerifier:
 
         def result(reason, **values):
             return _sealed(VerifiedResilienceHistory, **dict.fromkeys(VerifiedResilienceHistory.__slots__) | dict(
-                reason=reason, checked_at=now) | values)
+                reason=reason, checked_at=now, continuity_checked=False) | values)
         if clock_healthy is not True:
             return result("RESILIENCE_HISTORY_UNAVAILABLE")
         try:
@@ -301,6 +317,7 @@ class InstalledResilienceHistoryVerifier:
             "RESILIENCE_HISTORY_VERIFIED", agent_id=expected["expected_agent"], zone_id=expected["expected_zone"],
             generation=head["current_state"]["generation"], deployment_digest=expected["trusted_profile_digest"],
             head_bytes=last.head_bytes, transaction_count=last.transaction_count, resilience=resilience, corrected=tuple(corrected),
+            continuity_checked=all(chain.continuity_checked for chain in chains),
             authenticated_state_bytes=source.state_bytes, trusted_keys_bytes=source.trusted_keys_bytes,
             source_evidence_bytes=source.evidence_bytes)
 

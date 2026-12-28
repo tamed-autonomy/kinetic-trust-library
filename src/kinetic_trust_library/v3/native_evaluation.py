@@ -699,6 +699,7 @@ class InstalledNativeEvaluationVerifier:
             zone = self.readiness_verifier.readiness_verifier.receiving_zone
             if (measured is None
                     or owed is not None and owed.zone != zone
+                    or standing.agent_history is not None and standing.agent_history.zone_id != zone
                     or demand is None
                     or demand.operation_digest != standing.operation_digest
                     or demand.deployment_digest != standing.deployment_digest

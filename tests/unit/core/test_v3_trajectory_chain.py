@@ -22,7 +22,7 @@ class WholeChainTests(unittest.TestCase):
         return result
 
     def test_a_whole_history_is_verified_from_its_birth(self):
-        from kinetic_trust_library.v3.trajectory import TRAJECTORY_RULES
+        from kinetic_trust_library.v3.trajectory import TRAJECTORY_STATE_RULES
         for level in (1, 2, 3):
             for length in (1, 2, 5):
                 with self.subTest(level=level, length=length):
@@ -33,7 +33,7 @@ class WholeChainTests(unittest.TestCase):
                     self.assertEqual(json.loads(result.head_bytes), chain.t.head_binding(chain.records[-1]))
                     self.assertEqual(len(result.canonical_records), length)
                     self.assertEqual(result.generation_started_at, chain.records[0]["timestamp"])
-                    self.assertEqual(result.verification_rules, TRAJECTORY_RULES)
+                    self.assertEqual(result.verification_rules, TRAJECTORY_STATE_RULES)
                     self.assertTrue(result.genesis_sponsorship.eligible)
 
     def test_the_result_lets_the_single_record_check_continue(self):
@@ -48,9 +48,84 @@ class WholeChainTests(unittest.TestCase):
             def resolve(self, **kwargs):
                 from kinetic_trust_library.v3.trajectory import AuthenticatedTrajectoryContext
                 return AuthenticatedTrajectoryContext(chain.t.canonical(state), chain.t.canonical(chain.signing.keys), b"registry")
-        verifier = replace(verifier, adapter=One())
+        from kinetic_trust_library.v3.trajectory import TRAJECTORY_RULES
         raw = chain.t.canonical(chain.records[2])
+        plain = replace(verifier, adapter=One())
+        stateful = replace(plain, evaluation_profile_bytes=chain.t.canonical(chain.profile))
+        for one, wanted in ((plain, TRAJECTORY_RULES), (stateful, rules)):
+            result = one.verify(raw, now=NOW, clock_healthy=True)
+            self.assertEqual((result.reason, result.verification_rules), ("TRAJECTORY_VERIFIED", wanted))
+        # A check without the profile says nothing about the numbers in earlier records.
+        state["predecessor_rules"] = TRAJECTORY_RULES
+        self.assertEqual(plain.verify(raw, now=NOW, clock_healthy=True).reason, "TRAJECTORY_VERIFIED")
+        self.assertEqual(stateful.verify(raw, now=NOW, clock_healthy=True).reason, "TRAJECTORY_HISTORY_REQUIRED")
+
+    def test_a_second_record_does_not_hide_an_impossible_birth(self):
+        chain = history(2)
+        for one in chain.records:
+            one["current_state"]["e_base"] = 100
+        chain.records[1]["current_state"]["e_base"] = 20
+        chain.sign()
+        self.assertEqual(chain.verify().failed_index, 0)
+        verifier = chain.verifier().verifier
+        from kinetic_trust_library.v3.trajectory import AuthenticatedGenesisSponsorship, AuthenticatedTrajectoryContext
+
+        class One:
+            state = dict(checked_at=NOW, context=chain.expected, head=chain.t.head_binding(chain.records[1]),
+                         predecessor=chain.records[0], predecessor_context=chain.expected, migration=None)
+
+            def resolve(self, **kwargs):
+                return AuthenticatedTrajectoryContext(
+                    chain.t.canonical(self.state), chain.t.canonical(chain.signing.keys), b"registry", AuthenticatedGenesisSponsorship(
+                        chain.records[0]["record_hash"], chain.bond, chain.bond_context, sponsor_ial=3, sponsor_commitments=()))
+        verifier = replace(verifier, adapter=One(), evaluation_profile_bytes=chain.t.canonical(chain.profile))
+        raw = chain.t.canonical(chain.records[1])
+        self.assertEqual(verifier.verify(raw, now=NOW, clock_healthy=True).reason, "TRAJECTORY_INVALID")
+        # Under another profile the numbers of the birth cannot be compared here. The whole chain can show them.
+        from kinetic_trust_library.v3.trajectory import TRAJECTORY_RULES, TRAJECTORY_STATE_RULES
+        older = history(2, level=2)
+        first = dict(older.context, trusted_profile_digest="sha256:" + "0" * 64)
+        older.contexts = [dict(from_sequence=0, trusted_level=2, trusted_profile_digest=first["trusted_profile_digest"]),
+                          dict(from_sequence=1, trusted_level=2, trusted_profile_digest=older.context["trusted_profile_digest"])]
+        older.sign()
+        chain = older
+        verifier = replace(chain.verifier().verifier, adapter=One(), evaluation_profile_bytes=chain.t.canonical(chain.profile))
+        One.state = dict(checked_at=NOW, context=chain.expected, head=chain.t.head_binding(chain.records[1]), predecessor=chain.records[0],
+                         predecessor_context=dict(chain.expected, trusted_profile_digest=first["trusted_profile_digest"]), migration=None)
+        raw = chain.t.canonical(chain.records[1])
+        self.assertEqual(verifier.verify(raw, now=NOW, clock_healthy=True).reason, "TRAJECTORY_HISTORY_REQUIRED")
+        One.state["predecessor_rules"] = TRAJECTORY_RULES
+        self.assertEqual(verifier.verify(raw, now=NOW, clock_healthy=True).reason, "TRAJECTORY_HISTORY_REQUIRED")
+        One.state["predecessor_rules"] = TRAJECTORY_STATE_RULES
         self.assertEqual(verifier.verify(raw, now=NOW, clock_healthy=True).reason, "TRAJECTORY_VERIFIED")
+
+    def test_a_readiness_decision_is_used_for_one_completed_act(self):
+        decision = dict(details=dict(readiness=dict(evaluated_at=1)))
+        chain = history(5)
+        chain.edit(1, lambda r: r["action"].update(decision)).edit(4, lambda r: r["action"].update(decision))
+        self.assertEqual(chain.verify().failed_index, 4)
+        chain.edit(4, lambda r: r["action"].update(result="denied"))
+        self.assertEqual(chain.verify().reason, VERIFIED)
+
+    def test_the_agents_key_still_held_when_the_oracle_signed(self):
+        """A timestamp inside a record does not show that its key was authorized then."""
+        from kinetic_trust_library.v3.trajectory import _seconds
+        for seconds, reason in ((61, VERIFIED), (60, INVALID)):
+            chain = history(2)
+            record = chain.records[1]
+            chain.signing.keys["agent"]["not_after"] = int(_seconds(record["timestamp"])) + seconds
+            record["oracle_attestation"]["attestation_time"] = "2026-09-06T12:01:01Z"
+            chain.signing.seal(record)
+            with self.subTest(seconds=seconds):
+                self.assertEqual(chain.verify().reason, reason)
+
+    def test_the_agent_is_not_its_own_oracle(self):
+        chain = history(2)
+        chain.signing.keys["oracle"]["subject"] = chain.context["expected_agent"]
+        for record in chain.records:
+            record["oracle_attestation"]["oracle_id"] = chain.context["expected_agent"]
+        chain.sign()
+        self.assertEqual(chain.verify().failed_index, 0)
 
     def test_a_broken_link_anywhere_is_found(self):
         """The third record on used to need only the resolver's word."""
@@ -333,6 +408,15 @@ class ContinuedChainTests(unittest.TestCase):
         self.assertEqual(chain.verify(records=chain.records[2:]).generation_started_at, chain.records[4]["timestamp"])
         chain.checkpoint["generation_started_at"] = "2026-09-06T12:00:01Z"
         self.assertEqual(chain.verify(records=chain.records[2:]).failed_index, 2)
+
+    def test_the_decision_of_the_checkpoints_record_is_used_up(self):
+        chain = self.continued()
+        decision = dict(details=dict(readiness=dict(evaluated_at=1)))
+        chain.records[2]["action"].update(decision)
+        chain.records[3]["action"].update(decision)
+        chain.sign(2)
+        chain.checkpoint["head"] = chain.t.head_binding(chain.records[2])
+        self.assertEqual(chain.verify(records=chain.records[2:]).failed_index, 1)
 
     def test_a_checkpoint_from_other_rules_or_no_checkpoint_needs_the_history(self):
         from kinetic_trust_library.v3.trajectory import TRAJECTORY_RULES
