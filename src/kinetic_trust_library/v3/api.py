@@ -43,6 +43,7 @@ from .installed_environment import AuthenticatedEnvironmentEvidence, InstalledEn
 from .installed_ambient_repair import AuthenticatedAmbientContext, InstalledAmbientRepairVerifier
 from .installed_repair import HARD_ENTRIES, AuthenticatedRepairContext, InstalledRepairVerifier
 from .soul import SoulGateState
+from .hibernation import AuthenticatedHibernationState, HibernationState, advance_hibernation
 from .installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
 from .installed_demand import (
     AuthenticatedDemandEvidence, DemandVerificationAdapter, DemandVerificationFailure,
@@ -226,6 +227,7 @@ __all__ = (
     "AuthenticatedEnvironmentEvidence", "InstalledEnvironmentVerifier",
     "AuthenticatedAmbientContext", "InstalledAmbientRepairVerifier", "HARD_ENTRIES",
     "AuthenticatedRepairContext", "InstalledRepairVerifier", "SoulGateState",
+    "AuthenticatedHibernationState", "HibernationState", "advance_hibernation",
     "AuthenticatedSoulResponse", "InstalledSoulVerifier", "AuthenticatedDemandEvidence",
     "DemandVerificationAdapter", "DemandVerificationFailure", "InstalledDemandVerifier",
     "DemandClassificationAdapter", "InstalledDemandClassifier",

@@ -55,6 +55,11 @@ class ProofRevocationTests(unittest.TestCase):
             with self.subTest(answer=name), self.assertNoLogs("kinetic_trust_library.v3"):
                 result = self.verifier(answer).verify(issued.compact, now=NOW, clock_healthy=True)
                 self.assertEqual((result.stage, result.reason), (7, "TP_REVOCATION_STATE"))
+
+        def rejecting(**question):
+            raise ValidationError("contradictory revocation list")
+        self.assertEqual(self.verifier(rejecting).verify(issued.compact, now=NOW, clock_healthy=True).reason,
+                         "TP_REVOCATION_STATE")
         with self.assertLogs("kinetic_trust_library.v3", "WARNING") as logged:
             result = self.verifier(outage).verify(issued.compact, now=NOW, clock_healthy=True)
         self.assertEqual((result.stage, result.reason), (7, "TP_REVOCATION_STATE"))

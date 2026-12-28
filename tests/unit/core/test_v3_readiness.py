@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from importlib.util import find_spec
 from kinetic_trust_library.v3.installed_readiness import InstalledReadinessVerifier, AuthenticatedReadinessContext
-from tests.unit.core._v3_native_fixture import never_revoked
+from tests.unit.core._v3_native_fixture import never_hibernated, never_revoked
 
 
 @unittest.skipUnless(all(find_spec(n) for n in ("rfc8785","jsonschema","cryptography")), "install v3-proofs")
@@ -452,7 +452,8 @@ class ReadinessTests(unittest.TestCase):
         zone_input=zone.geometry_input(operation,1000)
         geometry["inputs"].append(zone_input)
         native=InstalledNativeEvaluationVerifier(av,dv,gv,1000,1006,boundary_verifier=bv,software_source=software,
-            repair_verifier=zone.repair,ambient_verifier=zone.ambient,software_requesters=(operation["subject"],))
+            repair_verifier=zone.repair,ambient_verifier=zone.ambient,software_requesters=(operation["subject"],),
+            hibernation_source=never_hibernated)
         from dataclasses import replace
         from tests.unit.core._v3_signed_core_cases import (
             check_capacity_cases, check_constraints, check_declaration_installation, check_prior_veto, check_proof_times, check_soul_cases, check_tier_cases,
@@ -484,7 +485,7 @@ class ReadinessTests(unittest.TestCase):
                 InstalledGeometryVerifier(FullGeometry(), association_verifier.proof_verifier, "sha384"),
                 1000, 1006, boundary_verifier=full_boundary,
                 repair_verifier=full_zone.repair, ambient_verifier=full_zone.ambient,
-                software_requesters=(operation["subject"],),
+                software_requesters=(operation["subject"],), hibernation_source=never_hibernated,
                 software_source=Software(full_deployment, full_boundary),
             )
 
@@ -1341,7 +1342,8 @@ class ReadinessTests(unittest.TestCase):
         carrier=InstalledGeometryCarrierIssuer(GeometrySource(),GeometrySigner(),cv,"EdDSA",carrier_key["kid"]).issue(now=1000,clock_healthy=True)
         protected_av=InstalledRequestAssociationVerifier(Invocation(),pv,Replay(),"sha256",True,AssociationGeometryCarrier(carrier.compact,cv))
         protected=InstalledNativeEvaluationVerifier(protected_av,dv,boundary_verifier=bv,software_source=software,
-            repair_verifier=zone.repair,ambient_verifier=zone.ambient,software_requesters=(operation["subject"],))
+            repair_verifier=zone.repair,ambient_verifier=zone.ambient,software_requesters=(operation["subject"],),
+            hibernation_source=never_hibernated)
         protected_result=protected.verify(actual_bytes,association_bytes,ordinary_compact,decision_bytes=rfc8785.dumps(decision),
             attestation_bytes=rfc8785.dumps(attestation),invocation_evidence=b"fixture-actual-invocation",now=1000,clock_healthy=True)
         self.assertEqual(protected_result.reason,"NATIVE_PREREQUISITES_VALID")

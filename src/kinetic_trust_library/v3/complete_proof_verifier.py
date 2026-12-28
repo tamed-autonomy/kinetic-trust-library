@@ -176,7 +176,10 @@ class InstalledProofVerifier:
         if self.revocation_source is None:
             return None
         proof = dict(issuer=payload["iss"], zone=payload["ktp"]["zone"], jti=payload["jti"])
-        status = consult("proof revocation", self.revocation_source, **proof, evaluated_at=now)
+        try:
+            status = consult("proof revocation", self.revocation_source, **proof, evaluated_at=now)
+        except ValidationError:
+            status = None
         if (type(status) is not AuthenticatedProofStatus or type(status.revoked) is not bool
                 or type(status.checked_at) is not int or status.checked_at != now
                 or any(getattr(status, name) != value for name, value in proof.items())):
