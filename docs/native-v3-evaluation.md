@@ -351,7 +351,7 @@ A pair of records shows the birth and the generation step of those two records o
 From the third record on, the resolver must therefore add `predecessor_rules` to its
 state: the `verification_rules` value that a verified result gave for the predecessor.
 Store it with each accepted head. If it is missing, or names an older rule set, the
-result is `TRAJECTORY_HISTORY_REQUIRED`. Verify the chain again from its first record
+result is `TRAJECTORY_HISTORY_REQUIRED`. Verify the [whole chain](#checking-a-whole-chain)
 to repair that. This member is a Library format.
 
 Every record's lineage stage must derive from its generation, and a generation
@@ -363,6 +363,75 @@ Supply them as `continuity_profile_bytes`, an immutable object with `id`,
 a list of `{from, to, seconds}`. A location change that is not listed is refused.
 Without the profile, `continuity_checked` is false on an otherwise verified
 result: the limits were not checked. This profile is a Library format.
+
+### Numbers that cannot be true
+
+Signatures show who wrote a record, not that its state was possible. Supply the
+evaluation profile as `evaluation_profile_bytes`, and the verifier also compares the
+numbers in the record with each other. It refuses the record when:
+
+- `friction` is not the five-factor risk of the signed `risk_factors`, using the
+  profile's weights.
+- `e_trust` is above `e_base` × (1 − `friction`), or `tier` is above what `e_trust`,
+  risk and generation allow. Lower values pass, because a zone may set other limits.
+- `e_base` is above the ceiling of the generation.
+- a `success` has an `action_risk` above the trust that the agent had before the act.
+- `GENESIS` appears after the first record, or the first record is not a `success`.
+- a record repeats its predecessor's `record_id`.
+
+`state_checked` is false on a result if the profile was not installed. A record names
+its evaluation profile only by digest, and the RFC does not say what is in it. This
+Library uses the deployment declaration, because that declares the weights. Its digest
+must equal `trusted_profile_digest`. The two signed example records of the RFC carry
+tier `observer` at a trust of 18, which is below that tier, so they fail this check.
+
+### Checking a whole chain
+
+`InstalledTrajectoryVerifier` checks one record and its predecessor. For the rest it
+relies on your resolver. `InstalledTrajectoryChainVerifier(verifier, source)` reads
+every record instead. Pass all of them in order:
+
+```python
+result = chain_verifier.verify(records, now=now, clock_healthy=True)
+```
+
+It applies every rule of this section to every record, always including the numbers
+above. It uses the policies that are installed in `verifier`. Your source implements
+`resolve_history(expected_context_bytes=..., checked_at=...)` and returns
+`AuthenticatedTrajectoryHistory(state_bytes, trusted_keys_bytes, evidence_bytes,
+evaluation_profiles, genesis_sponsorship)`. Its state has exactly these members:
+
+| Member | Meaning |
+|---|---|
+| `checked_at`, `context` | As for one record |
+| `head` | The authenticated final head. The links prove all earlier records. |
+| `contexts` | The conformance level and profile digest over time: a list of `{from_sequence, trusted_level, trusted_profile_digest}` in order. The last one must equal the installed context. |
+| `advancements` | One `advancement` object for each generation step. `started_at` must match the date that the chain itself shows. |
+| `migration` | The activation evidence of a migrated first record, or null |
+| `checkpoint` | Null, or what an earlier result returned as `checkpoint_bytes` |
+
+`evaluation_profiles` holds every deployment declaration that `contexts` names.
+
+| Reason | Meaning |
+|---|---|
+| `TRAJECTORY_CHAIN_VERIFIED` | Every record from the first one on is valid |
+| `TRAJECTORY_CHAIN_CONTINUED` | Every record from the checkpoint on is valid |
+| `TRAJECTORY_CHAIN_HISTORY_REQUIRED` | No usable checkpoint. Pass the chain from its first record. |
+| `TRAJECTORY_CHAIN_SPONSORSHIP_REQUIRED` | No sponsorship policy is installed for the first record |
+| `TRAJECTORY_CHAIN_INVALID` | A rule is broken. `failed_index` is the position in `records`, or null if no single record is at fault. |
+| `TRAJECTORY_CHAIN_UNAVAILABLE` | No healthy clock or no current state, so there is no verdict |
+
+A valid result also has `transaction_count`, `generation_started_at` and
+`verification_rules`. The count covers completed actions after the first record.
+`generation_started_at` is null after a migration until a step dates the generation.
+
+A long chain need not be read again each time. Keep `checkpoint_bytes` with the
+accepted head. Next time, return it as `checkpoint` and pass the records from that
+head on, including the head itself. Such a result covers only the records it read:
+it cannot see a repeated `record_id` further back, and `continuity_checked` says
+nothing about older records. Check the whole chain again after a signing key is
+revoked for the past. There is no way to check only a sample, because one unread
+record can hide a break. The state members and the checkpoint are Library formats.
 
 ### Moving up a generation
 

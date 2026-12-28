@@ -25,6 +25,11 @@ _BUILT_IN_VALUES = {
 }
 
 
+def generation_ceiling(generation: int) -> int:
+    """Return the highest E_base a generation allows (KTP-IDENTITY 8.4)."""
+    return (25, 35, 45, 55, 65, 75, 85)[generation] if generation < 7 else 100
+
+
 @dataclass(frozen=True, slots=True, init=False)
 class NativeBaseTrust:
     por_share: Decimal
@@ -111,4 +116,4 @@ def calculate_native_base_trust(
     return result
 
 
-__all__ = ["NativeBaseTrust", "calculate_native_base_trust"]
+__all__ = ["NativeBaseTrust", "calculate_native_base_trust", "generation_ceiling"]

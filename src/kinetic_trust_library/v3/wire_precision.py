@@ -29,6 +29,15 @@ def wire_ceiling(value: Decimal | Fraction) -> Decimal:
     return finite_decimal(Fraction(-(-Fraction(value) * _SCALE // 1), _SCALE))
 
 
+def agrees_at_wire_precision(reported: Decimal, exact: Decimal | Fraction) -> bool:
+    """Tell whether a reported number is this exact one, apart from binary rounding.
+
+    A total that lies between two numbers of twelve places may round either way.
+    """
+    rounded = wire_floor(Fraction(reported) + Fraction(1, 2 * _SCALE))
+    return rounded in (wire_floor(exact), wire_ceiling(exact))
+
+
 def finite_or_floor(value: Fraction) -> Decimal:
     """Keep exact standing where it terminates; otherwise round it down."""
     try:

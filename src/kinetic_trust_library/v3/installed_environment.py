@@ -13,11 +13,10 @@ from .risk import _FACTORS
 from .factor_aggregation import aggregate_factor
 from .feed_evidence import FeedObservation, assess_feed, populate_signal
 from .sensor_config import ConfiguredFeed, installed_signal_slots
-from .wire_precision import WIRE_DECIMAL_PLACES, finite_or_ceiling, wire_ceiling, wire_floor
+from .wire_precision import agrees_at_wire_precision, finite_or_ceiling
 from .evidence_state import FactorEvidenceState, UndefinedInputState, assess_required_factor,_factor_state,canonical_undefined_inputs
 from .installed_ambient_repair import InstalledAmbientRepairVerifier,AmbientRepairAssessment
 from decimal import Decimal
-from fractions import Fraction
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .demand_supplier import _digest
 from .trust_proof_json import _parse_jcs_object
@@ -51,10 +50,7 @@ def _checked_total(aggregation: dict, values: tuple, candidate: dict) -> Decimal
     total = aggregate_factor(aggregation, values)
     if "measured_stress" in candidate:
         reported = as_decimal(candidate["measured_stress"], name="reported total")
-        # Compared at the wire precision, which absorbs binary rounding by the
-        # reporter. A total that lies between two such numbers may round either way.
-        rounded = wire_floor(Fraction(reported) + Fraction(1, 2 * 10**WIRE_DECIMAL_PLACES))
-        if not 0 <= reported <= 1 or rounded not in (wire_floor(total), wire_ceiling(total)):
+        if not 0 <= reported <= 1 or not agrees_at_wire_precision(reported, total):
             raise ValidationError("a factor's reported total does not follow from its signals")
     return finite_or_ceiling(total)
 

@@ -41,6 +41,7 @@ from .trajectory import (
     AuthenticatedGenesisSponsorship, AuthenticatedTrajectoryContext,
     InstalledTrajectoryVerifier, TrajectoryStateUnavailable,
 )
+from .trajectory_chain import AuthenticatedTrajectoryHistory, InstalledTrajectoryChainVerifier
 from .installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
 from .installed_person_standing import (
     AuthenticatedPersonStandingContext, InstalledPersonStandingVerifier,
@@ -236,6 +237,7 @@ __all__ = (
     "AuthenticatedFederatedSponsorshipContext", "InstalledFederatedSponsorshipVerifier",
     "AuthenticatedGenesisSponsorship", "AuthenticatedTrajectoryContext",
     "InstalledTrajectoryVerifier", "TrajectoryStateUnavailable",
+    "AuthenticatedTrajectoryHistory", "InstalledTrajectoryChainVerifier",
     "AuthenticatedStandingEvidence", "InstalledStandingVerifier",
     "AuthenticatedPersonStandingContext", "InstalledPersonStandingVerifier",
     # What the environment allows: sensors, breaches, Soul and demand.
