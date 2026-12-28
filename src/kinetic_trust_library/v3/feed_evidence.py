@@ -64,6 +64,11 @@ class FeedObservation:
     independence_confirmed: bool
 
 
+# A feed that is read on demand must answer for this evaluation, but a deployment declares
+# no age for that. This package allows the longest life of a Trust Proof.
+MAXIMUM_ON_DEMAND_AGE_MS = 10_000
+
+
 def assess_feed(feed: FeedObservation, *, evaluated_at_ms: int, clock_healthy: bool) -> dict:
     """Project one normalized feed under the effective installed freshness rule."""
     if (type(feed) is not FeedObservation or type(feed.name) is not str or not feed.name
@@ -80,7 +85,8 @@ def assess_feed(feed: FeedObservation, *, evaluated_at_ms: int, clock_healthy: b
           or feed.observed_at_ms > evaluated_at_ms):
         reason = "undefined"
     elif ((feed.threshold_ms > 0 and evaluated_at_ms - feed.observed_at_ms > feed.threshold_ms)
-          or (feed.threshold_ms == 0 and not feed.new_response)):
+          or (feed.threshold_ms == 0 and (not feed.new_response
+                                          or evaluated_at_ms - feed.observed_at_ms > MAXIMUM_ON_DEMAND_AGE_MS))):
         reason = "stale"
     else:
         try:

@@ -46,6 +46,14 @@ def finite_or_floor(value: Fraction) -> Decimal:
         return wire_floor(value)
 
 
+def ceiling_floor(value: Fraction) -> Decimal:
+    """Keep a derived ceiling exact where a declared one could be so long; otherwise round it down."""
+    try:
+        return as_decimal(finite_decimal(value), name="derived ceiling")
+    except (ValidationError, ValueError):
+        return wire_floor(value)
+
+
 def finite_or_ceiling(value: Fraction) -> Decimal:
     """Keep exact stress where a factor's Decimal can hold it; otherwise round it up."""
     try:

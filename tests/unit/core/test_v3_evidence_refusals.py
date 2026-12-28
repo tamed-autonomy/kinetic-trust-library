@@ -131,6 +131,17 @@ class EvidenceRefusalTests(unittest.TestCase):
         result = installed.evaluate(change_policy=gate)
         self.assertEqual((result.reason, result.supervision), ("SOVEREIGNTY_CONSTRAINT", "silent_veto"))
 
+    def test_an_adjudication_belongs_to_the_current_topology(self):
+        from tests.unit.core.test_v3_adjudication import fixture
+        installed = self.installed()
+        for epoch, reason in ((5, "NATIVE_PREREQUISITES_VALID"), (999, "ADJ_UNAVAILABLE")):
+            gate = fixture(installed.operation, installed.deployment)
+            gate["state"]["topology_epoch"] = gate["payload"]["topology_epoch"] = epoch
+            installed.supervision_evidence = dict(adjudication_token=gate["sign"]())
+            with self.subTest(epoch=epoch):
+                result = installed.evaluate(change_policy=lambda policy: replace(policy, adjudication_verifier=gate["verifier"]))
+                self.assertEqual((result.ambient.topology_epoch, result.reason), (5, reason))
+
     def test_live_soul_stop_is_reported_before_every_other_gate(self):
         """KTP-CORE 6.7: Soul is the first substantive gate after request binding."""
         import rfc8785

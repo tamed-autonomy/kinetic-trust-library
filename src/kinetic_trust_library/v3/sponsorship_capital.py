@@ -19,11 +19,12 @@ def calculate_sponsor_stake(*, sponsor_base, stake_percentage, sponsor_ial):
     The limits apply to E_base bonds whoever posts them. Proofing bounds the
     stake. It supplies neither standing nor a grant. The source authenticates
     the opening inputs and the full inventory for project_sponsor_capital,
-    which accounts for other bonds and residuals.
+    which accounts for other bonds and residuals. The E_base that sets the stake
+    cannot be above the ceiling of the same Identity Assurance Level.
     """
     if type(sponsor_ial) is not int or sponsor_ial not in (2, 3):
         raise ValidationError("sponsorship requires authenticated IAL2 or IAL3")
-    base = ratio(sponsor_base, name="sponsor standing", maximum=100)
+    base = ratio(sponsor_base, name="sponsor standing", maximum=80 if sponsor_ial == 2 else 95)
     percentage = ratio(stake_percentage, name="stake percentage", minimum=1, maximum=50)
     amount = base * percentage / 100
     if amount > (20 if sponsor_ial == 2 else 50):

@@ -31,6 +31,14 @@ class WireRoundingTests(unittest.TestCase):
         self.assertEqual(result.raw_base, 10 + Fraction(30, 7))
         self.assertEqual(result.base_trust, Decimal("14.285714285714"))
 
+    def test_a_derived_ceiling_with_too_many_digits_rounds_down(self):
+        """It terminates, but as a ceiling it would be refused."""
+        from kinetic_trust_library.v3.wire_precision import ceiling_floor
+        tiny = Fraction(174, 10 ** 35)
+        self.assertEqual(ceiling_floor(27 - tiny), Decimal("26.999999999999"))
+        self.assertEqual(ceiling_floor(Fraction(80, 3)), Decimal("26.666666666666"))
+        self.assertEqual(ceiling_floor(tiny), Decimal(174).scaleb(-35))
+
     def test_nonterminating_import_rounds_down(self):
         from kinetic_trust_library.v3.imported_standing import calculate_imported_standing, derive_federation_factor
         factor = derive_federation_factor(signed_factor=Fraction(1, 3), receiver_signed=True)

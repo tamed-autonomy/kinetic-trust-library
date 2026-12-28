@@ -84,6 +84,9 @@ def check_supervision_participants(participants):
             if (type(participant) is not dict or set(participant) != {"id", "kind", "capability"} or not _name(participant["id"])
                     or participant["kind"] not in ("human", "automated") or participant["capability"] != SUPERVISION_KINDS[level]):
                 raise ValidationError("each supervisor requires its eligible identity, kind and level capability")
+            # KTP-IDENTITY names people with this prefix. Another kind would skip their eligibility check.
+            if participant["id"].lower().startswith("person:") and participant["kind"] != "human":
+                raise ValidationError("a person supervises as a human")
         if len({participant["id"] for participant in required}) != len(required):
             raise ValidationError("required supervision participants must be distinct")
 

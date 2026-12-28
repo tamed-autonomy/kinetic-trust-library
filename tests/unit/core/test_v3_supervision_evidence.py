@@ -172,7 +172,9 @@ class SupervisionEvidenceTests(unittest.TestCase):
                        dict(participants=dict(profile["participants"], assisted=[participant(PEER), participant(PEER)])),
                        *(dict(participants=dict(profile["participants"], assisted=wrong)) for wrong in (
                            {}, [participant(PEER, "regulated")], [dict(participant(PEER), extra=1)], [dict(participant(PEER), id="")],
-                           [dict(participant(PEER), kind="other")]))):
+                           [dict(participant(PEER), kind="other")],
+                           # A person is never "automated": that would skip the eligibility check.
+                           [dict(participant(PEER), id="person:alice")], [dict(participant(PEER), id="PERSON:alice")]))):
             with self.subTest(change=change), self.assertRaises(ValidationError):
                 replace(self.policy.verifier, profile_bytes=rfc8785.dumps(profile | change))
         for change in (dict(context_source=object()), dict(statement_adapter=object()), dict(algorithm="md5"), dict(human_verifier=object()),
@@ -242,6 +244,14 @@ class SupervisedEvaluationTests(unittest.TestCase):
         installed.supervision = policy
         installed.supervision_evidence = dict(supervision_statements=policy.statements("regulated"), supervision_human_claims=policy.claims())
         self.assertEqual(installed.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+
+    def test_an_approval_belongs_to_the_current_topology(self):
+        installed = self.supervised("regulated")
+        self.assertEqual(installed.evaluate().ambient.topology_epoch, 5)
+        installed.supervision.state = dict(topology_epoch=999)
+        installed.supervision_evidence = dict(supervision_statements=installed.supervision.statements("regulated", topology_epoch=999))
+        result = installed.evaluate()
+        self.assertEqual((result.reason, result.supervision, result.expires_at), ("SUPERVISION_UNAVAILABLE", "regulated", None))
 
     def test_a_refusal_keeps_the_level_that_was_asked(self):
         installed = self.supervised("regulated", ())

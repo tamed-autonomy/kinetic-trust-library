@@ -381,6 +381,15 @@ class InstalledNativeEvaluationVerifier:
                 soul_authorities=_vetoing_authorities(software)
                 hibernation,_=self._read_hibernation(actual,now,None,soul_clear=False)
                 return result(software_failure)
+        # The score is known from here on. A refusal further down must not hide a low one,
+        # or an agent could stay awake by asking for something that is refused anyway.
+        measured=stored=None
+        if software is not None and software_failure is None:
+            measured=self._measure(software,actual,now)
+            if measured is not None:
+                written=measured[1]
+                stored=self._read_hibernation(actual,now,None if written is None else written.effective_trust,soul_clear=True)
+                if stored[0]==HibernationState(True,None,now):hibernation=stored[0]
         if self.boundary_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
             boundary=consult("boundary",self.boundary_verifier.evaluate,actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy)
@@ -564,8 +573,9 @@ class InstalledNativeEvaluationVerifier:
         # The rest of the live reading depends on the gates above.
         if claims["ktp"].get("subject_kind") == "software_agent":
             if software_failure is None:
-                software_failure, live_reading, hibernation = self._software_gate(
-                    software, actual, claims["ktp"], now, projected["supervision"], federation)
+                software_failure, live_reading, state = self._software_gate(
+                    software, measured, stored, actual, claims["ktp"], now, projected["supervision"], federation)
+                hibernation = hibernation if state is None else state
             failure = software_failure
             if failure is not None:
                 return result(failure)
@@ -581,6 +591,9 @@ class InstalledNativeEvaluationVerifier:
                 else candidates.get(_parse_jcs_object(policy.profile_bytes)["gate_id"]),actual_operation=operation,
                 evaluated_at=now,clock_healthy=clock_healthy) for policy in policies)
             if None in current:return result("ADJ_UNAVAILABLE")
+            # As the ambient, boundary and normative checks: one evaluation, one topology.
+            if any(value.authenticated_state_bytes is not None and _parse_jcs_object(value.authenticated_state_bytes)["topology_epoch"]
+                    !=ambient.topology_epoch for value in current):return result("ADJ_UNAVAILABLE")
             adjudications=current
             if self.adjudication_verifier is not None:adjudication=adjudications[0]
             if any(value.gate_required and not value.gate_satisfied for value in adjudications):
@@ -592,7 +605,10 @@ class InstalledNativeEvaluationVerifier:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
             supervised=consult("supervision",self.supervision_verifier.evaluate,supervision_statements,level=level,
                 actual_operation=operation,evaluated_at=now,clock_healthy=clock_healthy,human_claims=supervision_human_claims)
-            if supervised is None:return result("SUPERVISION_UNAVAILABLE",level)
+            if (supervised is None or supervised.authenticated_state_bytes is not None
+                    and _parse_jcs_object(supervised.authenticated_state_bytes)["topology_epoch"]!=ambient.topology_epoch):
+                supervised=None
+                return result("SUPERVISION_UNAVAILABLE",level)
             if not supervised.satisfied:return result(supervised.reason,level)
             expiry=min(expiry,supervised.expires_at)
         if association.expires_at is not None:expiry=min(expiry,association.expires_at)
@@ -646,18 +662,32 @@ class InstalledNativeEvaluationVerifier:
         except (ValidationError, TypeError, ValueError, KeyError):
             return None, "SOFTWARE_CORE_BINDING"
 
-    def _software_gate(self, reading, actual, proof, now, supervision, federation):
+    def _measure(self, reading, actual, now):
+        """Return the numbers of a reading whose Soul gate is clear, or None if they are not of this operation."""
+        try:
+            core, _ = reading
+            standing = core.standing_assessment
+            if (type(standing) is not NativeStandingAssessment or standing.zone_mass != self.zone_mass
+                    or (standing.evaluated_at, standing.operation_digest, standing.deployment_digest)
+                    != (now, *self._software_scope(actual)[1:])):
+                return None
+            return _live_reading(
+                core, _parse_jcs_object(self.readiness_verifier.readiness_verifier.deployment_profile_bytes), now)
+        except (ValidationError, TypeError, ValueError, KeyError):
+            return None
+
+    def _software_gate(self, reading, measured, stored, actual, proof, now, supervision, federation):
         """Check the rest of a reading whose Soul gate is clear.
 
+        ``measured`` holds its numbers and ``stored`` the answer of the
+        hibernation source, or both are None if the reading is not of this operation.
         Return ``(reason, reading bytes, hibernation state)``. The last two are
-        given once the reading is known to describe this operation, so a refusal
-        can show its numbers and the product can store the state.
+        given once the whole reading is accepted, so a refusal can show its
+        numbers and the product can store the state.
         """
         live = hibernation = None
         try:
             core, action_class = reading
-            _, operation_digest, deployment_digest = self._software_scope(actual)
-            deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
             standing = core.standing_assessment
             if type(standing) is not NativeStandingAssessment or not standing.resilience_history_verified:
                 return "SOFTWARE_HISTORY_REQUIRED", live, hibernation
@@ -667,11 +697,8 @@ class InstalledNativeEvaluationVerifier:
                 return "SPONSOR_OBLIGATIONS_REQUIRED", live, hibernation
             demand, owed = core.classified_demand, standing.sponsor_obligations
             zone = self.readiness_verifier.readiness_verifier.receiving_zone
-            if (standing.evaluated_at != now
+            if (measured is None
                     or owed is not None and owed.zone != zone
-                    or standing.operation_digest != operation_digest
-                    or standing.deployment_digest != deployment_digest
-                    or standing.zone_mass != self.zone_mass
                     or demand is None
                     or demand.operation_digest != standing.operation_digest
                     or demand.deployment_digest != standing.deployment_digest
@@ -681,9 +708,8 @@ class InstalledNativeEvaluationVerifier:
                     or wire_bound(demand.demand, up=True) != Decimal(str(actual["demand"]["value"]))):
                 return "SOFTWARE_CORE_BINDING", live, hibernation
             # KTP-CORE 6.7 checks capacity, then the margin, before the tier.
-            live, written, relation, floor = _live_reading(core, _parse_jcs_object(deployment), now)
-            hibernation, unread = self._read_hibernation(
-                actual, now, None if written is None else written.effective_trust, soul_clear=True)
+            live, written, relation, floor = measured
+            hibernation, unread = stored
             if relation != "within" or floor == "silent_veto" or proof["e_trust"] is None:
                 return "TRUST_INSUFFICIENT", live, hibernation
             if unread is not None:
@@ -708,9 +734,15 @@ class InstalledNativeEvaluationVerifier:
         return None, live, hibernation
 
     def _read_hibernation(self, actual, now, effective_trust, *, soul_clear):
-        """Advance the stored state by this reading. Return ``(state, None)`` or ``(None, reason)``."""
+        """Advance the stored state by this reading. Return it, or the reason why it is not known.
+
+        A score below 22 enters Hibernation from any state, so that one is known anyway.
+        """
+        entered = advance_hibernation(HibernationState(False, None, now), effective_trust=effective_trust,
+                                      soul_clear=soul_clear, now=now)
+        entered = entered if entered.hibernating else None
         if self.hibernation_source is None:
-            return None, "HIBERNATION_POLICY_REQUIRED"
+            return entered, "HIBERNATION_POLICY_REQUIRED"
         agent = dict(actor=actual["actor"], zone=self.readiness_verifier.readiness_verifier.receiving_zone)
         try:
             stored = consult("hibernation", self.hibernation_source, **agent, evaluated_at=now)
@@ -719,7 +751,7 @@ class InstalledNativeEvaluationVerifier:
         if (type(stored) is not AuthenticatedHibernationState or type(stored.previous) is not HibernationState
                 or type(stored.checked_at) is not int or stored.checked_at != now or stored.previous.read_at > now
                 or any(getattr(stored, name) != value for name, value in agent.items())):
-            return None, "HIBERNATION_UNAVAILABLE"
+            return entered, "HIBERNATION_UNAVAILABLE"
         return advance_hibernation(stored.previous, effective_trust=effective_trust, soul_clear=soul_clear, now=now), None
 
 
