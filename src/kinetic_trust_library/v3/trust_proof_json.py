@@ -7,10 +7,13 @@ import math
 
 from kinetic_trust_library.errors import ProofFormatError
 from kinetic_trust_library.v3.canonical_json import canonical_json
+from kinetic_trust_library.v3.passed import Passed
 from kinetic_trust_library.v3.trust_proof_framing import CompactFraming
 
 
 _MAX_SAFE_INTEGER = 2**53 - 1
+# Bytes that are strict canonical JSON. Everybody gets an object of their own.
+_CANONICAL = Passed()
 
 
 def _reject_constant(value: str) -> object:
@@ -51,8 +54,11 @@ def _parse_jcs_object(raw: bytes) -> dict[str, object]:
     try:
         import rfc8785
 
+        text = raw.decode("utf-8")
+        if raw in _CANONICAL:
+            return json.loads(text)
         value = json.loads(
-            raw.decode("utf-8"),
+            text,
             object_pairs_hook=_reject_duplicate,
             parse_constant=_reject_constant,
         )
@@ -61,6 +67,7 @@ def _parse_jcs_object(raw: bytes) -> dict[str, object]:
         _check_tree(value, 1)
         if canonical_json(value) != raw:
             raise ValueError("proof JSON is not JCS")
+        _CANONICAL.add(raw)
     except ImportError as exc:
         raise ProofFormatError("RFC 8785 support is unavailable") from exc
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError, TypeError,

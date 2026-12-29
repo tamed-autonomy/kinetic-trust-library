@@ -10,10 +10,15 @@ from functools import lru_cache
 from importlib.resources import files
 import json
 from kinetic_trust_library.errors import ValidationError
+from .passed import Passed, RememberingValidator
 from .trust_proof_json import _parse_jcs_object
 from .schema_formats import installed_format_checker
 from .demand_supplier import supplier_is_requester
 from .factor_aggregation import validate_factor_aggregation
+
+
+# Complete declarations that passed every check here. None depends on anything else.
+_VALID=Passed()
 
 
 @lru_cache(maxsize=1)
@@ -22,7 +27,7 @@ def _resources():
     root=files('kinetic_trust_library.v3')
     schema=json.loads(root.joinpath('schemas/deployment-profile-v3.json').read_text())
     Draft202012Validator.check_schema(schema)
-    validator=Draft202012Validator(schema,format_checker=installed_format_checker())
+    validator=RememberingValidator(Draft202012Validator(schema,format_checker=installed_format_checker()))
     signals={}
     for domain in ('world','information','time','soul','relational','body','meta'):
         doc=json.loads(root.joinpath('catalog/'+domain+'.json').read_text())
@@ -79,12 +84,16 @@ def _require_schema(validator,value,message):
     raise ValidationError(f"{message} at {'/'.join(map(str,error.absolute_path)) or 'the top level'} ({rule})")
 
 
-def _check_section(profile,name):
-    """Hold one declared section to the pinned deployment schema."""
+@lru_cache(maxsize=None)
+def _section_validator(name):
     from jsonschema import Draft202012Validator
     schema=_resources()[0].schema
-    component={'$defs':schema['$defs'],**schema['properties'][name]}
-    _require_schema(Draft202012Validator(component),profile[name],'invalid deployment '+name+' declaration')
+    return RememberingValidator(Draft202012Validator({'$defs':schema['$defs'],**schema['properties'][name]}))
+
+
+def _check_section(profile,name):
+    """Hold one declared section to the pinned deployment schema."""
+    _require_schema(_section_validator(name),profile[name],'invalid deployment '+name+' declaration')
 
 
 def validate_hand_back_declaration(profile):
@@ -117,6 +126,7 @@ def validate_deployment_declaration(raw):
     """Return a fresh complete validated declaration; never authorize install."""
     if type(raw) is not bytes:raise ValidationError('installed deployment must be immutable JCS bytes')
     profile=_parse_jcs_object(raw)
+    if raw in _VALID:return profile
     validator,_,_,_=_resources()
     _require_schema(validator,profile,'invalid complete native deployment declaration')
     # JSON Schema considers integral floats integers. Installed version and hop
@@ -141,4 +151,5 @@ def validate_deployment_declaration(raw):
     # Reuse existing boundary semantics for duplicate identifiers/review routes.
     from .boundary import _boundary
     _boundary(raw)
+    _VALID.add(raw)
     return profile

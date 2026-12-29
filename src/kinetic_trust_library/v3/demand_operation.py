@@ -14,6 +14,7 @@ import json
 from kinetic_trust_library.errors import ValidationError
 
 from .canonical_json import canonical_json
+from .passed import RememberingValidator
 
 
 _PREFIX = b"KTP/demand-operation-v1\x00"
@@ -27,7 +28,8 @@ def _operation_validator():
     schema = json.loads(files("kinetic_trust_library.v3").joinpath(
         "schemas/demand-operation-v1.json"
     ).read_text(encoding="utf-8"))
-    return Draft202012Validator(schema, format_checker=installed_format_checker())
+    return RememberingValidator(
+        Draft202012Validator(schema, format_checker=installed_format_checker()))
 
 
 def canonical_demand_operation_bytes(operation: dict[str, object]) -> bytes:

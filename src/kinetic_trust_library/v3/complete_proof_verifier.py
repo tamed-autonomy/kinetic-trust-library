@@ -12,6 +12,7 @@ from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from ._source_outage import consult
 from ._trust_proof_preconditions import first_precondition_failure
 from .hybrid_proof import hybrid_proof_valid
+from .passed import RememberingValidator
 from .trust_proof_framing import parse_compact_framing
 from .trust_proof_json import parse_proof_json_objects, _parse_jcs_object
 from .trust_proof_invariants import _invariants_hold, trust_proof_stage7_reason
@@ -32,7 +33,8 @@ def _installed_validator(schemas, root_id):
         raise LookupError("schema reference is not installed")
     registry = Registry(retrieve=no_network).with_resources((s["$id"], Resource.from_contents(s)) for s in parsed)
     root = next(s for s in parsed if s["$id"] == root_id)
-    return Draft202012Validator(root, registry=registry, format_checker=installed_format_checker())
+    return RememberingValidator(
+        Draft202012Validator(root, registry=registry, format_checker=installed_format_checker()))
 
 
 @dataclass(frozen=True, slots=True)

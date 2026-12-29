@@ -29,10 +29,11 @@ from ._readiness_crypto import (
     READINESS_DECISION_TYPE, canonical, digest, digest_bytes, literal,
     unb64, verify_jws,
 )
+from .passed import RememberingValidator
 
 VALIDATORS = {
-    name: Draft202012Validator(json.loads(
-        files('kinetic_trust_library.v3').joinpath('schemas/readiness-' + name + '.json').read_text('utf-8')))
+    name: RememberingValidator(Draft202012Validator(json.loads(
+        files('kinetic_trust_library.v3').joinpath('schemas/readiness-' + name + '.json').read_text('utf-8'))))
     for name in ('profile', 'attestation', 'decision')
 }
 SUBJECT_FIELDS = {'agent_id', 'lineage_id', 'software_digest', 'model_digest',
