@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 from kinetic_trust_library.errors import ProofFormatError, ValidationError
@@ -35,6 +35,19 @@ def _is_plain(code: int) -> bool:
     # Every supported Python has these tables, so they all give the same answer.
     kind = unicodedata.ucd_3_2_0.category(chr(code))
     return kind[0] in "LNPS" and code not in _UNSEEN
+
+
+def _texts(value: object) -> Iterator[str]:
+    """Every name and every text in a value."""
+    if type(value) is str:
+        yield value
+    elif type(value) is list:
+        for one in value:
+            yield from _texts(one)
+    elif type(value) is dict:
+        for name, one in value.items():
+            yield name
+            yield from _texts(one)
 
 
 def _written(value: object) -> bytes:
@@ -136,6 +149,8 @@ class InstalledParameterRange:
             raise ValidationError("a parameter range has no parameters or too many")
         if not all(1 <= len(name) <= _LONGEST_NAME for name in parameters):
             raise ValidationError("a name in a parameter range is empty or too long")
+        if not all(_is_plain(ord(one)) for text in _texts(parameters) for one in text):
+            raise ValidationError("a parameter range has characters that a person cannot see")
         checks = {name: _check_of(one) for name, one in parameters.items()}
         object.__setattr__(self, "_checks", checks)
 

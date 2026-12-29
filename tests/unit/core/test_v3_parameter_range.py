@@ -8,6 +8,7 @@ import unittest
 from base64 import urlsafe_b64encode
 from importlib.util import find_spec
 from pathlib import Path
+from unittest.mock import patch
 
 from kinetic_trust_library.errors import ValidationError
 
@@ -198,6 +199,43 @@ class Declaring(RangeCase):
         self.installed(declared(**{f"n{i}": NUMBER for i in range(64)}))
         self.assertRefused(declared(**{f"n{i}": NUMBER for i in range(65)}))
 
+    def test_a_name_is_compared_character_by_character(self):
+        one = declared(**{"gr\u00f6\u00dfe": NUMBER})
+        self.assertCovers(one, {"gr\u00f6\u00dfe": 1})
+        self.assertNotCovers(
+            one, {"gro\u0308\u00dfe": 1}, {"gr\u00f6sse": 1}, {"Gr\u00f6\u00dfe": 1}
+        )
+
+    def test_nothing_in_it_is_invisible(self):
+        """Who signs has to see every name and every value."""
+        for hidden in ("amount\u200b", "in\u202efo", "a\x00", "e\u0301", "\u3164", "a\tb"):
+            with self.subTest(hidden=ascii(hidden)):
+                self.assertRefused(
+                    declared(amount=NUMBER, **{hidden: NUMBER}),
+                    declared(a={"kind": "fixed", "value": hidden}),
+                    declared(a={"kind": "fixed", "value": [{"b": ["c", hidden]}]}),
+                    declared(a={"kind": "fixed", "value": {"b": {hidden: 1}}}),
+                    declared(a={"kind": "choice", "values": ["info", hidden]}),
+                )
+        for seen in ("a b\nc", "Мир", "\u4e16\u754c", ""):
+            with self.subTest(seen=seen):
+                self.assertCovers(declared(a={"kind": "fixed", "value": seen}), {"a": seen})
+
+    def test_values_that_no_request_can_hold(self):
+        """These are the limits of every signed object in this package."""
+        import rfc8785
+        from kinetic_trust_library.v3.parameter_range import InstalledParameterRange
+
+        deep = 1
+        for _ in range(29):
+            deep = [deep]
+        self.installed(declared(a={"kind": "fixed", "value": deep}))
+        self.assertRefused(declared(a={"kind": "fixed", "value": [deep]}))
+        raw = rfc8785.dumps(declared(a={"kind": "fixed", "value": 5}))
+        for number in (b"9007199254740992", b"1e+300"):
+            with self.subTest(number=number), self.assertRaises(ValidationError):
+                InstalledParameterRange(raw.replace(b"5", number))
+
     def test_unknown_kinds_and_members(self):
         fixed, choice = {"kind": "fixed", "value": 1}, {"kind": "choice", "values": [1]}
         for good in (fixed, choice, NUMBER, TEXT):
@@ -266,6 +304,8 @@ class Declaring(RangeCase):
             [chr(i) for i in range(0x4E00, 0x4F01)],
         ):
             self.assertRefused(declared(a={**TEXT, "characters": wrong}))
+        twice = declared(a={**TEXT, "characters": ["a-z", "b", "b"]})
+        self.assertCovers(twice, {"a": "b"})
 
     def test_characters_that_nobody_can_declare(self):
         """Alone or inside of a range, for a person would not see them."""
@@ -386,11 +426,16 @@ class Evaluating(RangeCase):
     def segment(self, raw):
         return urlsafe_b64encode(raw).rstrip(b"=").decode()
 
-    def evaluate(self, *, sent, tested, ranges, named=None, asked=None):
-        """Evaluate a request with the parameters ``sent``.
+    write = "urn:ktp:operation:write"
+
+    def evaluate(
+        self, *, sent, tested, ranges, named=None, asked=None, tested_for=write, others=()
+    ):
+        """Evaluate a request for ``write`` with the parameters ``sent``.
 
         ``tested``, ``named`` and ``asked`` are the digests in the test, in the profile
-        and in the request.
+        and in the request. The test was made for the operation ``tested_for``. The
+        profile has the operations of ``others`` too, each with its digest.
         """
         import rfc8785
         from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PrivateKey
@@ -405,7 +450,7 @@ class Evaluating(RangeCase):
             "actor": "agent:guarantor:7gen:optimized:a1b2c3d4",
             "subject": "agent:guarantor:7gen:optimized:a1b2c3d4",
             "audience": "zone:alpha",
-            "operation": "urn:ktp:operation:write",
+            "operation": self.write,
             "resource": "urn:ktp:resource:reports",
             "parameters": sent,
             "request_id": "request-1",
@@ -431,13 +476,14 @@ class Evaluating(RangeCase):
             "assessor_registry_digest": self.digest("registry"),
             "operations": [
                 {
-                    "operation_id": operation["operation"],
-                    "scope": scope(named or tested),
+                    "operation_id": name,
+                    "scope": scope(digest),
                     "assessment_spec_digest": self.digest("specification"),
                     "max_age_seconds": 300,
                     "required_checks": ["rollback"],
                     "assessor_ids": ["assessor-1"],
                 }
+                for name, digest in (*others, (self.write, named or tested))
             ],
         }
         policy = {"mode": "history-with-scoped-readiness-v1", "profile_id": "readiness-1"}
@@ -465,7 +511,7 @@ class Evaluating(RangeCase):
             "subject": subject,
             **bound,
             "readiness_epoch": 1,
-            "operation_id": operation["operation"],
+            "operation_id": tested_for,
             "scope": scope(tested),
             "challenge": challenge,
             "assessment_spec_digest": self.digest("specification"),
@@ -580,6 +626,36 @@ class Evaluating(RangeCase):
                 )
                 self.assertEqual(found, "READINESS_INVALID")
 
+    def test_each_operation_has_its_own_range(self):
+        low = self.installed(declared(a={**NUMBER, "minimum": 1, "maximum": 10}))
+        high = self.installed(declared(a={**NUMBER, "minimum": 100, "maximum": 200}))
+        low_digest, high_digest = low.digest(self.level), high.digest(self.level)
+        other = "urn:ktp:operation:other"
+        exact = self.digest({"a": 7})
+
+        def reason(a, tested, other_has, **more):
+            return self.evaluate(
+                sent={"a": a}, tested=tested, others=[(other, other_has)], **more
+            ).removeprefix("READINESS_")
+
+        for ranges in ((low, high), (high, low)):
+            with self.subTest(first=ranges[0].range_bytes):
+                more = {"ranges": ranges}
+                self.assertEqual(reason(5, low_digest, high_digest, **more), "VALID")
+                self.assertEqual(reason(150, high_digest, low_digest, **more), "VALID")
+                # Inside of the other one's range, whatever test and request name.
+                self.assertEqual(reason(150, low_digest, high_digest, **more), "INVALID")
+                more["named"] = low_digest
+                self.assertEqual(reason(150, high_digest, high_digest, **more), "INVALID")
+        # An operation without a range, beside one that has one.
+        self.assertEqual(reason(7, exact, low_digest, ranges=(low,)), "VALID")
+        self.assertEqual(reason(8, exact, low_digest, ranges=(low,)), "INVALID")
+        more = {"ranges": (low,), "named": exact}
+        self.assertEqual(reason(8, low_digest, low_digest, **more), "INVALID")
+        # Two operations with one range still need a test each.
+        more = {"ranges": (low,), "tested_for": other}
+        self.assertEqual(reason(5, low_digest, low_digest, **more), "INVALID")
+
     def test_the_request_has_to_name_the_range(self):
         """Whoever makes the request object has to know what counts here."""
         found = self.installed(self.range)
@@ -613,6 +689,76 @@ class EvaluatingAtLevel3(Evaluating):
     """Its digests are made with SHA-384."""
 
     level = 3
+
+
+@unittest.skipUnless(
+    all(find_spec(name) for name in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs"
+)
+class Deciding(RangeCase):
+    """A range in a whole evaluation, from the evidence to the result."""
+
+    range = declared(a=NUMBER)
+
+    def evaluate(self, a, *, decision=None, human=None):
+        """Evaluate a request with ``a``, and return its result and its deployment."""
+        from dataclasses import replace
+
+        from tests.unit.core._v3_human_fixture import human_fixture
+        from tests.unit.core._v3_native_fixture import ZONE, NativeDeployment, digest
+
+        found = self.installed(self.range)
+
+        class Deployment(NativeDeployment):
+            def _declare_readiness(self):
+                self.operation["parameters"] = {"a": a}
+                super()._declare_readiness()
+                self.scope["parameters_digest"] = found.digest(self.level)
+                self.deployment["standing_policy"]["digest"] = digest(self.readiness_profile)
+
+            def _readiness(self):
+                verifier, test, decide = super()._readiness()
+
+                def sign(compact):
+                    self.signed = decide(compact)
+                    return decision or self.signed
+
+                return replace(verifier, parameter_ranges=(found,)), test, sign
+
+        def humans(operation, zone=ZONE, level=1):
+            # The rules for humans always name exact parameters. Here they are the same
+            # for each request, so that nothing else makes a difference.
+            return human_fixture({**operation, "parameters": {"a": 1}}, zone, level)
+
+        with patch("tests.unit.core._v3_human_fixture.human_fixture", humans):
+            deployment = Deployment(level=1, requester=human)
+        if human is not None:
+            deployment.require_human_eligibility()
+        return deployment.evaluate(), deployment
+
+    def test_inside_and_outside(self):
+        for a in (-3, 1, 500):
+            with self.subTest(a=a):
+                result, _ = self.evaluate(a)
+                self.assertEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
+        result, _ = self.evaluate(501)
+        self.assertEqual(result.readiness.reason, "READINESS_INVALID")
+        self.assertNotEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
+
+    def test_the_signed_decision_names_only_the_range(self):
+        """What the guide admits. Everything else is about the exact parameters."""
+        _, one = self.evaluate(1)
+        _, two = self.evaluate(500)
+        self.assertEqual(one.signed, two.signed)
+        exact = [each.body["association"]["request_digest"] for each in (one, two)]
+        self.assertNotEqual(*exact)
+        moved, _ = self.evaluate(500, decision=one.signed)
+        self.assertEqual(moved.reason, "NATIVE_PREREQUISITES_VALID")
+
+    def test_the_eligibility_of_a_human_stays_exact(self):
+        result, _ = self.evaluate(1, human="urn:person:jo")
+        self.assertEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
+        result, _ = self.evaluate(2, human="urn:person:jo")
+        self.assertEqual(result.reason, "HUMAN_INVALID")
 
 
 if __name__ == "__main__":
