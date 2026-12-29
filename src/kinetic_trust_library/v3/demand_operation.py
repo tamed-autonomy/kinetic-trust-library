@@ -11,7 +11,7 @@ import hashlib
 from importlib.resources import files
 import json
 
-from kinetic_trust_library.errors import ValidationError
+from kinetic_trust_library.errors import ProofFormatError, ValidationError
 
 from .canonical_json import canonical_json
 from .passed import Passed
@@ -39,19 +39,19 @@ def canonical_demand_operation_bytes(operation: dict[str, object]) -> bytes:
         raise ValidationError("demand operation must be an object")
     try:
         import rfc8785
-        from kinetic_trust_library.v3.trust_proof_json import _check_tree
+        from kinetic_trust_library.v3.trust_proof_json import _parse_jcs_object
 
-        _check_tree(operation, 1)
         raw = canonical_json(operation)
         if raw not in _VALID:
             # What is returned is what was checked, also if the operation changes meanwhile.
-            if not _operation_validator().is_valid(json.loads(raw)):
+            if not _operation_validator().is_valid(_parse_jcs_object(raw)):
                 raise ValidationError("demand operation fails proposed schema")
             _VALID.add(raw)
         return raw
     except ImportError as exc:
         raise ValidationError("v3 demand canonicalization support is unavailable") from exc
-    except (ValueError, TypeError, RecursionError, rfc8785.CanonicalizationError) as exc:
+    except (ValueError, TypeError, RecursionError, ProofFormatError,
+            rfc8785.CanonicalizationError) as exc:
         raise ValidationError("demand operation cannot be canonicalized") from exc
 
 

@@ -5,6 +5,7 @@ import json
 import unittest
 from importlib.util import find_spec
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from kinetic_trust_library._uri import _validate_absolute_uri
 from kinetic_trust_library.errors import ProofFormatError, ValidationError
@@ -233,6 +234,44 @@ class Operations(unittest.TestCase):
         with self.assertRaises(ValidationError):
             self.read(self.operation(subject="no uri either"))
 
+        shared = self.operation(request_id="changes")
+
+        class Later:
+            def is_valid(self, value):
+                try:
+                    return real.is_valid(value)
+                finally:
+                    shared["subject"] = "no uri"
+
+        with patch.object(demand_operation, "_operation_validator", Later):
+            raw = self.read(shared)
+        self.assertEqual(json.loads(raw), self.operation(request_id="changes"))
+
+    def test_two_members_with_one_name(self):
+        """Python can hold that, and its JSON reader keeps only the last one."""
+
+        class Name(str):
+            def __hash__(self):
+                return 1
+
+            def __eq__(self, other):
+                return self is other
+
+        operation = {Name("subject"): "no uri", **self.operation()}
+        self.assertEqual(len(operation), len(self.operation()) + 1)
+        for _ in range(2):
+            with self.assertRaisesRegex(ValidationError, "cannot be canonicalized"):
+                self.read(operation)
+
+    def test_what_canonical_json_has_no_room_for(self):
+        deep = []
+        for _ in range(40):
+            deep = [deep]
+        for value in (deep, 2**53, 1e300, float("nan"), "\ud800", b"bytes"):
+            with self.subTest(value=str(value)[:9].encode("ascii", "replace")):
+                with self.assertRaisesRegex(ValidationError, "cannot be canonicalized"):
+                    self.read(self.operation(parameters={"a": value}))
+
 
 @unittest.skipUnless(
     all(find_spec(name) for name in ("rfc8785", "jsonschema", "cryptography")),
@@ -277,6 +316,8 @@ class ReadinessRecords(unittest.TestCase):
             # Everything else is checked each time.
             with self.assertRaisesRegex(readiness.InvalidRecord, "weaker trusted level"):
                 self.check(self.profile(), 1)
+            with self.assertRaisesRegex(readiness.InvalidRecord, "cryptographic level"):
+                self.check(self.profile(), 3)
 
     def test_a_kind_does_not_stand_for_another(self):
         from kinetic_trust_library.v3 import _readiness_reference as readiness
@@ -336,22 +377,52 @@ class InstalledSchemas(unittest.TestCase):
             self.assertTrue(number.valid(b'{"a":1}'))
             self.assertFalse(number.valid(b'{"a":2}'))
 
+    def test_the_same_schemas_with_another_root(self):
+        from kinetic_trust_library.v3.complete_proof_verifier import InstalledSchemaBundle
+
+        names = "https://example.org/number", "https://example.org/text"
+        dialect = "https://json-schema.org/draft/2020-12/schema"
+        schemas = tuple(
+            canonical_json({"$id": name, "$schema": dialect, "properties": {"a": {"type": kind}}})
+            for name, kind in zip(names, ("number", "string"))
+        )
+        number, text = (InstalledSchemaBundle(schemas, name) for name in names)
+        for _ in range(2):
+            self.assertTrue(number.valid(b'{"a":1}'))
+            self.assertFalse(text.valid(b'{"a":1}'))
+
     def test_a_full_stack_is_no_answer(self):
         """With ``not``, the wrong answer to a format would let a payload pass."""
         import kinetic_trust_library.v3.schema_formats as formats
 
         bundle = self.bundle({"not": {"format": "uri"}})
-        raw = b'{"a":"https://example.org/full-stack"}'
+        for error in (RecursionError, MemoryError):
+            for place in ("split", "port", "hostname"):
+                raw = canonical_json({"a": f"https://example.org/{error.__name__}/{place}"})
 
-        def full(value, *, name):
-            def parser(_):
-                raise RecursionError
+                class Parsed:
+                    def __init__(self, text):
+                        self._parsed = urlsplit(text)
 
-            return _validate_absolute_uri(value, name=name, parser=parser)
+                    def __getattr__(self, name):
+                        if name == place:
+                            raise error
+                        return getattr(self._parsed, name)
 
-        with patch.object(formats, "validate_absolute_uri", full):
-            self.assertFalse(bundle.valid(raw))
-        self.assertFalse(bundle.valid(raw))
+                def parser(text):
+                    if place == "split":
+                        raise error
+                    return Parsed(text)
+
+                def full(value, *, name):
+                    return _validate_absolute_uri(value, name=name, parser=parser)
+
+                with self.subTest(error=error, place=place):
+                    with patch.object(formats, "validate_absolute_uri", full):
+                        self.assertFalse(bundle.valid(raw))
+                        with self.assertRaises(error):
+                            full(json.loads(raw)["a"], name="this")
+                    self.assertFalse(bundle.valid(raw))
         self.assertTrue(bundle.valid(b'{"a":"no uri"}'))
 
 
