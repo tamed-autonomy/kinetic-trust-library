@@ -4,13 +4,13 @@ import copy
 import json
 import unittest
 from importlib.util import find_spec
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 from kinetic_trust_library._uri import _validate_absolute_uri
 from kinetic_trust_library.errors import ProofFormatError, ValidationError
 from kinetic_trust_library.v3.canonical_json import canonical_json
-from kinetic_trust_library.v3.passed import Passed
+from kinetic_trust_library.v3.passed import Calculated, Passed
 
 from ._v3_declaration_fixture import declare_sources, sensor_configurations
 from .test_v3_deployment_declaration import fixture
@@ -50,6 +50,43 @@ class PassedBytes(unittest.TestCase):
         passed = Passed()
         passed.add(b"private" * 1000)
         self.assertEqual([len(each) for each in passed._digests], [32])
+
+
+class CalculatedResults(unittest.TestCase):
+    def test_the_same_bytes_are_calculated_once(self):
+        calculated, work = Calculated(), Mock(side_effect=["one", "two"])
+        for _ in range(3):
+            self.assertEqual(calculated.of(b"a", work), "one")
+        self.assertEqual(calculated.of(b"b", work), "two")
+        self.assertEqual(work.call_count, 2)
+
+    def test_an_error_is_not_remembered(self):
+        calculated, work = Calculated(), Mock(side_effect=[ValueError, "now"])
+        with self.assertRaises(ValueError):
+            calculated.of(b"a", work)
+        self.assertEqual(calculated.of(b"a", work), "now")
+
+    def test_what_can_change_or_lie_is_calculated_each_time(self):
+        class Other(bytes):
+            pass
+
+        calculated = Calculated()
+        calculated.of(b"{}", lambda: "of the bytes")
+        for value in (bytearray(b"{}"), memoryview(b"{}"), Other(b"{}")):
+            with self.subTest(type=type(value)):
+                self.assertEqual(calculated.of(value, lambda: "its own"), "its own")
+        self.assertEqual(calculated.of(b"{}", lambda: "again"), "of the bytes")
+
+    def test_it_does_not_grow_without_end(self):
+        calculated = Calculated()
+        for number in range(5000):
+            self.assertEqual(calculated.of(b"%d" % number, lambda: number), number)
+            self.assertLessEqual(len(calculated._results), 1024)
+
+    def test_it_keeps_no_content(self):
+        calculated = Calculated()
+        calculated.of(b"private" * 1000, lambda: 1)
+        self.assertEqual([len(each) for each in calculated._results], [32])
 
 
 @unittest.skipUnless(

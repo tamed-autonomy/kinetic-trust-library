@@ -10,11 +10,16 @@ import json
 from kinetic_trust_library.errors import ValidationError
 from .canonical_json import canonical_json
 from .decision_geometry import _geometry_validator
+from .passed import Passed
 from .trust_proof_json import _reject_duplicate, _reject_constant, _check_tree, _parse_jcs_object
 from .request_binding import canonical_request_bytes, digest_canonical_request, digest_complete_proof
 from .complete_proof_verifier import InstalledProofVerifier
 from .root_lifecycle import _time
 from ._source_outage import consult
+
+
+# Records that fit the schema.
+_FITTING=Passed()
 
 
 @dataclass(frozen=True,slots=True)
@@ -33,6 +38,14 @@ class GeometryVerificationResult:
 
     def __init__(self,*args,**kwargs):
         raise TypeError("GeometryVerificationResult is derived by an installed verifier")
+
+
+def _fits(raw,body):
+    """Say whether a record fits the schema. ``body`` is what the bytes ``raw`` say."""
+    if raw in _FITTING: return True
+    fits=_geometry_validator().is_valid(body)
+    if fits: _FITTING.add(raw)
+    return fits
 
 
 def _parse_body(raw):
@@ -71,7 +84,7 @@ class InstalledGeometryVerifier:
             body,canonical=_parse_body(raw_body)
         except (ValueError,TypeError,UnicodeError,RecursionError):
             return result("DG_ENCODING")
-        if (not _geometry_validator().is_valid(body) or type(body.get("evaluated_at")) is not int):
+        if (not _fits(raw_body,body) or type(body.get("evaluated_at")) is not int):
             return result("DG_SCHEMA")
         source=consult("geometry reproduction",self.reproduction_adapter.reproduce,evaluated_at=evaluated_at)
         if source is None:return result("DG_REPRODUCTION_UNAVAILABLE")
@@ -81,7 +94,7 @@ class InstalledGeometryVerifier:
             raise ValidationError("geometry reproduction adapter returned invalid evidence")
         reproduced=source.body_bytes
         expected=_parse_jcs_object(reproduced)
-        if not _geometry_validator().is_valid(expected) or expected["evaluated_at"]!=evaluated_at:
+        if not _fits(reproduced,expected) or expected["evaluated_at"]!=evaluated_at:
             raise ValidationError("installed geometry reproduction is invalid")
         def same(fields):
             return canonical_json({k:body[k] for k in fields if k in body}) == canonical_json({k:expected[k] for k in fields if k in expected})

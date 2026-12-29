@@ -2,6 +2,8 @@ import json
 import unittest
 from pathlib import Path
 from importlib.util import find_spec
+from unittest.mock import patch
+from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library.v3.geometry_verifier import InstalledGeometryVerifier, AuthenticatedGeometryReproduction
 from kinetic_trust_library.v3.complete_proof_verifier import InstalledProofVerifier
 from kinetic_trust_library.v3.native_proof_profile import native_schema_bundle
@@ -51,6 +53,51 @@ class GeometryVerifierTests(unittest.TestCase):
                 raw=case.get("raw_json",json.dumps(body)).encode()
                 result=verifier.verify(raw,evaluated_at=context["identity"]["evaluated_at"])
                 self.assertEqual(result.reason,case["expected"])
+
+    def test_a_record_is_held_to_its_schema_once(self):
+        """The record that somebody has, and the one that is calculated again, are equal."""
+        import rfc8785
+        from kinetic_trust_library.v3 import geometry_verifier
+        root = Path(__file__).parents[3]
+        vectors = json.loads((root / "spec/proposals/decision-geometry-v1.json").read_text())
+        proofs = json.loads((root / "spec/proposals/trust-proof-v3.json").read_text())
+        instruments = json.loads((root / "spec/proposals/external-root-v1.json").read_text())
+        case = next(c for c in vectors["body_cases"] if c["expected"] == "DG_VALID"
+                    and not c.get("mutations") and "raw_json" not in c
+                    and vectors["contexts"][c["context"]]["identity"]["actor"].startswith("agent:"))
+        context = {**vectors["contexts"][case["context"]], **case.get("context_overrides", {})}
+        again = json.loads(json.dumps(vectors["bodies"][case["context"]]))
+
+        class Source:
+            def reproduce(self, *, evaluated_at):
+                return AuthenticatedGeometryReproduction(rfc8785.dumps(again), rfc8785.dumps(context["request"]),
+                                                         context["proof"], context["clock_healthy"])
+
+        keys = rfc8785.dumps({key["kid"]: key for key in proofs["keys"]})
+        verifier = InstalledGeometryVerifier(
+            Source(), InstalledProofVerifier(native_schema_bundle(), keys, rfc8785.dumps(proofs["context"]), ("ES256",),
+                                             installed_root(instruments, proofs["context"])),
+            context["digest_algorithm"])
+
+        def verify(body):
+            return verifier.verify(rfc8785.dumps(body), evaluated_at=context["identity"]["evaluated_at"]).reason
+
+        body = json.loads(json.dumps(again))
+        self.assertEqual(verify(body), "DG_VALID")
+        with patch.object(geometry_verifier, "_geometry_validator", side_effect=AssertionError):
+            self.assertEqual(verify(body), "DG_VALID")
+            # Everything else is compared each time.
+            again["reason_codes"] = [*again["reason_codes"], "ANOTHER"]
+            with self.assertRaises(AssertionError):
+                verify(body)
+        with self.subTest("a wrong one"):
+            for _ in range(3):
+                self.assertEqual(verify({**body, "unknown": 1}), "DG_SCHEMA")
+        with self.subTest("a wrong one that is calculated"):
+            again["unknown"] = 1
+            for _ in range(3):
+                with self.assertRaisesRegex(ValidationError, "reproduction is invalid"):
+                    verify(body)
 
 
 if __name__ == "__main__": unittest.main()
