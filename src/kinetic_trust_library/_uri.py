@@ -69,7 +69,7 @@ def _validate_absolute_uri(value: object, *, name: str, parser) -> str:
     try:
         parsed = parser(_uri_parser_input(value, scheme_end=scheme_match.end()))
         parsed.port
-    except Exception as exc:
+    except ValueError as exc:  # Anything else, such as a full stack, is no answer.
         raise ValidationError(f"{name} must be an absolute URI") from exc
     if parsed.scheme.lower() != scheme.lower():
         raise ValidationError(f"{name} must be an absolute URI")
@@ -176,7 +176,7 @@ def _validate_network_authority(
     try:
         hostname = parsed.hostname
         parsed.port
-    except Exception as exc:
+    except ValueError as exc:
         raise ValidationError(f"{name} has a malformed host or port") from exc
     if require_host and not hostname:
         raise ValidationError(f"{name} HTTP form must name a host")
