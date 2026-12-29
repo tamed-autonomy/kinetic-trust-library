@@ -32,14 +32,16 @@ class HibernationExitTests(unittest.TestCase):
         self.assertEqual(self.play((1, 21), (2, 90)), (True, 2))
 
     def test_sixty_unbroken_seconds_at_24_end_it(self):
-        self.assertEqual(self.play((5, 21), *self.every(10, 65, 24), (69, 24)), (True, 10))
-        self.assertEqual(self.play((5, 21), *self.every(10, 70, 24)), AWAKE)
+        """Whole seconds count, and only more than 60 of them always hold a minute:
+        from 10.9 to 70.0 is less."""
+        self.assertEqual(self.play((5, 21), *self.every(10, 70, 24)), (True, 10))
+        self.assertEqual(self.play((5, 21), *self.every(10, 70, 24), (71, 24)), AWAKE)
 
     def test_each_interruption_starts_the_minute_again(self):
         for name, broken in dict(low=(40, "23.9"), veto=(40, 24, False), unknown=(40, None)).items():
             with self.subTest(interruption=name):
-                self.assertEqual(self.play((5, 21), *self.every(10, 35, 24), broken, *self.every(45, 100, 24)), (True, 45))
-                self.assertEqual(self.play((5, 21), *self.every(10, 35, 24), broken, *self.every(45, 105, 24)), AWAKE)
+                self.assertEqual(self.play((5, 21), *self.every(10, 35, 24), broken, *self.every(45, 105, 24)), (True, 45))
+                self.assertEqual(self.play((5, 21), *self.every(10, 35, 24), broken, *self.every(45, 110, 24)), AWAKE)
 
     def test_a_gap_longer_than_a_proof_lives_is_not_sustained(self):
         """Nobody measured the agent in between, so the minute starts again."""
@@ -75,7 +77,7 @@ class HibernationEvaluationTests(unittest.TestCase):
         return self.installed.evaluate(**options)
 
     def test_a_recovering_agent_may_only_send_a_heartbeat(self):
-        for since, reason in ((941, "SOFTWARE_HIBERNATING"), (940, "NATIVE_PREREQUISITES_VALID")):
+        for since, reason in ((940, "SOFTWARE_HIBERNATING"), (939, "NATIVE_PREREQUISITES_VALID")):
             with self.subTest(since=since):
                 self.assertEqual(self.evaluate(True, since, 995).reason, reason)
         self.assertEqual(self.evaluate(True, None, 995).reason, "SOFTWARE_HIBERNATING")
@@ -85,7 +87,7 @@ class HibernationEvaluationTests(unittest.TestCase):
     def test_the_result_carries_the_state_to_store(self):
         result = self.evaluate(True, 941, 995)
         self.assertEqual(result.hibernation, api.HibernationState(True, 941, 1000))
-        self.assertEqual(self.evaluate(True, 940, 995).hibernation, api.HibernationState(False, None, 1000))
+        self.assertEqual(self.evaluate(True, 939, 995).hibernation, api.HibernationState(False, None, 1000))
         self.assertEqual(self.installed.asked_hibernation, dict(
             actor=self.installed.operation["actor"], zone="zone:alpha", evaluated_at=1000))
 
