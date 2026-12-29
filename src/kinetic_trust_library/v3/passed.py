@@ -6,8 +6,8 @@ checks what it gets. Whether bytes are canonical JSON, or a complete declaration
 changes, and neither does the score of the history in them. This says nothing about who
 wrote them, or whether they still hold.
 
-Only bytes are remembered, because nobody can change them after their check. A refusal is
-not remembered. It can have a reason that goes away, such as a full stack.
+It is remembered for exact bytes only, because nobody can change them later. A refusal
+or an error is not remembered. It can have a reason that goes away, such as a full stack.
 """
 
 from __future__ import annotations

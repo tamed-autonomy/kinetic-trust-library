@@ -171,9 +171,13 @@ class InstalledStandingVerifier:
         authenticated = self.adapter.verify(evidence, deployment_profile_bytes=self.deployment_profile_bytes,
                                             operation_bytes=operation_bytes, evaluated_at=evaluated_at,
                                             root_selection=roots)
-        if type(authenticated) is not AuthenticatedStandingEvidence or type(authenticated.body_bytes) is not bytes:
+        if type(authenticated) is not AuthenticatedStandingEvidence:
             raise ValidationError("standing adapter returned invalid evidence")
-        body = _parse_jcs_object(authenticated.body_bytes)
+        # Read once: what is scored, remembered and returned are the same bytes.
+        body_bytes = authenticated.body_bytes
+        if type(body_bytes) is not bytes:
+            raise ValidationError("standing adapter returned invalid evidence")
+        body = _parse_jcs_object(body_bytes)
         try:
             generation, ial = body["generation"], body["identity_assurance_level"]
             if history is None:
@@ -194,7 +198,7 @@ class InstalledStandingVerifier:
                 if history is None:
                     acts = body["resilience_history"]
                     # The body is what these bytes say, so they always have the same score.
-                    resilience = _SCORES.of(authenticated.body_bytes, lambda: score_software_resilience(acts))
+                    resilience = _SCORES.of(body_bytes, lambda: score_software_resilience(acts))
                 else:
                     resilience = history.resilience
                 friction = resilience.maximum_friction
@@ -240,7 +244,7 @@ class InstalledStandingVerifier:
             raise ValidationError("standing evidence is incomplete") from exc
         result = object.__new__(NativeStandingAssessment)
         for name, value in (("resilience_history_verified", self.require_resilience_history), ("base", base), ("roots", roots), ("original_evidence", evidence),
-                            ("authenticated_body_bytes", authenticated.body_bytes),
+                            ("authenticated_body_bytes", body_bytes),
                             ("deployment_digest", deployment_digest),
                             ("operation_digest", digest_demand_operation(operation, algorithm=self.algorithm)),
                             ("evaluated_at", evaluated_at),("repair",repair),("federation",federation),("zone_mass",self.zone_mass),

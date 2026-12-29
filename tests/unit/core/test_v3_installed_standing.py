@@ -1,6 +1,8 @@
 import json
 import unittest
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from importlib.util import find_spec
 from unittest.mock import patch
 from kinetic_trust_library.errors import ValidationError
@@ -77,6 +79,30 @@ class InstalledStandingTests(unittest.TestCase):
                 evaluate()
         act.update(friction=0.9, action_risk=0.9)
         self.assertEqual(evaluate().base, first.base)
+
+        # An adapter exchanges the bytes after they were read. The score stays with those.
+        import rfc8785
+        from kinetic_trust_library.v3 import installed_standing
+        before = rfc8785.dumps({**body, "resilience_history": [{**act, "attestation_id": "before"}]})
+        after = rfc8785.dumps({**body, "resilience_history": []})
+        given = AuthenticatedStandingEvidence(before)
+        read = installed_standing._parse_jcs_object
+
+        def read_and_exchange(raw):
+            found = read(raw)
+            if raw is before:
+                object.__setattr__(given, "body_bytes", after)
+            return found
+
+        def verifier_of(evidence):
+            return replace(verifier, adapter=SimpleNamespace(verify=lambda *_, **more: evidence))
+
+        with patch.object(installed_standing, "_parse_jcs_object", read_and_exchange):
+            exchanged = verifier_of(given).evaluate(b"standing evidence", **facts)
+        self.assertEqual(exchanged.base, first.base)
+        self.assertEqual(exchanged.authenticated_body_bytes, before)
+        honest = verifier_of(AuthenticatedStandingEvidence(after)).evaluate(b"standing evidence", **facts)
+        self.assertEqual(honest.base.base_trust, 0)
 
     def test_derived_ceilings_no_root_cap_and_context_binding(self):
         import rfc8785
