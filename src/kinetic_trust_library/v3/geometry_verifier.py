@@ -59,6 +59,7 @@ class InstalledGeometryVerifier:
             raise ValidationError("installed geometry verifier is invalid")
 
     def verify(self,raw_body: bytes,*,evaluated_at: int) -> GeometryVerificationResult:
+        import rfc8785  # noqa: F401  A missing package is no wrong geometry.
         if not _time(evaluated_at): raise ValidationError("trusted geometry evaluation time is invalid")
         canonical=reproduced=None
         def result(reason):

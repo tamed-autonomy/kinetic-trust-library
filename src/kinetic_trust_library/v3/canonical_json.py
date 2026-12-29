@@ -16,8 +16,11 @@ _WRITE = json.JSONEncoder(
 ).encode
 
 
-def _is_usual(value: object) -> bool:
-    """Say whether both writers give the same bytes for this value."""
+def _is_usual(value: object, levels: int = 32) -> bool:
+    """Say whether both writers give the same bytes for this value.
+
+    What is nested deeper than ``levels`` is not looked at. Evidence never is.
+    """
     kind = type(value)
     if kind is str or kind is bool or value is None:
         return True
@@ -27,13 +30,20 @@ def _is_usual(value: object) -> bool:
         # Python writes 1.0 where JavaScript writes 1, and uses an exponent sooner. That
         # leaves the numbers with a fraction, unless they are small. No large one has any.
         return 1e-4 <= abs(value) < math.inf and not value.is_integer()
+    if levels == 0:
+        return False
     if kind is dict:
-        # Python orders names by code point, and JCS by UTF-16. In ASCII it is the same.
-        return all(
-            type(name) is str and name.isascii() and _is_usual(member)
-            for name, member in value.items()
-        )
-    return kind is list and all(map(_is_usual, value))
+        for name, member in value.items():
+            # Python orders names by code point, and JCS by UTF-16. In ASCII it is the same.
+            if type(name) is not str or not name.isascii() or not _is_usual(member, levels - 1):
+                return False
+        return True
+    if kind is list:
+        for member in value:
+            if not _is_usual(member, levels - 1):
+                return False
+        return True
+    return False
 
 
 def canonical_json(value: object) -> bytes:
@@ -44,12 +54,13 @@ def canonical_json(value: object) -> bytes:
     # Also for usual values, so that a missing package is noticed at once.
     import rfc8785
 
-    if _is_usual(value):
-        try:
+    try:
+        if _is_usual(value):
             return _WRITE(value).encode("utf-8")
-        except UnicodeEncodeError:
-            # Half of a surrogate pair. The other writer says so in its own way.
-            pass
+    except (UnicodeEncodeError, RecursionError):
+        # Half of a surrogate pair, or little room on the stack. The other writer says
+        # so in its own way, or still succeeds.
+        pass
     return rfc8785.dumps(value)
 
 

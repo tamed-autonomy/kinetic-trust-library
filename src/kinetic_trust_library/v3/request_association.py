@@ -106,6 +106,7 @@ class InstalledRequestAssociationVerifier:
             now=now,clock_healthy=clock_healthy,reservation_verifier=None,previous=None)
 
     def _verify(self,request_bytes,association_bytes,proof,*,invocation_evidence,now,clock_healthy,reservation_verifier,previous):
+        import rfc8785  # noqa: F401  A missing package is no wrong request.
         canonical=association_canonical=None
         carrier_binding=None
         verified=None

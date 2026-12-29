@@ -4,12 +4,18 @@ import json
 import math
 import random
 import struct
+import sys
 import unittest
 from enum import Enum
 from importlib.util import find_spec
 from unittest.mock import patch
 
-from kinetic_trust_library.v3.api import canonical_json
+from kinetic_trust_library.v3 import canonical_json as writer
+from kinetic_trust_library.v3.api import (
+    InstalledGeometryVerifier,
+    InstalledRequestAssociationVerifier,
+    canonical_json,
+)
 
 if find_spec("rfc8785"):
     import rfc8785
@@ -111,6 +117,54 @@ class CanonicalJson(unittest.TestCase):
             found = value(4)
             with self.subTest(turn=turn):
                 self.same(found)
+
+    def test_deep_values(self):
+        """What the other writer can still write, this one can write too."""
+        for depth in (1, 31, 32, 33, 34, 700):
+            for wrap in (lambda one: [one], lambda one: {"in": one}):
+                value = "end"
+                for _ in range(depth):
+                    value = wrap(value)
+                with self.subTest(depth=depth, kind=type(value)):
+                    self.same(value)
+
+    def test_a_deep_value_goes_to_the_other_writer(self):
+        """The fast one could use up the stack, which ends the program on Python 3.11."""
+        for wrap in (lambda one: [one], lambda one: {"in": one}):
+            value = "end"
+            for _ in range(32):
+                value = wrap(value)
+            with patch.object(rfc8785, "dumps", return_value=b"other"):
+                self.assertNotEqual(canonical_json(value), b"other")
+                self.assertEqual(canonical_json(wrap(value)), b"other")
+
+    def test_the_first_error_is_the_same(self):
+        endless = []
+        endless.append(endless)
+        with self.assertRaises(rfc8785.FloatDomainError):
+            canonical_json({"b": endless, "a": math.nan})
+
+    def test_little_room_on_the_stack(self):
+        """Then the other writer has the last word, which needs less of it."""
+        for part in ("_is_usual", "_WRITE"):
+            with patch.object(writer, part, side_effect=RecursionError):
+                self.assertEqual(canonical_json({"a": 1}), b'{"a":1}')
+
+    def test_a_missing_package_is_noticed_for_every_value(self):
+        with patch.dict(sys.modules, {"rfc8785": None}):
+            with self.assertRaises(ImportError):
+                canonical_json({"a": 1})
+
+    def test_a_missing_package_is_no_wrong_evidence(self):
+        geometry = object.__new__(InstalledGeometryVerifier)
+        request = object.__new__(InstalledRequestAssociationVerifier)
+        with patch.dict(sys.modules, {"rfc8785": None}):
+            with self.assertRaises(ImportError):
+                geometry.verify(b"{", evaluated_at=1)
+            with self.assertRaises(ImportError):
+                request.verify(
+                    b"{", b"{}", "proof", invocation_evidence=b"", now=1, clock_healthy=True
+                )
 
     def test_usual_evidence_does_not_need_the_slow_writer(self):
         """It is most of the work of a decision, so it has to stay fast."""
