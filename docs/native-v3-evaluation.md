@@ -200,6 +200,11 @@ approved governance/profile relationships, current durable epoch/active digest,
 challenge/check evidence and key revocation. A timestamp or digest label alone
 does not establish any of those facts.
 
+The parameters of the request have to be exactly those of the test. As an option,
+`parameter_ranges=(InstalledParameterRange(range_bytes), ...)` lets one test count for
+every set of parameters inside of a range that was declared and signed. That is a rule
+of this package and no part of KTP: read [its specification](parameter-ranges.md) first.
+
 Current state contains exactly `profile_id`, `profile_digest`,
 `deployment_profile_digest`, `assessor_registry_digest`,
 `minimum_profile_version`, `readiness_epoch`, `active_attestation_digest`,
