@@ -16,6 +16,7 @@ from .demand_operation import canonical_demand_operation_bytes, digest_demand_op
 from .demand_supplier import _digest
 from .root_lifecycle import _time
 from .trust_proof_json import _parse_jcs_object
+from .passed import Calculated
 from .installed_repair import InstalledRepairVerifier,RepairAssessment
 from .federation import InstalledFederationVerifier,FederationAssessment,FEDERATION_CEILING_PREFIX
 from .imported_standing import BoundedStanding
@@ -26,6 +27,10 @@ from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
 from .installed_sponsor_obligations import (
     InstalledSponsorObligationsVerifier, SponsorObligationsAssessment, SPONSOR_PENALTY_CEILING)
 from .zone_mass import InstalledZoneMassCeiling, ZONE_MASS_CEILING
+
+
+# The scores of whole histories. One decision needs that of its agent several times.
+_SCORES = Calculated()
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,7 +191,12 @@ class InstalledStandingVerifier:
             if self.require_resilience_history:
                 if {"por_contribution", "maximum_adversity_friction", "crisis_exposure"} & body.keys():
                     raise ValidationError("history policy does not accept provider-computed resilience")
-                resilience = score_software_resilience(body["resilience_history"]) if history is None else history.resilience
+                if history is None:
+                    acts = body["resilience_history"]
+                    # The body is what these bytes say, so they always have the same score.
+                    resilience = _SCORES.of(authenticated.body_bytes, lambda: score_software_resilience(acts))
+                else:
+                    resilience = history.resilience
                 friction = resilience.maximum_friction
                 crisis = friction >= Decimal("0.9")
                 por_contribution = resilience.contribution
