@@ -9,6 +9,27 @@ from kinetic_trust_library.v3.complete_proof_verifier import InstalledProofVerif
 
 @unittest.skipUnless(all(find_spec(m) for m in ("rfc8785", "jsonschema", "cryptography")), "install v3-proofs")
 class CompleteProofVerifierTests(unittest.TestCase):
+    def test_schemas_are_prepared_once_for_all_proofs(self):
+        from kinetic_trust_library.v3.native_proof_profile import native_schema_bundle
+        from unittest.mock import patch
+        from jsonschema import Draft202012Validator
+
+        first = native_schema_bundle()
+        self.assertFalse(first.valid(b"{}"))
+        with patch.object(Draft202012Validator, "check_schema", side_effect=AssertionError):
+            again = native_schema_bundle()
+        with patch("referencing.Registry", side_effect=AssertionError):
+            self.assertFalse(again.valid(b"{}"))
+
+    def test_other_schemas_with_the_same_name_are_other_schemas(self):
+        import rfc8785
+
+        identity = "https://example.org/one"
+        for kind, valid in (("object", True), ("array", False), ("object", True)):
+            schema = {"$schema": "https://json-schema.org/draft/2020-12/schema", "$id": identity, "type": kind}
+            bundle = InstalledSchemaBundle((rfc8785.dumps(schema),), identity)
+            self.assertIs(bundle.valid(b"{}"), valid)
+
     def test_native_verifier_rejects_arbitrary_or_legacy_schema_selection(self):
         import rfc8785
         from kinetic_trust_library.errors import ValidationError
