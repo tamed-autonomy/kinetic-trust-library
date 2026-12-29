@@ -14,6 +14,15 @@ MAX_DECIMAL_TEXT_LENGTH = 128
 _MAX_INTEGER_MAGNITUDE = 10**MAX_DECIMAL_SIGNIFICANT_DIGITS
 
 
+def _limit(value: DecimalLike | None, name: str) -> Decimal | None:
+    """Convert a limit. It is nearly always 0 or 1, for hundreds of numbers in a row."""
+    if value is None:
+        return None
+    if type(value) is int and 0 <= value <= 100:
+        return Decimal(value)
+    return as_decimal(value, name=name)
+
+
 def as_decimal(
     value: DecimalLike,
     *,
@@ -22,12 +31,8 @@ def as_decimal(
     maximum: DecimalLike | None = None,
 ) -> Decimal:
     """Convert a finite scalar to Decimal and enforce optional inclusive bounds."""
-    minimum_value = (
-        as_decimal(minimum, name=f"{name} minimum") if minimum is not None else None
-    )
-    maximum_value = (
-        as_decimal(maximum, name=f"{name} maximum") if maximum is not None else None
-    )
+    minimum_value = _limit(minimum, f"{name} minimum")
+    maximum_value = _limit(maximum, f"{name} maximum")
     if (
         minimum_value is not None
         and maximum_value is not None

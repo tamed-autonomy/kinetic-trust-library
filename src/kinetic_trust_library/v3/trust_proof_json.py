@@ -6,6 +6,7 @@ import json
 import math
 
 from kinetic_trust_library.errors import ProofFormatError
+from kinetic_trust_library.v3.canonical_json import canonical_json
 from kinetic_trust_library.v3.trust_proof_framing import CompactFraming
 
 
@@ -58,7 +59,7 @@ def _parse_jcs_object(raw: bytes) -> dict[str, object]:
         if type(value) is not dict:
             raise ValueError("proof JSON root must be an object")
         _check_tree(value, 1)
-        if rfc8785.dumps(value) != raw:
+        if canonical_json(value) != raw:
             raise ValueError("proof JSON is not JCS")
     except ImportError as exc:
         raise ProofFormatError("RFC 8785 support is unavailable") from exc

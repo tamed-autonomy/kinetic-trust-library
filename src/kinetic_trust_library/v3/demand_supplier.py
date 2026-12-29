@@ -12,6 +12,7 @@ from importlib.resources import files
 import hashlib
 import json
 
+from .canonical_json import canonical_json
 from .demand_operation import digest_demand_operation
 
 
@@ -32,9 +33,7 @@ def _schemas():
 
 
 def _digest(value: object, algorithm: str) -> str:
-    import rfc8785
-
-    return f"{algorithm}:{hashlib.new(algorithm, rfc8785.dumps(value)).hexdigest()}"
+    return f"{algorithm}:{hashlib.new(algorithm, canonical_json(value)).hexdigest()}"
 
 
 def supplier_is_requester(supplier: str) -> bool:
