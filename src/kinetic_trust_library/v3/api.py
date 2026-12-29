@@ -117,7 +117,7 @@ from .existing_association import (
 from .native_geometry import AuthenticatedGeometryAuthority, NativeGeometrySource
 from .geometry_verifier import AuthenticatedGeometryReproduction, InstalledGeometryVerifier
 from .geometry_issuance import InstalledGeometryCarrierIssuer
-from .geometry_carrier import InstalledGeometryCarrierVerifier
+from .geometry_carrier import InstalledGeometryCarrierVerifier, verify_archived_carrier
 from .installed_readiness import (
     AuthenticatedReadinessContext, InstalledReadinessVerifier, ReadinessVerificationFailure,
 )
@@ -290,6 +290,7 @@ __all__ = (
     "InstalledExistingAssociationVerifier", "AuthenticatedGeometryAuthority",
     "NativeGeometrySource", "AuthenticatedGeometryReproduction", "InstalledGeometryVerifier",
     "InstalledGeometryCarrierIssuer", "InstalledGeometryCarrierVerifier",
+    "verify_archived_carrier",
     "AuthenticatedReadinessContext", "InstalledReadinessVerifier",
     "ReadinessVerificationFailure", "InstalledReadinessDecisionVerifier", "AdjudicationInvalid",
     "AdjudicationUnavailable", "AuthenticatedAdjudicationContext",
