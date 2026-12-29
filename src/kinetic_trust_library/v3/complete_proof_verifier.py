@@ -6,6 +6,7 @@ ingress verification must establish the installed topology's receipt contract.
 TP_CLEAR permits attempting remaining authorization; it never grants execution.
 """
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Callable
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from ._source_outage import consult
@@ -19,6 +20,19 @@ from .live_root import RootProofVerificationResult
 from .ingress import InstalledIngressVerifier, IngressVerificationResult
 
 NATIVE_PROOF_SCHEMA_ID = "https://kinetic-trust-protocol.net/specs/schemas/v3/trust-proof.json"
+
+
+@lru_cache(maxsize=16)
+def _installed_validator(schemas, root_id):
+    """Return the validator for these exact schema bytes, which it never changes."""
+    from jsonschema import Draft202012Validator
+    from referencing import Registry, Resource
+    parsed = [_parse_jcs_object(s) for s in schemas]
+    def no_network(uri):
+        raise LookupError("schema reference is not installed")
+    registry = Registry(retrieve=no_network).with_resources((s["$id"], Resource.from_contents(s)) for s in parsed)
+    root = next(s for s in parsed if s["$id"] == root_id)
+    return Draft202012Validator(root, registry=registry, format_checker=installed_format_checker())
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,15 +52,9 @@ class InstalledSchemaBundle:
             Draft202012Validator.check_schema(schema)
 
     def valid(self, payload_bytes: bytes) -> bool:
-        from jsonschema import Draft202012Validator
-        from referencing import Registry, Resource
-        schemas = [_parse_jcs_object(s) for s in self.schemas]
-        def no_network(uri):
-            raise LookupError("schema reference is not installed")
-        registry = Registry(retrieve=no_network).with_resources((s["$id"], Resource.from_contents(s)) for s in schemas)
-        root = next(s for s in schemas if s["$id"] == self.root_id)
+        validator = _installed_validator(self.schemas, self.root_id)
         try:
-            return Draft202012Validator(root, registry=registry, format_checker=installed_format_checker()).is_valid(_parse_jcs_object(payload_bytes))
+            return validator.is_valid(_parse_jcs_object(payload_bytes))
         except Exception:
             return False
 
