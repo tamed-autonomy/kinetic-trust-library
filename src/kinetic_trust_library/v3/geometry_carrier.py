@@ -3,6 +3,9 @@
 DG_CARRIER_VALID authenticates a record, not permission or replay consumption.
 Expected identities, profile, supporting proof and validity ceilings are installed
 trusted context. Product adapters still own live source/profile/key state.
+
+DG_ARCHIVE_AUTHENTIC says much less: that this evaluator signed this record in the
+past. It never restores authority, so it is a result of another type.
 """
 from dataclasses import dataclass
 from functools import lru_cache
@@ -34,6 +37,40 @@ def _bundle():
 def carrier_jwk(key):
     """Spell a carrier registry entry, which names its `curve`, as a JWK."""
     return {**key,"kty":"OKP" if key.get("alg")=="EdDSA" else "EC","crv":key.get("curve")}
+
+
+def _decode(compact,algorithms):
+    """Return the header, the payload and its exact bytes. Raise if the form is wrong."""
+    if type(compact) is not str or len(compact.encode("ascii"))>524288:
+        raise ValueError("carrier size")
+    parts=compact.split(".")
+    if len(parts)!=3 or any(not p for p in parts): raise ValueError("carrier framing")
+    header_bytes=_decode_segment(parts[0],name="carrier header")
+    raw=_decode_segment(parts[1],name="carrier payload")
+    _decode_segment(parts[2],name="carrier signature")
+    if len(header_bytes)>1024 or len(raw)>393216: raise ValueError("carrier size")
+    header=_parse_jcs_object(header_bytes)
+    payload=_parse_jcs_object(raw)
+    if (set(header)!={"alg","kid","typ"} or any(type(v) is not str or not v for v in header.values())
+            or header["typ"]!="ktp-decision-geometry-v1" or header["alg"] not in algorithms):
+        raise ValueError("carrier header")
+    return header,payload,raw
+
+
+def _signature_failure(compact,header,keys,curves,*,evaluator,audience):
+    """Return why this is no signature of the evaluator, or None if it is one."""
+    key=keys.get(header["kid"])
+    if (type(key) is not dict or key.get("revoked") is not False
+            or key.get("role")!="decision-geometry-evaluator" or key.get("alg")!=header["alg"]
+            or key.get("issuer")!=evaluator or key.get("audience")!=audience
+            or not _time(key.get("not_before")) or not _time(key.get("not_after"))):
+        return "DG_CARRIER_KEY"
+    signature_key=carrier_jwk(key)
+    if not record_key_valid(signature_key,curves):
+        return "DG_CARRIER_KEY"
+    if not trust_proof_signature_valid(compact,algorithm=header["alg"],trusted_key=signature_key):
+        return "DG_CARRIER_SIGNATURE"
+    return None
 
 
 @dataclass(frozen=True,slots=True,init=False)
@@ -76,33 +113,16 @@ class InstalledGeometryCarrierVerifier:
                 object.__setattr__(value,name,member)
             return value
         try:
-            if type(compact) is not str or len(compact.encode("ascii"))>524288:
-                return result("DG_CARRIER_FORMAT")
-            parts=compact.split(".")
-            if len(parts)!=3 or any(not p for p in parts): return result("DG_CARRIER_FORMAT")
-            header_bytes=_decode_segment(parts[0],name="carrier header")
-            raw=_decode_segment(parts[1],name="carrier payload")
-            _decode_segment(parts[2],name="carrier signature")
-            if len(header_bytes)>1024 or len(raw)>393216: return result("DG_CARRIER_FORMAT")
-            header=_parse_jcs_object(header_bytes)
-            payload=_parse_jcs_object(raw)
+            header,payload,raw=_decode(compact,self.installed_algorithms)
         except (ValueError,TypeError,UnicodeError,ProofFormatError):
             return result("DG_CARRIER_FORMAT")
-        if (set(header)!={"alg","kid","typ"} or any(type(v) is not str or not v for v in header.values())
-                or header["typ"]!="ktp-decision-geometry-v1" or header["alg"] not in self.installed_algorithms):
-            return result("DG_CARRIER_FORMAT")
         context=_parse_jcs_object(self.expected_context_bytes)
-        key=_parse_jcs_object(self.trusted_keys_bytes).get(header["kid"])
-        if (type(key) is not dict or key.get("revoked") is not False
-                or key.get("role")!="decision-geometry-evaluator" or key.get("alg")!=header["alg"]
-                or key.get("issuer")!=context["identity"]["evaluator"] or key.get("audience")!=context["identity"]["audience"]
-                or not _time(key.get("not_before")) or not _time(key.get("not_after"))):
-            return result("DG_CARRIER_KEY")
-        signature_key=carrier_jwk(key)
-        if not record_key_valid(signature_key,self.curves):
-            return result("DG_CARRIER_KEY")
-        if not trust_proof_signature_valid(compact,algorithm=header["alg"],trusted_key=signature_key):
-            return result("DG_CARRIER_SIGNATURE")
+        keys=_parse_jcs_object(self.trusted_keys_bytes)
+        identity=context["identity"]
+        failure=_signature_failure(compact,header,keys,self.curves,
+            evaluator=identity["evaluator"],audience=identity["audience"])
+        if failure is not None: return result(failure)
+        key=keys[header["kid"]]
         if not _bundle().valid(raw): return result("DG_CARRIER_BINDING")
         body=payload["geometry"]
         try:
@@ -135,4 +155,56 @@ class InstalledGeometryCarrierVerifier:
         return result("DG_CARRIER_VALID" if accepted.reason=="DG_VALID" else accepted.reason)
 
 
-__all__=["InstalledGeometryCarrierVerifier","GeometryCarrierResult"]
+@dataclass(frozen=True,slots=True,init=False)
+class ArchivedGeometryResult:
+    """The payload is None unless the reason is DG_ARCHIVE_AUTHENTIC."""
+
+    reason: str
+    compact: str
+    canonical_payload_bytes: bytes | None
+
+    def __init__(self,*args,**kwargs):
+        raise TypeError("ArchivedGeometryResult is derived by verify_archived_carrier")
+
+
+def verify_archived_carrier(compact: str,*,trusted_keys_bytes: bytes,algorithm: str="sha256",
+        installed_algorithms: tuple[str,...]=("ES256",)) -> ArchivedGeometryResult:
+    """Say whether an evaluator signed this record in the past.
+
+    ``trusted_keys_bytes`` holds the evaluators' keys as they were at that time. The
+    caller has to know them, and that time, from a source that the record cannot
+    change. The present clock plays no part, and neither the proof nor the request is
+    checked: the caller compares their digests in the body with what it stored. So
+    this permits nothing, and does not show that an action was carried out.
+    """
+    def result(reason,raw=None):
+        value=object.__new__(ArchivedGeometryResult)
+        for name,member in (("reason",reason),("compact",compact),("canonical_payload_bytes",raw)):
+            object.__setattr__(value,name,member)
+        return value
+    curves=record_curves(algorithm)
+    if type(installed_algorithms) is not tuple or not set(installed_algorithms)<=record_algorithms(curves):
+        raise ValidationError("installed geometry carrier algorithms do not fit the deployment's strength")
+    try:
+        keys=_parse_jcs_object(trusted_keys_bytes)
+    except (ValueError,TypeError,ProofFormatError) as error:
+        raise ValidationError("installed geometry carrier keys are invalid") from error
+    try:
+        header,payload,raw=_decode(compact,installed_algorithms)
+    except (ValueError,TypeError,UnicodeError,ProofFormatError):
+        return result("DG_CARRIER_FORMAT")
+    body=payload.get("geometry")
+    if type(body) is not dict: return result("DG_CARRIER_BINDING")
+    failure=_signature_failure(compact,header,keys,curves,
+        evaluator=body.get("evaluator"),audience=body.get("audience"))
+    if failure is not None: return result(failure)
+    if (not _bundle().valid(raw) or body["association"] is None
+            or payload["geometry_digest"]!=digest_geometry_body(body,algorithm=algorithm)):
+        return result("DG_CARRIER_BINDING")
+    key,start,end=keys[header["kid"]],body["evaluated_at"],payload["expires_at"]
+    if not _time(start) or not _time(end) or not key["not_before"]<=start<end<=key["not_after"]:
+        return result("DG_CARRIER_TIME")
+    return result("DG_ARCHIVE_AUTHENTIC",raw)
+
+
+__all__=["ArchivedGeometryResult","GeometryCarrierResult","InstalledGeometryCarrierVerifier","verify_archived_carrier"]
