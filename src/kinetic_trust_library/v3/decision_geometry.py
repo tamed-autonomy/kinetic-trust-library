@@ -13,6 +13,8 @@ import json
 
 from kinetic_trust_library.errors import ValidationError
 
+from .canonical_json import canonical_json
+
 
 _PREFIX = b"KTP/decision-geometry-v1\x00"
 
@@ -54,7 +56,7 @@ def canonical_geometry_bytes(body: dict[str, object]) -> bytes:
         _check_tree(body, 1)
         if not _geometry_validator().is_valid(body):
             raise ValidationError("Decision Geometry body fails proposed schema")
-        canonical = rfc8785.dumps(body)
+        canonical = canonical_json(body)
         if len(canonical) > 262_144:
             raise ValidationError("Decision Geometry body exceeds its byte limit")
         return canonical

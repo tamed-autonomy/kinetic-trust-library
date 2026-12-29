@@ -14,6 +14,8 @@ import re
 
 from kinetic_trust_library.errors import ValidationError
 
+from .canonical_json import canonical_json
+
 
 _COMPACT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\Z")
 _PREFIX = b"KTP/trust-proof-v3\x00"
@@ -46,7 +48,7 @@ def canonical_request_bytes(request: dict[str, object]) -> bytes:
         _check_tree(request, 1)
         if not _request_validator().is_valid(request):
             raise ValidationError("v3 request does not match its proposed schema")
-        canonical = rfc8785.dumps(request)
+        canonical = canonical_json(request)
         if len(canonical) > 65_536:
             raise ValidationError("canonical v3 request exceeds its byte limit")
         return canonical
@@ -88,7 +90,7 @@ def digest_canonical_value(value: object, *, algorithm: str) -> str:
     try:
         import rfc8785
 
-        canonical = rfc8785.dumps(value)
+        canonical = canonical_json(value)
     except ImportError as exc:
         raise ValidationError("v3 canonicalization support is unavailable") from exc
     except (ValueError, TypeError, RecursionError, rfc8785.CanonicalizationError) as exc:

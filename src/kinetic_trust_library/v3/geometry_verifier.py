@@ -8,6 +8,7 @@ DG_VALID establishes record consistency, not permission or replay reservation.
 from dataclasses import dataclass
 import json
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .decision_geometry import _geometry_validator
 from .trust_proof_json import _reject_duplicate, _reject_constant, _check_tree, _parse_jcs_object
 from .request_binding import canonical_request_bytes, digest_canonical_request, digest_complete_proof
@@ -35,14 +36,13 @@ class GeometryVerificationResult:
 
 
 def _parse_body(raw):
-    import rfc8785
     if type(raw) is not bytes or len(raw)>262144: raise ValueError("unbounded geometry")
     body=json.loads(raw.decode("utf-8"),object_pairs_hook=_reject_duplicate,parse_constant=_reject_constant)
     if type(body) is not dict: raise ValueError("geometry root must be an object")
     _check_tree(body,1)
     if "evaluated_at" in body and type(body["evaluated_at"]) is not int:
         raise ValueError("geometry time requires an integer control token")
-    canonical=rfc8785.dumps(body)
+    canonical=canonical_json(body)
     if len(canonical)>262144: raise ValueError("unbounded canonical geometry")
     return body,canonical
 
@@ -59,7 +59,6 @@ class InstalledGeometryVerifier:
             raise ValidationError("installed geometry verifier is invalid")
 
     def verify(self,raw_body: bytes,*,evaluated_at: int) -> GeometryVerificationResult:
-        import rfc8785
         if not _time(evaluated_at): raise ValidationError("trusted geometry evaluation time is invalid")
         canonical=reproduced=None
         def result(reason):
@@ -84,7 +83,7 @@ class InstalledGeometryVerifier:
         if not _geometry_validator().is_valid(expected) or expected["evaluated_at"]!=evaluated_at:
             raise ValidationError("installed geometry reproduction is invalid")
         def same(fields):
-            return rfc8785.dumps({k:body[k] for k in fields if k in body}) == rfc8785.dumps({k:expected[k] for k in fields if k in expected})
+            return canonical_json({k:body[k] for k in fields if k in body}) == canonical_json({k:expected[k] for k in fields if k in expected})
         identity=("record_version","decision_id","evaluated_at","ktp_release","evaluation_profile","evaluator","subject","actor","audience")
         if not same(identity): return result("DG_CONTEXT")
         if not same(("association","embedded_request","embedded_proof")): return result("DG_BINDING")
