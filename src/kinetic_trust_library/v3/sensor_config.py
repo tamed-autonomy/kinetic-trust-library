@@ -18,7 +18,7 @@ from kinetic_trust_library.errors import ValidationError
 
 from .factor_aggregation import factor_weights
 from .feed_evidence import ReadingScale
-from .passed import RememberingValidator
+from .passed import Passed
 from .root_lifecycle import _time
 from .schema_formats import installed_format_checker
 from .trust_proof_json import _parse_jcs_object
@@ -27,6 +27,8 @@ from .trust_proof_json import _parse_jcs_object
 # Every other catalogue type is a category, a text or a moment, so only the
 # source can say where such a reading lies between 0 and 1.
 _NUMERIC = ("int", "float", "duration")
+# Configurations that fit the RFC's schema.
+_VALID = Passed()
 
 
 @lru_cache(maxsize=1)
@@ -40,9 +42,7 @@ def _validator():
         .joinpath("schemas/sensor-config-v3.json")
         .read_text(encoding="utf-8")
     )
-    return RememberingValidator(
-        Draft202012Validator(schema, format_checker=installed_format_checker())
-    )
+    return Draft202012Validator(schema, format_checker=installed_format_checker())
 
 
 def validate_sensor_factor_config(configuration: dict[str, object]) -> bool:
@@ -163,8 +163,10 @@ def installed_signal_slots(
     installed, known = {}, {}
     for raw in configurations:
         configuration = _parse_jcs_object(raw)
-        if not validate_sensor_factor_config(configuration):
-            raise ValidationError("invalid v3 sensor configuration")
+        if raw not in _VALID:
+            if not validate_sensor_factor_config(configuration):
+                raise ValidationError("invalid v3 sensor configuration")
+            _VALID.add(raw)
         factor = configuration["dimension"]
         if factor in installed or factor not in deployment["risk_factors"]:
             raise ValidationError("each Risk Factor needs exactly one sensor configuration")

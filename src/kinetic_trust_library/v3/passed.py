@@ -1,67 +1,38 @@
-"""Remember what has passed a check that depends on nothing but the value.
+"""Remember which bytes have passed a check that depends on nothing but them.
 
-One decision needs the same declaration, operation and proof in dozens of places, and
-each place checks what it gets. The first check settles whether bytes are canonical, or
-fit a schema. This says nothing about who wrote them, or whether they still hold.
+One decision needs the same declaration and proof in many places, and each of them
+checks what it gets. Whether bytes are canonical JSON, or a complete declaration, never
+changes. This says nothing about who wrote them, or whether they still hold.
 
-A refusal is not remembered. It can have a reason that passes, such as a full stack.
+Only bytes are remembered, because nobody can change them after their check. A refusal is
+not remembered. It can have a reason that goes away, such as a full stack.
 """
 
 from __future__ import annotations
 
 import hashlib
 
-from .canonical_json import usual_json
+# When there are more, all are forgotten and checked again.
+_MOST = 1024
 
 
 class Passed:
-    """The digests of the last few values that passed one check."""
+    """The digests of bytes that passed one check. Add them only after all of it."""
 
-    __slots__ = ("_digests", "_size")
+    __slots__ = ("_digests",)
 
-    def __init__(self, size: int = 1024):
-        self._size = size
+    def __init__(self):
         self._digests: dict[bytes, None] = {}
 
-    def __contains__(self, raw: bytes) -> bool:
-        return hashlib.sha256(raw).digest() in self._digests
+    def __contains__(self, raw: object) -> bool:
+        # A subclass could give each caller something else.
+        return type(raw) is bytes and hashlib.sha256(raw).digest() in self._digests
 
-    def add(self, raw: bytes) -> None:
-        if len(self._digests) >= self._size:
-            self._digests.clear()
-        self._digests[hashlib.sha256(raw).digest()] = None
-
-
-class RememberingValidator:
-    """A JSON Schema validator that does not check again what has passed.
-
-    It must not look at anything but its schema and the value.
-    """
-
-    __slots__ = ("_passed", "_validator")
-
-    def __init__(self, validator):
-        self._validator = validator
-        self._passed = Passed()
-
-    @property
-    def schema(self):
-        return self._validator.schema
-
-    def is_valid(self, value: object) -> bool:
-        return next(self.iter_errors(value), None) is None
-
-    def iter_errors(self, value: object):
-        # Only the bytes of a usual value say everything about it.
-        raw = usual_json(value)
-        if raw is not None and raw in self._passed:
-            return
-        passed = True
-        for error in self._validator.iter_errors(value):
-            passed = False
-            yield error
-        if passed and raw is not None:
-            self._passed.add(raw)
+    def add(self, raw: object) -> None:
+        if type(raw) is bytes:
+            if len(self._digests) >= _MOST:
+                self._digests.clear()
+            self._digests[hashlib.sha256(raw).digest()] = None
 
 
-__all__ = ["Passed", "RememberingValidator"]
+__all__ = ["Passed"]

@@ -14,10 +14,12 @@ import json
 from kinetic_trust_library.errors import ValidationError
 
 from .canonical_json import canonical_json
-from .passed import RememberingValidator
+from .passed import Passed
 
 
 _PREFIX = b"KTP/demand-operation-v1\x00"
+# Operations in canonical JSON that fit the schema.
+_VALID = Passed()
 
 
 @lru_cache(maxsize=1)
@@ -28,8 +30,7 @@ def _operation_validator():
     schema = json.loads(files("kinetic_trust_library.v3").joinpath(
         "schemas/demand-operation-v1.json"
     ).read_text(encoding="utf-8"))
-    return RememberingValidator(
-        Draft202012Validator(schema, format_checker=installed_format_checker()))
+    return Draft202012Validator(schema, format_checker=installed_format_checker())
 
 
 def canonical_demand_operation_bytes(operation: dict[str, object]) -> bytes:
@@ -41,9 +42,13 @@ def canonical_demand_operation_bytes(operation: dict[str, object]) -> bytes:
         from kinetic_trust_library.v3.trust_proof_json import _check_tree
 
         _check_tree(operation, 1)
-        if not _operation_validator().is_valid(operation):
-            raise ValidationError("demand operation fails proposed schema")
-        return canonical_json(operation)
+        raw = canonical_json(operation)
+        if raw not in _VALID:
+            # What is returned is what was checked, also if the operation changes meanwhile.
+            if not _operation_validator().is_valid(json.loads(raw)):
+                raise ValidationError("demand operation fails proposed schema")
+            _VALID.add(raw)
+        return raw
     except ImportError as exc:
         raise ValidationError("v3 demand canonicalization support is unavailable") from exc
     except (ValueError, TypeError, RecursionError, rfc8785.CanonicalizationError) as exc:

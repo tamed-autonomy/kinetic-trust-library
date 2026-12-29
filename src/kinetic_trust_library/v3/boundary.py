@@ -9,7 +9,6 @@ from functools import lru_cache
 from importlib.resources import files
 import json
 from kinetic_trust_library.errors import ValidationError
-from .passed import RememberingValidator
 from .trust_proof_json import _parse_jcs_object
 from .root_lifecycle import _time
 from .demand_supplier import _digest
@@ -20,7 +19,7 @@ from .demand_operation import canonical_demand_operation_bytes,digest_demand_ope
 def _validator():
     from jsonschema import Draft202012Validator
     schema=json.loads(files("kinetic_trust_library.v3").joinpath("schemas/deployment-profile-v3.json").read_text())
-    return RememberingValidator(Draft202012Validator(schema["properties"]["boundary"]))
+    return Draft202012Validator(schema["properties"]["boundary"])
 
 
 def _boundary(raw):

@@ -46,21 +46,6 @@ def _is_usual(value: object, levels: int = 32) -> bool:
     return False
 
 
-def usual_json(value: object) -> bytes | None:
-    """Return the canonical form of a usual value, or None for any other.
-
-    Two usual values with the same form are equal, down to the type of each number.
-    """
-    try:
-        if _is_usual(value):
-            return _WRITE(value).encode("utf-8")
-    except (UnicodeEncodeError, RecursionError):
-        # Half of a surrogate pair, or little room on the stack. The other writer says
-        # so in its own way, or still succeeds.
-        pass
-    return None
-
-
 def canonical_json(value: object) -> bytes:
     """Return the one form of a JSON value that is hashed and signed.
 
@@ -69,8 +54,14 @@ def canonical_json(value: object) -> bytes:
     # Also for usual values, so that a missing package is noticed at once.
     import rfc8785
 
-    usual = usual_json(value)
-    return rfc8785.dumps(value) if usual is None else usual
+    try:
+        if _is_usual(value):
+            return _WRITE(value).encode("utf-8")
+    except (UnicodeEncodeError, RecursionError):
+        # Half of a surrogate pair, or little room on the stack. The other writer says
+        # so in its own way, or still succeeds.
+        pass
+    return rfc8785.dumps(value)
 
 
 __all__ = ["canonical_json"]

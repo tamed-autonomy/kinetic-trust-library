@@ -12,7 +12,7 @@ from kinetic_trust_library.v3.trust_proof_framing import CompactFraming
 
 
 _MAX_SAFE_INTEGER = 2**53 - 1
-# Bytes that are strict canonical JSON. Everybody gets an object of their own.
+# Objects in strict canonical JSON.
 _CANONICAL = Passed()
 
 

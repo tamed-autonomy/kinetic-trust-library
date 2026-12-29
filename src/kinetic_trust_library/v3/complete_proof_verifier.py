@@ -12,7 +12,7 @@ from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from ._source_outage import consult
 from ._trust_proof_preconditions import first_precondition_failure
 from .hybrid_proof import hybrid_proof_valid
-from .passed import RememberingValidator
+from .passed import Passed
 from .trust_proof_framing import parse_compact_framing
 from .trust_proof_json import parse_proof_json_objects, _parse_jcs_object
 from .trust_proof_invariants import _invariants_hold, trust_proof_stage7_reason
@@ -25,7 +25,7 @@ NATIVE_PROOF_SCHEMA_ID = "https://kinetic-trust-protocol.net/specs/schemas/v3/tr
 
 @lru_cache(maxsize=16)
 def _installed_validator(schemas, root_id):
-    """Return the validator for these exact schema bytes, which it never changes."""
+    """Return the validator for these exact schema bytes, and what passed it."""
     from jsonschema import Draft202012Validator
     from referencing import Registry, Resource
     parsed = [_parse_jcs_object(s) for s in schemas]
@@ -33,8 +33,8 @@ def _installed_validator(schemas, root_id):
         raise LookupError("schema reference is not installed")
     registry = Registry(retrieve=no_network).with_resources((s["$id"], Resource.from_contents(s)) for s in parsed)
     root = next(s for s in parsed if s["$id"] == root_id)
-    return RememberingValidator(
-        Draft202012Validator(root, registry=registry, format_checker=installed_format_checker()))
+    validator = Draft202012Validator(root, registry=registry, format_checker=installed_format_checker())
+    return validator, Passed()
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,9 +54,14 @@ class InstalledSchemaBundle:
             Draft202012Validator.check_schema(schema)
 
     def valid(self, payload_bytes: bytes) -> bool:
-        validator = _installed_validator(self.schemas, self.root_id)
+        validator, passed = _installed_validator(self.schemas, self.root_id)
         try:
-            return validator.is_valid(_parse_jcs_object(payload_bytes))
+            payload = _parse_jcs_object(payload_bytes)
+            if payload_bytes not in passed:
+                if not validator.is_valid(payload):
+                    return False
+                passed.add(payload_bytes)
+            return True
         except Exception:
             return False
 

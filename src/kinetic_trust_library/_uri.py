@@ -69,6 +69,9 @@ def _validate_absolute_uri(value: object, *, name: str, parser) -> str:
     try:
         parsed = parser(_uri_parser_input(value, scheme_end=scheme_match.end()))
         parsed.port
+    except (RecursionError, MemoryError):
+        # That says nothing about the text.
+        raise
     except Exception as exc:
         raise ValidationError(f"{name} must be an absolute URI") from exc
     if parsed.scheme.lower() != scheme.lower():
