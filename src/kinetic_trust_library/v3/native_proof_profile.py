@@ -5,6 +5,7 @@ The source now supplies the exact closed root/person composition. Prior snapshot
 the released v2 registry is unchanged and is not selected as a fallback.
 """
 from dataclasses import dataclass
+from functools import lru_cache
 from importlib.resources import files
 import json
 from kinetic_trust_library.errors import ProofFormatError, ValidationError
@@ -16,6 +17,7 @@ from .trust_proof_invariants import _number, _no_credit_ceiling_valid
 from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
 
 
+@lru_cache(maxsize=1)
 def native_schema_bundle() -> InstalledSchemaBundle:
     import rfc8785
     base = files("kinetic_trust_library.v3").joinpath("schemas")
