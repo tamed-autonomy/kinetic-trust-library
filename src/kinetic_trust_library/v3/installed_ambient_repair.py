@@ -66,6 +66,146 @@ def _profile(raw):
     return profile
 
 
+def _records(items,entry_classes):
+    """Return the anchored records, the class of each, and how many of each class count."""
+    if type(items) is not list:raise ValidationError("invalid complete ambient capacity window")
+    records=[];mapping={};by_class=dict.fromkeys(entry_classes,0)
+    for item in items:
+        if (type(item) is not dict or set(item)!={"anchor","repairer","anchored_at","entry_class","current_anchor_verified","anchor_order"}
+                or type(item["entry_class"]) is not str or item["entry_class"] not in entry_classes):raise ValidationError("invalid ambient anchored repair record")
+        entry=entry_classes[item["entry_class"]]
+        records.append(RepairCapacityRecord(item["anchor"],item["repairer"],_rational(item["anchored_at"]),entry["hard"],item["current_anchor_verified"],item["anchor_order"]))
+        mapping[item["anchor"]]=item["entry_class"]
+        if item["current_anchor_verified"] is True:by_class[item["entry_class"]]+=1
+    return tuple(records),mapping,by_class
+
+
+def _arrivals(items,entry_classes):
+    """Return the breaches of each lineage by class."""
+    if type(items) is not list:raise ValidationError("invalid actual lineage breach aggregate")
+    counted={}
+    for item in items:
+        if (type(item) is not dict or set(item)!={"lineage","counts"} or type(item["lineage"]) is not str or not item["lineage"]
+                or item["lineage"] in counted or type(item["counts"]) is not dict
+                or not item["counts"].keys()<=entry_classes.keys() or any(not _time(count) for count in item["counts"].values())):
+            raise ValidationError("invalid actual lineage breach aggregate")
+        counted[item["lineage"]]=item["counts"]
+    return counted
+
+
+@dataclass(frozen=True,slots=True)
+class LedgerAccount:
+    """The zone's account of breaches and repairs, in the terms of the pure projections."""
+    windows: tuple
+    arrivals_by_class: dict
+    closed_by_class: dict
+    capacity: object
+    class_capacities: tuple
+
+
+def _total(profile,counts):
+    return sum((count*_rational(profile["entry_classes"][name]["weight"]) for name,count in counts.items()),Fraction(0))
+
+
+def read_ledger(profile,state,*,evaluated_at):
+    """Check the windows and the stock of one state, and project the repair capacity from them.
+
+    ``running`` holds what has happened since the last whole window ended. KTP-REPAIR lets
+    the stock change with every breach and every record, and not only when a window is over.
+    """
+    entry_classes=profile["entry_classes"];prior=[]
+    for item in state["prior_hard_times"]:
+        if type(item) is not dict or set(item)!={"repairer","at"}:raise ValidationError("invalid ambient repairer history")
+        prior.append((item["repairer"],_rational(item["at"])))
+    windows=[];closed=dict.fromkeys(entry_classes,0);classes_by_window=[];backlog_by_window=[]
+    for raw_window in state["capacity_windows"]:
+        if (type(raw_window) is not dict or set(raw_window)!={"starts_at","ends_at","backlog_positive","backlog_by_class","records"}
+                or type(raw_window["backlog_by_class"]) is not dict
+                or raw_window["backlog_by_class"].keys()!=entry_classes.keys()
+                or any(type(value) is not bool for value in raw_window["backlog_by_class"].values())
+                or raw_window["backlog_positive"] is not any(raw_window["backlog_by_class"].values())):
+            raise ValidationError("invalid complete ambient capacity window")
+        records,mapping,closed=_records(raw_window["records"],entry_classes)
+        start,end=_rational(raw_window["starts_at"]),_rational(raw_window["ends_at"])
+        if end-start!=profile["window_seconds"]:raise ValidationError("ambient window changes the declared aggregation period")
+        windows.append(RepairCapacityWindow(start,end,raw_window["backlog_positive"],records))
+        classes_by_window.append(mapping);backlog_by_window.append(raw_window["backlog_by_class"])
+    end=windows[-1].ends_at
+    if not end<=evaluated_at<end+profile["window_seconds"]:
+        raise ValidationError("ambient windows are stale or future-dated")
+    current=state["current"]
+    if (type(current) is not dict or set(current)!={"prior_stock","prior_banked_excess","retired_excess","arrivals",
+            "prior_stock_by_class","prior_bank_by_class","retired_excess_by_class"}):
+        raise ValidationError("ambient stock and bank need an authenticated carried state")
+    for name in ("prior_stock_by_class","prior_bank_by_class","retired_excess_by_class"):
+        if type(current[name]) is not dict or current[name].keys()!=entry_classes.keys():
+            raise ValidationError("complete class stock and debt declarations required")
+    stock=current["prior_stock_by_class"]
+    if any(not _time(value) for value in stock.values()):raise ValidationError("class stock must be an exact breach count")
+    if _total(profile,stock)!=_rational(current["prior_stock"]):
+        raise ValidationError("class stocks differ from the carried zone stock")
+    arrived=_arrivals(current["arrivals"],entry_classes)
+    # What was open when the last whole window ended: carried stock, plus arrivals, less what an anchored record closed.
+    open_by_class={name:stock[name]+sum(counts.get(name,0) for counts in arrived.values())-closed[name] for name in entry_classes}
+    if any(count<0 for count in open_by_class.values()):raise ValidationError("anchored closure cannot exceed open breach stock")
+    # The ledger outranks a flag that denies a backlog. A breach carried into the last window
+    # was open in the one before it too. One that arrived was open in the last.
+    for back,name in ((back,name) for name in entry_classes for back in (1,2)):
+        if back<=len(windows) and (stock[name] or back==1 and any(counts.get(name) for counts in arrived.values())):
+            windows[-back]=replace(windows[-back],backlog_positive=True)
+            backlog_by_window[-back]={**backlog_by_window[-back],name:True}
+    whole=tuple(windows);running="running" in state
+    if running:
+        since=state["running"]
+        if type(since) is not dict or set(since)!={"arrivals","records"}:raise ValidationError("invalid running ambient window")
+        records,mapping,closed_since=_records(since["records"],entry_classes);arrived_since=_arrivals(since["arrivals"],entry_classes)
+        if any(record.anchored_at>evaluated_at for record in records):raise ValidationError("ambient repair record is from the future")
+        # What was open before is a backlog of the last whole window already.
+        backlog={name:any(counts.get(name) for counts in arrived_since.values()) for name in entry_classes}
+        windows.append(RepairCapacityWindow(end,end+profile["window_seconds"],any(backlog.values()),records))
+        classes_by_window.append(mapping);backlog_by_window.append(backlog)
+        # They heat together with those of the last whole window, so that a new window does not begin cold.
+        for lineage,counts in arrived_since.items():
+            before=arrived.get(lineage,{})
+            arrived[lineage]={name:before.get(name,0)+counts.get(name,0) for name in before.keys()|counts.keys()}
+        open_by_class={name:open_by_class[name]+sum(counts.get(name,0) for counts in arrived_since.values())-closed_since[name] for name in entry_classes}
+        if any(count<0 for count in open_by_class.values()):raise ValidationError("anchored closure cannot exceed open breach stock")
+        closed={name:closed[name]+closed_since[name] for name in entry_classes}
+    roots=state["accountable_roots"]
+    capacity=project_repair_capacity(declared_capacity=None if profile["declared_capacity"] is None else _rational(profile["declared_capacity"]),
+        windows=tuple(windows),repairer_interval=_rational(profile["repairer_interval"]),prior_hard_times=tuple(prior),accountable_roots=roots,
+        open_stock=_total(profile,open_by_class),running=running)
+    class_capacities=project_capacity_by_class(capacity,
+        declared_by_class={name:None if entry["declared_capacity"] is None else _rational(entry["declared_capacity"]) for name,entry in entry_classes.items()},
+        classes_by_window=tuple(classes_by_window),backlog_by_window=tuple(backlog_by_window),accountable_roots=roots,
+        open_stock_by_class=open_by_class,running=running)
+    return LedgerAccount(whole,{name:tuple((lineage,counts.get(name,0)) for lineage,counts in arrived.items()) for name in entry_classes},
+        closed,capacity,class_capacities)
+
+
+def project_ledger(profile,state,account,*,enclosing_indices=()):
+    """Return the metrics of the zone, and those of each class by its name."""
+    current=state["current"]
+    common=dict(criticality=_rational(profile["criticality"]),single_lineage_share=_rational(profile["single_lineage_share"]),
+        retirement_credit_per_weight=_rational(profile["retirement_credit_per_weight"]),accountable_roots=state["accountable_roots"])
+    weights={name:_rational(entry["weight"]) for name,entry in profile["entry_classes"].items()}
+    totals={}
+    for name,items in account.arrivals_by_class.items():
+        for lineage,count in items:totals[lineage]=totals.get(lineage,Fraction(0))+count*weights[name]
+    pooled=project_ambient_window(prior_stock=_rational(current["prior_stock"]),arrivals=tuple(totals.items()),
+        anchored_weight=_total(profile,account.closed_by_class),effective_capacity=account.capacity.effective_capacity,
+        prior_banked_excess=_rational(current["prior_banked_excess"]),retired_excess=_rational(current["retired_excess"]),
+        enclosing_indices=enclosing_indices,**common)
+    by_class=[]
+    for name,cap in account.class_capacities:
+        weight=weights[name]
+        by_class.append((name,project_ambient_window(prior_stock=current["prior_stock_by_class"][name]*weight,
+            arrivals=tuple((lineage,count*weight) for lineage,count in account.arrivals_by_class[name]),anchored_weight=account.closed_by_class[name]*weight,
+            effective_capacity=None if cap.effective_capacity is None else cap.effective_capacity*weight,
+            prior_banked_excess=_rational(current["prior_bank_by_class"][name]),retired_excess=_rational(current["retired_excess_by_class"][name]),**common)))
+    return pooled,tuple(by_class)
+
+
 @dataclass(frozen=True,slots=True)
 class AuthenticatedAmbientContext:
     state_bytes: bytes
@@ -162,7 +302,7 @@ class InstalledAmbientRepairVerifier:
                 or type(source.evidence_bytes) is not bytes or not source.evidence_bytes):
             raise ValidationError("ambient source must authenticate complete current zone-wide evidence")
         state=_parse_jcs_object(source.state_bytes)
-        if (set(state)!={"deployment_digest","profile_digest","operation_digest","checked_at","expires_at","zone_id","topology_epoch",
+        if (set(state)-{"running"}!={"deployment_digest","profile_digest","operation_digest","checked_at","expires_at","zone_id","topology_epoch",
                 "parent","ledger_head","window_ledger_head","accountable_roots","consequential","reproduction_at_idle","prior_hard_times","capacity_windows","current"}|({"recovery"} if "recovery" in profile else set())
                 or state["deployment_digest"]!=deployment or state["profile_digest"]!=policy or state["operation_digest"]!=invocation
                 or not _time(state["checked_at"]) or state["checked_at"]!=evaluated_at or not _time(state["expires_at"]) or state["expires_at"]<=evaluated_at
@@ -173,90 +313,18 @@ class InstalledAmbientRepairVerifier:
                 or type(state["capacity_windows"]) is not list or len(state["capacity_windows"])!=profile["recovery_windows"]
                 or type(state["prior_hard_times"]) is not list):
             raise ValidationError("ambient state differs from actual invocation/profile/current ledger scope")
-        prior=[]
-        for item in state["prior_hard_times"]:
-            if type(item) is not dict or set(item)!={"repairer","at"}:raise ValidationError("invalid ambient repairer history")
-            prior.append((item["repairer"],_rational(item["at"])))
-        windows=[];last_closure=Fraction(0);classes_by_window=[];backlog_by_window=[];last_class_closure={}
-        for raw_window in state["capacity_windows"]:
-            if (type(raw_window) is not dict or set(raw_window)!={"starts_at","ends_at","backlog_positive","backlog_by_class","records"}
-                    or type(raw_window["records"]) is not list or type(raw_window["backlog_by_class"]) is not dict
-                    or raw_window["backlog_by_class"].keys()!=profile["entry_classes"].keys()
-                    or any(type(value) is not bool for value in raw_window["backlog_by_class"].values())
-                    or raw_window["backlog_positive"] is not any(raw_window["backlog_by_class"].values())):
-                raise ValidationError("invalid complete ambient capacity window")
-            records=[];last_closure=Fraction(0);mapping={};last_class_closure=dict.fromkeys(profile["entry_classes"],0)
-            for item in raw_window["records"]:
-                if (type(item) is not dict or set(item)!={"anchor","repairer","anchored_at","entry_class","current_anchor_verified","anchor_order"}
-                        or item["entry_class"] not in profile["entry_classes"]):raise ValidationError("invalid ambient anchored repair record")
-                entry=profile["entry_classes"][item["entry_class"]]
-                records.append(RepairCapacityRecord(item["anchor"],item["repairer"],_rational(item["anchored_at"]),entry["hard"],item["current_anchor_verified"],item["anchor_order"]))
-                mapping[item["anchor"]]=item["entry_class"]
-                if item["current_anchor_verified"] is True:
-                    last_closure+=_rational(entry["weight"]);last_class_closure[item["entry_class"]]+=1
-            start,end=_rational(raw_window["starts_at"]),_rational(raw_window["ends_at"])
-            if end-start!=profile["window_seconds"]:raise ValidationError("ambient window changes the declared aggregation period")
-            windows.append(RepairCapacityWindow(start,end,raw_window["backlog_positive"],tuple(records)))
-            classes_by_window.append(mapping);backlog_by_window.append(raw_window["backlog_by_class"])
-        if not windows[-1].ends_at<=evaluated_at<windows[-1].ends_at+profile["window_seconds"]:
-            raise ValidationError("ambient windows are stale or future-dated")
-        current=state["current"]
-        if (type(current) is not dict or set(current)!={"prior_stock","prior_banked_excess","retired_excess","arrivals",
-                "prior_stock_by_class","prior_bank_by_class","retired_excess_by_class"} or type(current["arrivals"]) is not list):
-            raise ValidationError("ambient stock and bank need an authenticated carried state")
-        for name in ("prior_stock_by_class","prior_bank_by_class","retired_excess_by_class"):
-            if type(current[name]) is not dict or current[name].keys()!=profile["entry_classes"].keys():
-                raise ValidationError("complete class stock and debt declarations required")
-        if any(not _time(value) for value in current["prior_stock_by_class"].values()):raise ValidationError("class stock must be an exact breach count")
-        if sum((count*_rational(profile["entry_classes"][name]["weight"]) for name,count in current["prior_stock_by_class"].items()),Fraction(0))!=_rational(current["prior_stock"]):
-            raise ValidationError("class stocks differ from the carried zone stock")
-        arrivals=[];arrivals_by_class={name:[] for name in profile["entry_classes"]}
-        for item in current["arrivals"]:
-            if (type(item) is not dict or set(item)!={"lineage","counts"} or type(item["counts"]) is not dict
-                    or not item["counts"].keys()<=profile["entry_classes"].keys() or any(not _time(count) for count in item["counts"].values())):
-                raise ValidationError("invalid actual lineage breach aggregate")
-            arrivals.append((item["lineage"],sum((count*_rational(profile["entry_classes"][name]["weight"]) for name,count in item["counts"].items()),Fraction(0))))
-            for name in arrivals_by_class:arrivals_by_class[name].append((item["lineage"],item["counts"].get(name,0)))
-        # What is open now: carried stock, plus arrivals, less what an anchored record closed.
-        open_by_class={name:current["prior_stock_by_class"][name]+sum(count for _,count in arrivals_by_class[name])-last_class_closure[name]
-            for name in profile["entry_classes"]}
-        if any(count<0 for count in open_by_class.values()):raise ValidationError("anchored closure cannot exceed open breach stock")
-        open_stock=sum((count*_rational(profile["entry_classes"][name]["weight"]) for name,count in open_by_class.items()),Fraction(0))
-        # The ledger outranks a flag that denies a backlog. A breach carried into the last window
-        # was open in the one before it too. One that arrived was open in the last.
-        for back,name in ((back,name) for name in profile["entry_classes"] for back in (1,2)):
-            if back<=len(windows) and (current["prior_stock_by_class"][name] or back==1 and any(count for _,count in arrivals_by_class[name])):
-                windows[-back]=replace(windows[-back],backlog_positive=True)
-                backlog_by_window[-back]={**backlog_by_window[-back],name:True}
-        capacity=project_repair_capacity(declared_capacity=None if profile["declared_capacity"] is None else _rational(profile["declared_capacity"]),
-            windows=tuple(windows),repairer_interval=_rational(profile["repairer_interval"]),prior_hard_times=tuple(prior),accountable_roots=state["accountable_roots"],
-            open_stock=open_stock)
-        class_capacities=project_capacity_by_class(capacity,
-            declared_by_class={name:None if entry["declared_capacity"] is None else _rational(entry["declared_capacity"]) for name,entry in profile["entry_classes"].items()},
-            classes_by_window=tuple(classes_by_window),backlog_by_window=tuple(backlog_by_window),accountable_roots=state["accountable_roots"],
-            open_stock_by_class=open_by_class)
+        account=read_ledger(profile,state,evaluated_at=evaluated_at)
+        capacity,class_capacities,current=account.capacity,account.class_capacities,state["current"]
         parent=state["parent"];indices=();parent_unknown=False
         if parent is not None:
             if (type(parent) is not dict or set(parent)!={"zone_id","heard_index"} or type(parent["zone_id"]) is not str
                     or not parent["zone_id"] or parent["zone_id"]==state["zone_id"]):raise ValidationError("invalid authenticated enclosing index")
             parent_unknown=parent["heard_index"] is None
             if not parent_unknown:indices=(_rational(parent["heard_index"]),)
-        metrics=project_ambient_window(prior_stock=_rational(current["prior_stock"]),arrivals=tuple(arrivals),anchored_weight=last_closure,
-            effective_capacity=capacity.effective_capacity,criticality=_rational(profile["criticality"]),single_lineage_share=_rational(profile["single_lineage_share"]),
-            prior_banked_excess=_rational(current["prior_banked_excess"]),retired_excess=_rational(current["retired_excess"]),
-            retirement_credit_per_weight=_rational(profile["retirement_credit_per_weight"]),enclosing_indices=indices,accountable_roots=state["accountable_roots"])
+        metrics,class_metrics=project_ledger(profile,state,account,enclosing_indices=indices)
         if parent_unknown:metrics=replace(metrics,heard_index=None)
-        class_metrics=[];active_views=[]
-        for name,cap in class_capacities:
-            weight=_rational(profile["entry_classes"][name]["weight"])
-            view=project_ambient_window(prior_stock=current["prior_stock_by_class"][name]*weight,
-                arrivals=tuple((lineage,count*weight) for lineage,count in arrivals_by_class[name]),anchored_weight=last_class_closure[name]*weight,
-                effective_capacity=None if cap.effective_capacity is None else cap.effective_capacity*weight,
-                criticality=_rational(profile["criticality"]),single_lineage_share=_rational(profile["single_lineage_share"]),
-                prior_banked_excess=_rational(current["prior_bank_by_class"][name]),retired_excess=_rational(current["retired_excess_by_class"][name]),
-                retirement_credit_per_weight=_rational(profile["retirement_credit_per_weight"]),accountable_roots=state["accountable_roots"])
-            class_metrics.append((name,view))
-            if view.open_stock>0 or view.uncapped_arrival>0 or _rational(current["prior_bank_by_class"][name])>0:active_views.append(view)
+        active_views=[view for name,view in class_metrics
+            if view.open_stock>0 or view.uncapped_arrival>0 or _rational(current["prior_bank_by_class"][name])>0]
         criticality=None if state["reproduction_at_idle"] is None else reference_criticality_valid(_rational(profile["criticality"]),_rational(state["reproduction_at_idle"]))
         def normalized(view,enclosing=()):
             heard,bank=view.heard_index,view.banked_excess
@@ -281,7 +349,7 @@ class InstalledAmbientRepairVerifier:
         maximum_bank=None if any(value is None for value in banks) else max(banks)
         recovery=None;available_contingency=();rule_repair=None
         if "recovery" in profile:
-            recovery=project_installed_recovery(profile["recovery"],state["recovery"],capacity_windows=tuple(windows),
+            recovery=project_installed_recovery(profile["recovery"],state["recovery"],capacity_windows=account.windows,
                 criticality=profile["criticality"],recovery_windows=profile["recovery_windows"],
                 utilization=None if any(entry["declared_capacity"] is None for entry in profile["entry_classes"].values()) else maximum_utilization,
                 stock=metrics.open_stock,bank=maximum_bank,parse=_rational)
@@ -296,7 +364,7 @@ class InstalledAmbientRepairVerifier:
         for name,value in dict(deployment_digest=deployment,operation_digest=invocation,profile_bytes=self.profile_bytes,normalizer_profile_bytes=self.normalizer_profile_bytes,
             evaluated_at=evaluated_at,expires_at=state["expires_at"],zone_id=state["zone_id"],parent_zone=None if parent is None else parent["zone_id"],
             topology_epoch=state["topology_epoch"],capacity=capacity,metrics=metrics,criticality_valid=criticality,pressure_floor=pressure,
-            class_capacities=class_capacities,class_metrics=tuple(class_metrics),
+            class_capacities=class_capacities,class_metrics=class_metrics,
             maximum_utilization=maximum_utilization,maximum_banked_excess=maximum_bank,recovery=recovery,available_contingency=available_contingency,rule_repair=rule_repair,
             supervision_floor="assisted" if pressure is None else metrics.supervision_floor,
             consequential_hosting_forbidden=(any(view.consequential_hosting_forbidden for view in views)

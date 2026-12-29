@@ -61,6 +61,7 @@ from .installed_environment import (
     AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier, read_aggregation_statistic,
 )
 from .installed_ambient_repair import AuthenticatedAmbientContext, InstalledAmbientRepairVerifier
+from .ambient_ledger import LedgerBreach, LedgerRepair, compose_ambient_ledger
 from .installed_repair import HARD_ENTRIES, AuthenticatedRepairContext, InstalledRepairVerifier
 from .soul import SoulGateState
 from .hibernation import AuthenticatedHibernationState, HibernationState, advance_hibernation
@@ -262,7 +263,8 @@ __all__ = (
     # What the environment allows: sensors, breaches, Soul and demand.
     "AuthenticatedEnvironmentEvidence", "InstalledEnvironmentVerifier",
     "read_aggregation_statistic", "AuthenticatedAmbientContext",
-    "InstalledAmbientRepairVerifier", "HARD_ENTRIES", "AuthenticatedRepairContext",
+    "InstalledAmbientRepairVerifier", "LedgerBreach", "LedgerRepair", "compose_ambient_ledger",
+    "HARD_ENTRIES", "AuthenticatedRepairContext",
     "InstalledRepairVerifier", "SoulGateState", "AuthenticatedHibernationState",
     "HibernationState", "advance_hibernation", "AuthenticatedSoulResponse",
     "InstalledSoulVerifier", "AuthenticatedDemandEvidence", "DemandVerificationAdapter",

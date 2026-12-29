@@ -1521,7 +1521,7 @@ that a breach was open in it. A flag cannot hide one. A repair record shows it f
 its own window, an arrival for the last window, and carried stock for the last two.
 `project_repair_capacity` sees the records only; the installed composition adds the
 arrivals and the carried stock. The flag remains necessary for a window in which a
-breach was open and nothing was repaired.
+breach was open and nothing was repaired. `compose_ambient_ledger` sets it.
 
 When none of the supplied windows held a backlog, the zone's records demonstrate
 nothing. KTP-REPAIR, Declared Repair Capacity, does not say what such a zone may
@@ -1577,6 +1577,24 @@ weights; only currently valid anchors close stock, including records excluded
 from demonstrated throughput by repairer intervals. The source owns completeness
 and the catalogue/entry-class interpretation; this verifier does not implement
 an audit chain or consensus.
+
+The state can have a member `running` with the `arrivals` and `records` since the
+last whole window ended. KTP-REPAIR changes the open breach stock with every breach
+and every anchored record, so without it a finished repair would show only when its
+window is over. A window that runs can raise the demonstrated capacity and cannot
+lower it, because it does not show yet how many records it will have. If no whole
+window held a backlog and this one does, what it shows so far is the capacity. Its
+arrivals heat together with those of the last whole window. This too is a choice of
+this Library. A state without `running` means the same as before.
+
+`compose_ambient_ledger` makes `capacity_windows`, `current`, `prior_hard_times` and
+`running` from a plain list: a `LedgerBreach` for every breach that the zone ever had,
+with a `LedgerRepair` for each one that is reconciled. It carries the banked excess
+from window to window with the same calculation as the verifier. A window retires as
+much of the carried excess as its anchored repairs are credited for, and none of its
+own. While the capacity is zero or unknown, the index has no value; the excess is
+then `K * share * lineages - 1`, the largest that the declaration permits. The caller
+answers for the list, and for which anchors are current.
 
 The normalizer declares its formula, unit, identity/version and digest. Checked
 corners require zero heat with no excess/debt, positive heat for positive excess
