@@ -122,6 +122,7 @@ from .geometry_carrier import InstalledGeometryCarrierVerifier, verify_archived_
 from .installed_readiness import (
     AuthenticatedReadinessContext, InstalledReadinessVerifier, ReadinessVerificationFailure,
 )
+from .parameter_range import InstalledParameterRange
 from .readiness_decision import InstalledReadinessDecisionVerifier
 from .adjudication import (
     AdjudicationInvalid, AdjudicationUnavailable, AuthenticatedAdjudicationContext,
@@ -293,7 +294,7 @@ __all__ = (
     "NativeGeometrySource", "AuthenticatedGeometryReproduction", "InstalledGeometryVerifier",
     "InstalledGeometryCarrierIssuer", "InstalledGeometryCarrierVerifier",
     "verify_archived_carrier",
-    "AuthenticatedReadinessContext", "InstalledReadinessVerifier",
+    "AuthenticatedReadinessContext", "InstalledReadinessVerifier", "InstalledParameterRange",
     "ReadinessVerificationFailure", "InstalledReadinessDecisionVerifier", "AdjudicationInvalid",
     "AdjudicationUnavailable", "AuthenticatedAdjudicationContext",
     "AuthenticatedAdjudicationPayload", "InstalledAdjudicationVerifier",
