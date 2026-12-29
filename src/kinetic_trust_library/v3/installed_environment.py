@@ -147,9 +147,8 @@ class InstalledEnvironmentVerifier:
         if (type(self.deployment_profile_bytes) is not bytes or self.algorithm not in ("sha256", "sha384")
                 or not callable(getattr(self.adapter, "verify", None))):
             raise ValidationError("installed environment verifier is invalid")
-        profile = _parse_jcs_object(self.deployment_profile_bytes)
-        from .deployment_declaration import validate_environment_declaration
-        validate_environment_declaration(profile)
+        from .deployment_declaration import environment_declaration
+        profile = environment_declaration(self.deployment_profile_bytes)
         if self.ambient_verifier is not None and (type(self.ambient_verifier) is not InstalledAmbientRepairVerifier
                 or self.ambient_verifier.deployment_profile_bytes!=self.deployment_profile_bytes or self.ambient_verifier.algorithm!=self.algorithm):
             raise ValidationError("ambient and environment policies must share the deployment and digest algorithm")

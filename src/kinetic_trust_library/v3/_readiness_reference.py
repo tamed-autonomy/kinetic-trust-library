@@ -29,12 +29,14 @@ from ._readiness_crypto import (
     READINESS_DECISION_TYPE, canonical, digest, digest_bytes, literal,
     unb64, verify_jws,
 )
+from .passed import Passed
 
 VALIDATORS = {
     name: Draft202012Validator(json.loads(
         files('kinetic_trust_library.v3').joinpath('schemas/readiness-' + name + '.json').read_text('utf-8')))
     for name in ('profile', 'attestation', 'decision')
 }
+PASSED = {name: Passed() for name in VALIDATORS}
 SUBJECT_FIELDS = {'agent_id', 'lineage_id', 'software_digest', 'model_digest',
                   'configuration_digest', 'toolchain_digest', 'permissions_digest'}
 SCOPE_FIELDS = {'zone_id', 'resource_id', 'environment_digest', 'parameters_digest'}
@@ -120,10 +122,14 @@ def check_digests(value, level):
 
 def validate(kind, value, level):
     digest_bytes(b'', level)
-    canonical(value)
-    errors = list(VALIDATORS[kind].iter_errors(value))
-    if errors:
-        raise InvalidRecord(f'{kind} schema: {errors[0].message}')
+    raw = canonical(value)
+    if raw not in PASSED[kind]:
+        errors = list(VALIDATORS[kind].iter_errors(value))
+        if errors:
+            raise InvalidRecord(f'{kind} schema: {errors[0].message}')
+        # The value can have changed after it was written, but its bytes cannot.
+        if VALIDATORS[kind].is_valid(json.loads(raw)):
+            PASSED[kind].add(raw)
     check_digests(value, level)
     if kind == 'profile':
         integer(value['version'], positive=True)
