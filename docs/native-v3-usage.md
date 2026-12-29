@@ -754,7 +754,8 @@ An agent still in Hibernation gets `SOFTWARE_HIBERNATING` for anything but a
 heartbeat. Without a source the reason is `HIBERNATION_POLICY_REQUIRED`, and with
 an unusable answer `HIBERNATION_UNAVAILABLE`.
 
-Times are whole seconds, so the minute can be short by less than one second.
+Times are whole seconds. A difference of 60 can hide a little less than a minute, so
+the minute ends at 61.
 The RFC does not define "sustained". Here, two readings more than 10 seconds apart
 start the minute again, because that is the longest life of a Trust Proof. The
 RFC's optional two-point hysteresis at the other tier boundaries is not applied.

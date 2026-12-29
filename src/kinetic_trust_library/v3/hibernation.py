@@ -71,7 +71,8 @@ def advance_hibernation(
     since = previous.recovering_since
     if since is None or now - previous.read_at > MAXIMUM_READING_GAP:
         since = now
-    if now - since >= EXIT_SECONDS:
+    # Whole seconds can hide a part of one at the start, so 60 of them can be less.
+    if now - since > EXIT_SECONDS:
         return HibernationState(False, None, now)
     return HibernationState(True, since, now)
 
