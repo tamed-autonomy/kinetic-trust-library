@@ -1510,7 +1510,8 @@ topology authority is inferred from a tuple of numbers.
 records per equal, contiguous backlogged window. A record inside a repairer's
 declared interval remains anchored and may close stock/re-establish what it
 re-establishes, but does not demonstrate durable throughput. Hard-record times
-advance even for an interval-excluded record. Same-repairer records at the same
+advance even for an interval-excluded record, and for one whose anchor is no longer
+current: losing a record must not raise a capacity. Same-repairer records at the same
 instant require distinct authenticated `anchor_order` values when the interval
 matters; record hashes do not supply event order. Duplicate anchors and omitted
 window intervals fail validation. Explicit zero or no accountable roots
@@ -1521,7 +1522,7 @@ that a breach was open in it. A flag cannot hide one. A repair record shows it f
 its own window, an arrival for the last window, and carried stock for the last two.
 `project_repair_capacity` sees the records only; the installed composition adds the
 arrivals and the carried stock. The flag remains necessary for a window in which a
-breach was open and nothing was repaired.
+breach was open and nothing was repaired. `compose_ambient_ledger` sets it.
 
 When none of the supplied windows held a backlog, the zone's records demonstrate
 nothing. KTP-REPAIR, Declared Repair Capacity, does not say what such a zone may
@@ -1578,10 +1579,51 @@ from demonstrated throughput by repairer intervals. The source owns completeness
 and the catalogue/entry-class interpretation; this verifier does not implement
 an audit chain or consensus.
 
+The state can have a member `running` with the `arrivals` and `records` since the
+last whole window ended. KTP-REPAIR changes the open breach stock with every breach
+and every anchored record, so without it a finished repair would show only when its
+window is over. The running window is one of its own, after the last whole one:
+
+- It begins with the stock and the bank that the last whole window left. Its own
+  repairs retire that bank by `retired_excess` and `retired_excess_by_class`.
+- It can raise the demonstrated capacity and cannot lower it, because it does not show
+  yet how many records it will have. If no whole window held a backlog and this one
+  does, what it shows so far is the capacity.
+- The arrival of each of the two windows is measured by itself at the capacity of now,
+  and the hotter one is reported. The RFC takes the arrival over one window, so the
+  two are never added. A new window does not begin cold either.
+- It can begin a recovery tier and it can keep one, and it never ends one. For that
+  the predicate has to hold at the end of every whole window, and now.
+
+This too is a choice of this Library. A state without `running` means the same as before.
+
+`compose_ambient_ledger` makes `capacity_windows`, `current`, `prior_hard_times` and
+`running` from a plain list: a `LedgerBreach` for every breach that the zone ever had,
+with a `LedgerRepair` for each one that is reconciled. It carries the banked excess
+from window to window with the same calculation as the verifier. A window retires as
+much of the carried excess as its anchored repairs are credited for, and none of its
+own. While the capacity is zero or unknown, the index has no value; the excess is
+then `K * share * lineages - 1`, the largest that the declaration permits.
+
+The windows end at multiples of their length since 1970-01-01T00:00:00Z. Windows that
+end whenever somebody asks would sort the same breaches anew from second to second,
+and an excess could come and go with no event. Recovery history needs the same times.
+An amended profile must not change the excess of the past either. Give the profiles
+from before as `earlier_profiles`, each with the second from which the next one
+counted. A window counts under the profile in force when it ended.
+
+The caller answers for the list, and for which anchors are current. The composer takes
+up to 65,536 breaches, and its work grows with their number: 6,400 took about two
+seconds on a laptop. Keep the result while neither the list nor the last whole window
+has changed. The verifier refuses a state of more than 262,144 bytes, which some
+hundred records in the declared windows can reach. For a past window the composer
+assumes an accountable root, because each breaching lineage has one that answers for it.
+
 The normalizer declares its formula, unit, identity/version and digest. Checked
 corners require zero heat with no excess/debt, positive heat for positive excess
-or bank, and a combined result no lower than either component. These checks do
-not prove global calibration. The assessment retains exact capacity/metrics,
+or bank, and a combined result no lower than either component. An index can be a
+ratio such as 4/3, which has no decimal form: an adapter has to round it up. These
+checks do not prove global calibration. The assessment retains exact capacity/metrics,
 the raw authenticated frame, source evidence and a semantic frame digest. Only
 `checked_at` and support expiry are omitted from that semantic digest; changed
 ledger, counters, topology, profile or evidence still changes it. Exact ratios
@@ -1632,7 +1674,9 @@ throughput.
 projection. It requires the full declared trailing window to leave a tier, with
 strict utilization margin and rate bounds, stock at target and zero bank. Crisis
 requires utilization at least two throughout that window. Missing measurements
-cannot establish recovery. The result carries the rule-repair obligation but
+cannot establish recovery. `running` is what the window that is not over yet shows so
+far: it can begin a tier or keep one, but it is no whole window, so it neither ends a
+tier nor makes a crisis. The result carries the rule-repair obligation but
 neither writes its record nor authorizes an emergency. A declared inability to
 preserve the repair invariants in crisis prohibits consequential hosting even
 outside crisis.
@@ -1649,6 +1693,8 @@ complete historical aggregate windows aligned with capacity periods, and current
 amendment/nonattendance rates. The latest utilization and bank use the maximum
 of pooled and active class views, and current stock comes from actual anchored
 closure accounting. Unknown required class declarations cannot prove recovery.
+With `running` the last whole window counts as it was when it ended, and the two
+rates also have to cover what came since.
 Historical summaries cannot replace the latest computed measures. The semantic
 frame and modeled geometry retain the selected tier and obligations; capability
 hosting denial follows the existing ordered producer and current-use gates.

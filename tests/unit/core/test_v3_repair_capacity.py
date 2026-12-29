@@ -49,6 +49,15 @@ class RepairCapacityTests(unittest.TestCase):
         self.assertEqual(value.eligible_record_counts,(0,))
         self.assertEqual(value.effective_capacity,0)
 
+    def test_a_record_that_lost_its_anchor_does_not_make_its_repairer_a_rested_one(self):
+        """Otherwise the zone would show more capacity when it loses a record."""
+        def capacity(*verified):
+            records=tuple(record(n+1,at,verified=flag) for n,(at,flag) in enumerate(zip((0,".4",".8"),verified)))
+            return project_repair_capacity(declared_capacity=9,windows=(RepairCapacityWindow(0,1,True,records),),repairer_interval=".5").effective_capacity
+        self.assertEqual(capacity(True,True,True),1)
+        self.assertEqual(capacity(True,False,True),1)
+        self.assertEqual(capacity(True,True,False),1)
+
     def test_unknown_and_zero_capacity_without_demonstrated_history(self):
         self.assertIsNone(project_repair_capacity(declared_capacity=4,windows=()).effective_capacity)
         self.assertIsNone(project_repair_capacity(declared_capacity=None,windows=()).effective_capacity)
@@ -113,6 +122,43 @@ class RepairCapacityTests(unittest.TestCase):
         with self.assertRaises(ValidationError):project_repair_capacity(declared_capacity=4,windows=(replace(first,records=(record(1,".4"),record(1,".5"))),))
         invalid=replace(first,records=(record(1,".4",verified=False),))
         self.assertEqual(project_repair_capacity(declared_capacity=4,windows=(invalid,)).effective_capacity,0)
+
+    def test_a_running_window_can_only_raise_what_the_whole_ones_demonstrate(self):
+        from kinetic_trust_library.v3.repair_capacity import project_capacity_by_class
+        def window(start,count,backlog=True):
+            return RepairCapacityWindow(start,start+1,backlog,tuple(record(10*start+n,start+Fraction(1,2)) for n in range(count)))
+        for name,windows,running,plain in (
+                ("nothing yet",(window(0,2),window(1,2),window(2,0)),2,Fraction(4,3)),
+                ("less so far",(window(0,2),window(1,2),window(2,1)),2,Fraction(5,3)),
+                ("more",(window(0,2),window(1,0),window(2,4)),2,2),
+                ("the only backlog",(window(0,0,False),window(1,0,False),window(2,1)),1,1),
+                ("the only backlog without a repair",(window(0,0,False),window(1,0,False),window(2,0)),0,0),
+                ("calm",(window(0,2),window(1,0,False),window(2,0,False)),2,2),
+                ("nothing at all",(window(0,0,False),window(1,0,False)),None,None)):
+            classes=dict(classes_by_window=tuple({r.anchor:"first" for r in w.records} for w in windows),
+                backlog_by_window=tuple({"first":w.backlog_positive} for w in windows))
+            for flag,expected in ((True,running),(False,plain)):
+                with self.subTest(name=name,running=flag):
+                    pooled=project_repair_capacity(declared_capacity=4,windows=windows,running=flag)
+                    self.assertEqual(pooled.demonstrated_capacity,expected)
+                    ((_,view),)=project_capacity_by_class(pooled,declared_by_class={"first":4},running=flag,**classes)
+                    self.assertEqual(view.demonstrated_capacity,expected)
+
+    def test_a_running_window_follows_a_whole_one(self):
+        from kinetic_trust_library.v3.repair_capacity import project_capacity_by_class
+        window=RepairCapacityWindow(0,1,True,())
+        for windows,running in (((),True),((window,),True),((window,),1),((window,),None)):
+            with self.subTest(windows=len(windows),running=running),self.assertRaises(ValidationError):
+                project_repair_capacity(declared_capacity=4,windows=windows,running=running)
+        many=tuple(RepairCapacityWindow(n,n+1,True,()) for n in range(4097))
+        for count,running in ((1,True),(2,1),(2,None)):
+            pooled=project_repair_capacity(declared_capacity=4,windows=many[:count])
+            with self.subTest(count=count,running=running),self.assertRaises(ValidationError):
+                project_capacity_by_class(pooled,declared_by_class={"first":4},classes_by_window=({},)*count,
+                    backlog_by_window=({"first":True},)*count,running=running)
+        # The largest declared recovery has one more while it runs.
+        self.assertEqual(project_repair_capacity(declared_capacity=4,windows=many,running=True).effective_capacity,0)
+        with self.assertRaises(ValidationError):project_repair_capacity(declared_capacity=4,windows=many)
 
     def test_only_backlogged_windows_bound_demonstrated_capacity(self):
         windows=(RepairCapacityWindow(0,1,False,()),RepairCapacityWindow(1,2,True,(record(1,"1.4"),)))
