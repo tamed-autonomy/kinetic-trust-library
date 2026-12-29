@@ -3,6 +3,7 @@
 # Modified for Library resource loading and isolated native readiness use.
 """Private readiness signature subset adapted from RFC trajectory primitives."""
 from ._jws_keys import KeyBinding
+from .canonical_json import canonical_json
 import base64
 import hashlib
 import json
@@ -71,7 +72,7 @@ def json_value(value, active=None):
 def canonical(value):
     try:
         json_value(value)
-        return rfc8785.dumps(value)
+        return canonical_json(value)
     except (rfc8785.CanonicalizationError, RecursionError) as error:
         raise InvalidRecord('cannot canonicalize JSON') from error
 

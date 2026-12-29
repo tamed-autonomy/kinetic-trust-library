@@ -10,6 +10,7 @@ never dispatch effects.
 # Deployment, time and exact values.
 from .deployment_declaration import validate_deployment_declaration
 from kinetic_trust_library.errors import KTPError, ValidationError, ProofFormatError
+from .canonical_json import canonical_json
 from .request_binding import digest_canonical_request, digest_canonical_value, digest_complete_proof
 from .demand_operation import digest_demand_operation
 from .wire_precision import project_wire_trust, wire_bound, wire_number
@@ -235,7 +236,8 @@ __all__ = (
     "KTP_SPEC_TAG", "KTP_SPEC_COMMIT",
     # Deployment, time and exact values.
     "validate_deployment_declaration", "KTPError", "ValidationError", "ProofFormatError",
-    "digest_canonical_request", "digest_canonical_value", "digest_complete_proof",
+    "canonical_json", "digest_canonical_request", "digest_canonical_value",
+    "digest_complete_proof",
     "digest_demand_operation", "project_wire_trust", "wire_bound", "wire_number",
     "AuthenticatedTrustMeasurement", "calculate_trust_velocity", "InstalledZoneMassCeiling",
     "classify_trust_tier",

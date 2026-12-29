@@ -11,6 +11,7 @@ from functools import lru_cache
 from importlib.resources import files
 import json
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .trust_proof_json import _reject_duplicate, _reject_constant, _check_tree, _parse_jcs_object
 from .request_binding import _request_validator, canonical_request_bytes, digest_canonical_request, digest_complete_proof
 from .complete_proof_verifier import InstalledProofVerifier, ProofVerificationResult
@@ -46,13 +47,12 @@ class _Failure(Exception):
 
 
 def _parse(raw):
-    import rfc8785
     if type(raw) is not bytes or len(raw)>65536:
         raise ValueError("unbounded request input")
     value=json.loads(raw.decode("utf-8"),object_pairs_hook=_reject_duplicate,parse_constant=_reject_constant)
     if type(value) is not dict: raise ValueError("request root must be an object")
     _check_tree(value,1)
-    canonical=rfc8785.dumps(value)
+    canonical=canonical_json(value)
     if len(canonical)>65536: raise ValueError("unbounded canonical request")
     return value,canonical
 
@@ -106,7 +106,7 @@ class InstalledRequestAssociationVerifier:
             now=now,clock_healthy=clock_healthy,reservation_verifier=None,previous=None)
 
     def _verify(self,request_bytes,association_bytes,proof,*,invocation_evidence,now,clock_healthy,reservation_verifier,previous):
-        import rfc8785
+        import rfc8785  # noqa: F401  A missing package is no wrong request.
         canonical=association_canonical=None
         carrier_binding=None
         verified=None
@@ -134,7 +134,7 @@ class InstalledRequestAssociationVerifier:
             except Exception:
                 raise _Failure("RB_CONTEXT")
             context_fields = set(request) - {"demand", "classification_profile"}
-            if rfc8785.dumps({k:request[k] for k in context_fields}) != rfc8785.dumps({k:actual[k] for k in context_fields if k in actual}):
+            if canonical_json({k:request[k] for k in context_fields}) != canonical_json({k:actual[k] for k in context_fields if k in actual}):
                 raise _Failure("RB_CONTEXT")
             if (not _request_validator().is_valid(actual) or request["demand"]!=actual.get("demand")
                     or request["classification_profile"]!=actual.get("classification_profile")

@@ -2,8 +2,9 @@ import json
 import unittest
 from pathlib import Path
 from importlib.util import find_spec
+from unittest.mock import patch
 from kinetic_trust_library.errors import ValidationError
-from kinetic_trust_library.v3.schema_formats import installed_format_checker
+from kinetic_trust_library.v3.schema_formats import _checked_uri, installed_format_checker
 
 
 @unittest.skipUnless(find_spec("jsonschema") and find_spec("rfc8785"), "install v3-proofs")
@@ -20,6 +21,16 @@ class SchemaFormatTests(unittest.TestCase):
         canonical_request_bytes(request)
         request["classification_profile"]["id"]="example-minimal"
         with self.assertRaises(ValidationError): canonical_request_bytes(request)
+
+    def test_a_uri_is_checked_once_and_a_refusal_is_not_remembered(self):
+        checker,uri=installed_format_checker(),"urn:ktp:test:checked-once"
+        # Whatever goes wrong inside of the check counts as a refusal, also if it passes.
+        with patch("kinetic_trust_library.v3.schema_formats.validate_absolute_uri",side_effect=ValidationError("now")):
+            self.assertFalse(checker.conforms(uri,"uri"))
+        self.assertTrue(checker.conforms(uri,"uri"))
+        with patch("kinetic_trust_library.v3.schema_formats.validate_absolute_uri",side_effect=AssertionError):
+            self.assertTrue(checker.conforms(uri,"uri"))
+        self.assertLessEqual(_checked_uri.cache_info().maxsize,1024)
 
 
 if __name__ == "__main__": unittest.main()
