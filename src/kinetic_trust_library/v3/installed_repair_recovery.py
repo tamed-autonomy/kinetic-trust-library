@@ -38,7 +38,8 @@ def _parameters(value,criticality,recovery_windows,parse):
 
 
 def project_installed_recovery(declaration,state,*,capacity_windows,criticality,
-                               recovery_windows,utilization,stock,bank,parse):
+                               recovery_windows,whole,running,parse):
+    """``whole`` has the utilization, stock and bank when the last whole window ended, and ``running`` those of now."""
     if (type(state) is not dict or set(state)!={"previous_tier","history","amendment_rate","nonattendance_rate"}|({"rule_repair"} if "rule_repair" in declaration else set())
             or type(state["history"]) is not list or len(state["history"])!=recovery_windows-1):
         raise ValidationError("recovery requires complete authenticated trailing history")
@@ -49,10 +50,10 @@ def project_installed_recovery(declaration,state,*,capacity_windows,criticality,
             raise ValidationError("recovery history differs from the declared consecutive periods")
         windows.append(RecoveryWindow(*(None if item[name] is None else parse(item[name]) for name in
             ("utilization","open_stock","banked_excess","amendment_rate","nonattendance_rate"))))
-    windows.append(RecoveryWindow(utilization,stock,bank,
-        None if state["amendment_rate"] is None else parse(state["amendment_rate"]),
-        None if state["nonattendance_rate"] is None else parse(state["nonattendance_rate"])))
+    rates=tuple(None if state[name] is None else parse(state[name]) for name in ("amendment_rate","nonattendance_rate"))
+    windows.append(RecoveryWindow(*whole,*rates))
     return project_recovery(previous_tier=state["previous_tier"],windows=tuple(windows),
+        running=None if running is None else RecoveryWindow(*running,*rates),
         **_parameters(declaration,criticality,recovery_windows,parse))
 
 

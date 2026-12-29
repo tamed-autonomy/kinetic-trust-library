@@ -45,6 +45,29 @@ class RepairRecoveryTests(unittest.TestCase):
         self.assertFalse(result.measurement_complete)
         self.assertEqual(result.tier,"normal")
 
+    def test_a_window_that_runs_can_keep_a_tier_and_not_end_it(self):
+        good=RecoveryWindow("0.1",0,0,0,0);whole=(good,)*3
+        self.assertEqual(self.project(whole,running=good).tier,"normal")
+        self.assertFalse(self.project((good,)*2,running=good).recovered)
+        self.assertFalse(self.project((RecoveryWindow("0.1",2,0,0,0),good,good),running=good).recovered)
+        for bad in (RecoveryWindow("0.9",0,0,0,0),RecoveryWindow("0.1",2,0,0,0),RecoveryWindow("0.1",0,1,0,0),
+                    RecoveryWindow("0.1",0,0,"0.1",0),RecoveryWindow("0.1",0,0,0,"0.1"),RecoveryWindow(None,0,0,0,0)):
+            with self.subTest(bad):
+                result=self.project(whole,running=bad)
+                self.assertEqual((result.tier,result.recovered),("debt-growth",False))
+                self.assertEqual(result.measurement_complete,bad.conservative_utilization is not None)
+        with self.assertRaises(ValidationError):self.project(whole,running=object())
+
+    def test_a_window_that_runs_can_begin_a_tier_and_makes_no_crisis(self):
+        unknown,calm,high=(RecoveryWindow(value,0,0,0,0) for value in (None,"0.1",2))
+        self.assertEqual(self.project((calm,),previous="normal",running=high).tier,"debt-growth")
+        self.assertEqual(self.project((unknown,),previous="normal",running=high).tier,"debt-growth")
+        self.assertEqual(self.project((high,),previous="normal",running=unknown).tier,"debt-growth")
+        self.assertEqual(self.project((high,),previous="normal",running=calm).tier,"debt-growth")
+        self.assertEqual(self.project((high,high),previous="normal",running=high).tier,"debt-growth")
+        self.assertEqual(self.project((calm,high,high),previous="normal",running=high).tier,"debt-growth")
+        self.assertEqual(self.project((high,)*3,previous="normal",running=calm).tier,"crisis")
+
     def test_malformed_evidence_is_rejected(self):
         for windows in ((), [], (object(),), (RecoveryWindow(True,0,0,0,0),),
                         (RecoveryWindow(0,-1,0,0,0),)):

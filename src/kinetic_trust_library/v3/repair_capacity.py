@@ -111,11 +111,12 @@ def project_repair_capacity(*,declared_capacity,windows,repairer_interval=0,prio
             raise ValidationError("same-instant repairer records require authenticated anchor order")
         eligible=anchored=0;qualified=[]
         for at,_,_,record in sorted(ordered):
+            prior=hard_times.get(record.repairer)
+            # Who loses the anchor of a record had still worked on it, and has not rested since.
+            if record.hard:hard_times[record.repairer]=at
             if not record.current_anchor_verified:continue
             anchored+=1
-            prior=hard_times.get(record.repairer)
             if prior is None or at-prior>=interval:eligible+=1;qualified.append(record.anchor)
-            if record.hard:hard_times[record.repairer]=at
         eligible_counts.append(eligible);anchored_counts.append(anchored)
         eligible_anchors.append(tuple(qualified))
         # A repair needs an open breach, so a record shows a backlog that the flag denies.

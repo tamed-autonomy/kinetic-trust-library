@@ -49,6 +49,15 @@ class RepairCapacityTests(unittest.TestCase):
         self.assertEqual(value.eligible_record_counts,(0,))
         self.assertEqual(value.effective_capacity,0)
 
+    def test_a_record_that_lost_its_anchor_does_not_make_its_repairer_a_rested_one(self):
+        """Otherwise the zone would show more capacity when it loses a record."""
+        def capacity(*verified):
+            records=tuple(record(n+1,at,verified=flag) for n,(at,flag) in enumerate(zip((0,".4",".8"),verified)))
+            return project_repair_capacity(declared_capacity=9,windows=(RepairCapacityWindow(0,1,True,records),),repairer_interval=".5").effective_capacity
+        self.assertEqual(capacity(True,True,True),1)
+        self.assertEqual(capacity(True,False,True),1)
+        self.assertEqual(capacity(True,True,False),1)
+
     def test_unknown_and_zero_capacity_without_demonstrated_history(self):
         self.assertIsNone(project_repair_capacity(declared_capacity=4,windows=()).effective_capacity)
         self.assertIsNone(project_repair_capacity(declared_capacity=None,windows=()).effective_capacity)
