@@ -118,6 +118,11 @@ class InstalledStandingVerifier:
                 or self.repair_verifier.deployment_profile_bytes!=self.deployment_profile_bytes
                 or self.repair_verifier.algorithm!=self.algorithm):
             raise ValidationError("repair and standing policies must share a deployment/digest algorithm")
+        # Only here are the acts known that lift the ceiling. Those of a foreign agent
+        # add to its standing in its home zone, and another part of that comes here.
+        if (self.repair_verifier is not None and self.repair_verifier.lifts_by_resilience
+                and (not self.require_resilience_history or self.federation_verifier is not None)):
+            raise ValidationError("a lift by resilience requires a standing that scores the acts of a local agent")
         if self.federation_verifier is not None and (type(self.federation_verifier) is not InstalledFederationVerifier
                 or self.federation_verifier.deployment_profile_bytes!=self.deployment_profile_bytes or self.federation_verifier.algorithm!=self.algorithm
                 or _parse_jcs_object(self.federation_verifier.profile_bytes).get("standing_binding")!="admission-digest-ceiling-v1"):
@@ -215,6 +220,9 @@ class InstalledStandingVerifier:
                     resilience = _SCORES.of(body_bytes, lambda: score_software_resilience(acts))
                 else:
                     resilience = history.resilience
+                lifted = None if repair is None else repair.resilience_now
+                if lifted is not None and (total not in (None, lifted) or resilience != lifted.resilience()):
+                    raise ValidationError("the ceiling was lifted by other acts than those of the standing")
                 friction = resilience.maximum_friction
                 crisis = friction >= Decimal("0.9")
                 por_contribution = resilience.contribution

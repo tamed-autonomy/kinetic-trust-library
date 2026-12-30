@@ -17,6 +17,7 @@ from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .earned_repair import EarnedRepairAct,project_earned_ceiling
 from .software_por import SoftwareResilienceTotal
+from ._exact import finite_decimal
 from .wire_precision import wire_floor
 
 
@@ -33,18 +34,20 @@ def _peer_share(raw):
     return Fraction(as_decimal(deployment["peer_share"],name="peer share",minimum=0,maximum=100))
 
 
-def _gained_ceiling(ceiling,since,peer_share):
-    """Lift a ceiling by the resilience that was earned after the reconciliation record.
-
-    ``since`` has the total of all acts up to that record, and that of all acts now.
-    """
+def _totals(since):
+    """Return the total of all acts up to the reconciliation record, and that of all acts now."""
     if type(since) is not dict or set(since)!={"before","now"}:
         raise ValidationError("a lift by resilience requires its totals before and now")
     before,now=(SoftwareResilienceTotal.read(since[name]) for name in ("before","now"))
-    if now.acts<before.acts or now.score<before.score or now.maximum_friction<before.maximum_friction:
-        raise ValidationError("the resilience now lacks acts from before the reconciliation")
+    if not now.continues(before):
+        raise ValidationError("no acts after the reconciliation lead from one resilience total to the other")
+    return before,now
+
+
+def _gained_ceiling(ceiling,before,now,peer_share):
+    """Lift a ceiling by the resilience that was earned after the reconciliation record."""
     gain=Fraction(now.resilience().contribution)-Fraction(before.resilience().contribution)
-    return min(Decimal(100),ceiling+wire_floor(gain*(100-peer_share)/100))
+    return finite_decimal(min(Fraction(100),Fraction(ceiling)+Fraction(wire_floor(gain*(100-peer_share)/100))))
 
 
 def _profile(raw):
@@ -93,6 +96,8 @@ class RepairAssessment:
     source_evidence_bytes: bytes
     ceiling_lift_profile_bytes: bytes | None
     lifted_ceilings: tuple[tuple[str,Decimal], ...]
+    # What the lift by resilience took for the total of all acts now.
+    resilience_now: SoftwareResilienceTotal | None
 
     def __init__(self,*args,**kwargs):raise TypeError("repair assessments require installed verification")
 
@@ -130,6 +135,12 @@ class InstalledRepairVerifier:
         elif self.ceiling_lift_profile_bytes is not None or self.ceiling_lift_adapter is not None:
             raise ValidationError("earned ceiling policy requires explicit declaration")
 
+    @property
+    def lifts_by_resilience(self):
+        """Tell whether the Library's own formula lifts a ceiling after the record."""
+        return (self.ceiling_lift_profile_bytes is not None
+            and _parse_jcs_object(self.ceiling_lift_profile_bytes)["formula"]==RESILIENCE_GAIN)
+
     def evaluate(self,*,actual_operation,evaluated_at,clock_healthy):
         if not _time(evaluated_at) or clock_healthy is not True:raise ValidationError("repair requires a healthy current clock")
         op_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(op_bytes)
@@ -149,8 +160,7 @@ class InstalledRepairVerifier:
                 or any(type(state[name]) is not str or not state[name] for name in ("lineage","zone_id"))
                 or type(state["breaches"]) is not list or len(state["breaches"])>4096):
             raise ValidationError("repair state differs from current actor/invocation/profile/time")
-        by_resilience=("ceiling_lift" in profile
-            and _parse_jcs_object(self.ceiling_lift_profile_bytes)["formula"]==RESILIENCE_GAIN)
+        by_resilience=self.lifts_by_resilience;resilience_now=None
         projections=[];anchors=set();ceiling=None;after=None;lifted=[];reductions=[]
         for entry in state["breaches"]:
             expected={"breach_anchor","entry_class","standing_at_breach","previous_delta",
@@ -179,6 +189,11 @@ class InstalledRepairVerifier:
                     raise ValidationError("nothing lifts the ceiling of an open breach")
                 ceiling=initial if ceiling is None else min(ceiling,initial)
                 projections.append((entry["breach_anchor"],None));continue
+            if by_resilience:
+                before,now=_totals(entry["resilience_since_record"])
+                if resilience_now not in (None,now):
+                    raise ValidationError("the breaches of one lineage differ in its resilience now")
+                resilience_now=now
             if type(record) is not dict or set(record)!={field.name for field in fields(ReconciliationFacts)}:
                 raise ValidationError("incomplete reconciliation semantic record")
             if (any(record[name]!=entry[name] for name in ("breach_anchor","standing_at_breach","previous_delta","breached_at",
@@ -197,7 +212,7 @@ class InstalledRepairVerifier:
                 reductions[-1][3:5]=[projection.anchored_at,Fraction(projection.delta)]
                 current=projection.ceiling
                 if by_resilience:
-                    current=_gained_ceiling(current,entry["resilience_since_record"],_peer_share(self.deployment_profile_bytes))
+                    current=_gained_ceiling(current,before,now,_peer_share(self.deployment_profile_bytes))
                     lifted.append((entry["breach_anchor"],current))
                 elif "ceiling_lift" in profile:
                     import rfc8785
@@ -232,7 +247,8 @@ class InstalledRepairVerifier:
             operation_digest=invocation,profile_bytes=self.profile_bytes,evaluated_at=evaluated_at,expires_at=state["expires_at"],
             actor=state["actor"],lineage=state["lineage"],zone_id=state["zone_id"],breaches=tuple(projections),
             authenticated_state_bytes=source.state_bytes,source_evidence_bytes=source.evidence_bytes,
-            ceiling_lift_profile_bytes=self.ceiling_lift_profile_bytes,lifted_ceilings=tuple(lifted)).items():object.__setattr__(result,name,value)
+            ceiling_lift_profile_bytes=self.ceiling_lift_profile_bytes,lifted_ceilings=tuple(lifted),
+            resilience_now=resilience_now).items():object.__setattr__(result,name,value)
         return result
 
 

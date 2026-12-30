@@ -46,6 +46,10 @@ class SoftwareResilienceTotal:
             raise ValidationError("a resilience total consists of exact decimals")
         as_decimal(self.maximum_friction, name="maximum friction", minimum=0, maximum=1)
         score = as_decimal(self.score, name="resilience score", minimum=0)
+        if self.score.is_signed() or self.maximum_friction.is_signed():
+            raise ValidationError("a resilience total has no negative zero")
+        # Whoever reads its record takes no longer text than this.
+        as_decimal(_text(score), name="resilience score")
         # Each act adds at most the weight of the worst friction there was.
         _, weight = friction_category(self.maximum_friction)
         if (score == 0) != (self.maximum_friction == 0) or score > weight * self.acts:
@@ -53,6 +57,16 @@ class SoftwareResilienceTotal:
 
     def resilience(self) -> SoftwareResilience:
         return _resilience(self.score, self.maximum_friction)
+
+    def continues(self, earlier: "SoftwareResilienceTotal") -> bool:
+        """Tell whether some acts can have made this total of an earlier one."""
+        if self.acts < earlier.acts or self.maximum_friction < earlier.maximum_friction:
+            return False
+        earned = Fraction(self.score) - Fraction(earlier.score)
+        if self.maximum_friction > earlier.maximum_friction and earned <= 0:
+            return False
+        _, weight = friction_category(self.maximum_friction)
+        return 0 <= earned <= weight * (self.acts - earlier.acts)
 
     def record(self) -> dict[str, object]:
         """Return the one written form. The numbers are texts, because they are exact."""

@@ -3,7 +3,8 @@ import json
 import random
 import unittest
 from dataclasses import replace
-from decimal import Decimal
+from decimal import Decimal, Inexact, localcontext
+from fractions import Fraction
 from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace
@@ -55,7 +56,8 @@ class ResilienceTotalTests(unittest.TestCase):
         self.assertEqual(SoftwareResilienceTotal.read(hundred.record()), hundred)
         for wrong in (None, [], {}, {**written, "more": 1}, {**written, "score": 5.5}, {**written, "score": "5.50"},
                       {**written, "score": "5,5"}, {**written, "maximum_friction": 0.95}, {**written, "acts": "3"},
-                      {**written, "acts": 3.0}, {**written, "acts": True}, {"acts": 3, "score": "5.5"}):
+                      {**written, "acts": 3.0}, {**written, "acts": True}, {"acts": 3, "score": "5.5"},
+                      dict(acts=0, score="-0", maximum_friction="0"), dict(acts=0, score="0", maximum_friction="-0")):
             with self.subTest(wrong=wrong), self.assertRaises(ValidationError):
                 SoftwareResilienceTotal.read(wrong)
 
@@ -68,7 +70,9 @@ class ResilienceTotalTests(unittest.TestCase):
                 SoftwareResilienceTotal(acts, Decimal(score), Decimal(friction))
         for acts, score, friction in ((1, 1, "0.4"), (1, 2, "0.6"), (1, 5, "0.8"), (1, 10, 1), (2**53 - 1, 1, "0.4")):
             SoftwareResilienceTotal(acts, Decimal(score), Decimal(friction))
-        for wrong in ((1, 1, Decimal("0.4")), (1, Decimal(1), 0.4), (1.0, Decimal(1), Decimal("0.4"))):
+        # Nobody could read what it writes.
+        for wrong in ((1, 1, Decimal("0.4")), (1, Decimal(1), 0.4), (1.0, Decimal(1), Decimal("0.4")),
+                      (1, Decimal("1e-200"), Decimal("0.4"))):
             with self.subTest(wrong=wrong), self.assertRaises(ValidationError):
                 SoftwareResilienceTotal(*wrong)
 
@@ -84,6 +88,7 @@ class ResilienceTotalTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             add_software_resilience(total, [act(2, 0.4, "1e-40")])
 
+    @unittest.skipUnless(INSTALLED, "install v3-proofs")
     def test_only_an_act_under_stress_is_attested(self):
         self.assertIsNone(software_resilience_act("a", friction=0.3, action_risk=40))
         found = software_resilience_act("a", friction=0.300001, action_risk=40)
@@ -99,8 +104,7 @@ class ResilienceTotalTests(unittest.TestCase):
         score_software_resilience([found])
 
 
-@unittest.skipUnless(INSTALLED, "install v3-proofs")
-class StandingFromTotalTests(unittest.TestCase):
+class StandingCase(unittest.TestCase):
     def setUp(self):
         import rfc8785
         from kinetic_trust_library.v3.assessed_root_selection import select_assessed_roots
@@ -125,6 +129,9 @@ class StandingFromTotalTests(unittest.TestCase):
         finally:
             self.body = original
 
+
+@unittest.skipUnless(INSTALLED, "install v3-proofs")
+class StandingFromTotalTests(StandingCase):
     def test_a_total_gives_the_standing_of_its_acts(self):
         for frictions in ((), (0.2,), (0.4,), (0.5, 0.4), (0.7,), (0.95, 0.95, 0.1)):
             acts = [act(number, friction, 0.9) for number, friction in enumerate(frictions)]
@@ -157,6 +164,71 @@ class StandingFromTotalTests(unittest.TestCase):
                 replace(self.lists, **wrong)
 
 
+def lifting(deployment, before, now, /, **more):
+    """Return a repair verifier with the lift by resilience, its state and its operation."""
+    import rfc8785
+    from kinetic_trust_library.v3.demand_supplier import _digest
+    lift = dict(id="urn:test:gain", version=1, unit="ktp-standing-points", formula="resilience-gain-v1")
+    verifier, state, operation, profile, _ = fixture(deployment=deployment, **more)
+    profile["ceiling_lift"] = dict(id=lift["id"], version=1, digest=_digest(lift, "sha256"))
+    state["profile_digest"] = _digest(profile, "sha256")
+    state["breaches"][0]["resilience_since_record"] = dict(before=before.record(), now=now.record())
+    return replace(verifier, profile_bytes=rfc8785.dumps(profile), ceiling_lift_profile_bytes=rfc8785.dumps(lift)), state, operation
+
+
+@unittest.skipUnless(INSTALLED, "install v3-proofs")
+class StandingAfterRepairTests(StandingCase):
+    """The ceiling and the standing come from the same acts."""
+
+    def setUp(self):
+        super().setUp()
+        self.acts = [act(number, 0.95, 1) for number in range(3)]
+        self.total = add_software_resilience(SoftwareResilienceTotal(), self.acts)
+        profile = json.loads(self.lists.deployment_profile_bytes)
+        first = add_software_resilience(SoftwareResilienceTotal(), self.acts[:1])
+        self.repair, self.state, _ = lifting(
+            profile, first, self.total, operation=self.facts["actual_operation"], now=1030)
+        self.lists = replace(self.lists, repair_verifier=self.repair)
+        self.totals = replace(self.totals, repair_verifier=self.repair)
+
+    def test_the_ceiling_is_lifted_with_a_total_and_with_the_acts(self):
+        for verifier, more in ((self.totals, dict(resilience_total=self.total.record())),
+                               (self.totals, dict(resilience_history=self.acts)),
+                               (self.lists, dict(resilience_history=self.acts))):
+            with self.subTest(more=more):
+                found = self.evaluate(verifier, **more)
+                self.assertEqual(found.repair.resilience_now, self.total)
+                self.assertGreater(found.repair.standing_ceiling, 60)
+
+    def test_the_acts_that_lift_the_ceiling_are_those_of_the_standing(self):
+        more = add_software_resilience(self.total, [act(3, 0.95, 1)])
+        calm = add_software_resilience(self.total, [act(3, 0.1)])
+        for verifier, given in (
+            (self.totals, dict(resilience_total=more.record())),
+            (self.totals, dict(resilience_total=calm.record())),
+            (self.totals, dict(resilience_total=SoftwareResilienceTotal().record())),
+            (self.totals, dict(resilience_history=self.acts[:2])),
+            (self.lists, dict(resilience_history=[])),
+        ):
+            with self.subTest(given=given), self.assertRaises(ValidationError):
+                self.evaluate(verifier, **given)
+
+    def test_without_a_repaired_breach_there_is_nothing_to_compare(self):
+        self.state["breaches"] = []
+        found = self.evaluate(self.totals, resilience_total=SoftwareResilienceTotal().record())
+        self.assertIsNone(found.repair.resilience_now)
+
+    def test_only_a_standing_that_is_scored_here_can_lift(self):
+        """Neither what a provider computed nor what a home zone admits says which acts there were."""
+        from kinetic_trust_library.v3.federation import InstalledFederationVerifier
+        with self.assertRaisesRegex(ValidationError, "by resilience"):
+            replace(self.lists, require_resilience_history=False)
+        replace(self.lists, require_resilience_history=False, repair_verifier=None)
+        foreign = object.__new__(InstalledFederationVerifier)
+        with self.assertRaisesRegex(ValidationError, "by resilience"):
+            replace(self.lists, federation_verifier=foreign)
+
+
 @unittest.skipUnless(INSTALLED, "install v3-proofs")
 class CeilingLiftTests(unittest.TestCase):
     """KTP-REPAIR, The Cost: the ceiling lifts only by acts recorded after the record."""
@@ -171,13 +243,9 @@ class CeilingLiftTests(unittest.TestCase):
         self.install()
 
     def install(self, peer_share=0):
-        verifier, self.state, self.operation, profile, _ = fixture(
-            deployment=dict(profile_id="repair-test", version=1, peer_share=peer_share))
-        profile["ceiling_lift"] = dict(id=self.lift["id"], version=1, digest=self.digest(self.lift))
-        self.state["profile_digest"] = self.digest(profile)
-        self.verifier = replace(verifier, profile_bytes=self.dumps(profile), ceiling_lift_profile_bytes=self.dumps(self.lift))
+        self.verifier, self.state, self.operation = lifting(
+            dict(profile_id="repair-test", version=1, peer_share=peer_share), self.before, self.now)
         self.entry, = self.state["breaches"]
-        self.entry["resilience_since_record"] = dict(before=self.before.record(), now=self.now.record())
 
     def ceiling(self):
         result = self.verifier.evaluate(actual_operation=self.operation, evaluated_at=1000, clock_healthy=True)
@@ -199,6 +267,62 @@ class CeilingLiftTests(unittest.TestCase):
         lift = replace(self.now, score=Decimal(50)).resilience().contribution - 10
         self.assertLessEqual(self.ceiling(), 60 + lift)
         self.assertGreater(self.ceiling(), 60 + lift - Decimal("1e-11"))
+
+    def test_a_ceiling_with_many_digits_does_not_rise_by_rounding(self):
+        self.entry["resilience_since_record"]["now"] = self.before.record()
+        for standing in ("66.66666666666666666666666666666666", "66.666", "33.33333333333333"):
+            for entry in (self.entry, self.entry["record_facts"]):
+                entry["standing_at_breach"] = standing
+            exact = Fraction(standing) * 3 / 4
+            for precision in (3, 28):
+                with self.subTest(standing=standing, precision=precision), localcontext() as context:
+                    context.prec = precision
+                    context.traps[Inexact] = True
+                    self.assertEqual(Fraction(self.ceiling()), exact)
+
+    def test_acts_that_nobody_did_lift_nothing(self):
+        """Each act adds at most ten to the score, and only what it adds counts."""
+        total = SoftwareResilienceTotal
+        for before, now in (
+            (total(20, Decimal(9), Decimal("0.95")), total(20, Decimal(99), Decimal("0.95"))),
+            (total(1000, Decimal(9), Decimal("0.95")), total(1001, Decimal(999), Decimal("0.95"))),
+            (total(5, Decimal(2), Decimal("0.4")), total(6, Decimal("7.1"), Decimal("0.8"))),
+            (total(5, Decimal(9), Decimal("0.9")), total(9, Decimal(9), Decimal("0.95"))),
+        ):
+            self.entry["resilience_since_record"] = dict(before=before.record(), now=now.record())
+            with self.subTest(before=before, now=now), self.assertRaises(ValidationError):
+                self.ceiling()
+        for before, now in (
+            (total(1000, Decimal(9), Decimal("0.95")), total(1001, Decimal(19), Decimal("0.95"))),
+            (total(5, Decimal(2), Decimal("0.4")), total(6, Decimal(7), Decimal("0.8"))),
+            (total(5, Decimal(2), Decimal("0.4")), total(9, Decimal(2), Decimal("0.4"))),
+            (total(), total(1, Decimal(1), Decimal("0.4"))),
+        ):
+            self.entry["resilience_since_record"] = dict(before=before.record(), now=now.record())
+            with self.subTest(before=before, now=now):
+                self.ceiling()
+
+    def test_all_breaches_know_the_same_acts_of_now(self):
+        import copy
+        second = copy.deepcopy(self.entry)
+        for entry in (second, second["record_facts"]):
+            entry["breach_anchor"] = "sha256:" + "5" * 64
+            entry["previous_delta"] = "0.25"
+        second["record_facts"]["record_breach_anchor"] = second["breach_anchor"]
+        self.state["breaches"].append(second)
+        self.verifier.evaluate(actual_operation=self.operation, evaluated_at=1000, clock_healthy=True)
+        second["resilience_since_record"]["now"] = replace(self.now, acts=21).record()
+        with self.assertRaises(ValidationError):
+            self.verifier.evaluate(actual_operation=self.operation, evaluated_at=1000, clock_healthy=True)
+
+    def test_a_record_that_closes_nothing_lifts_nothing(self):
+        """Its totals still have to be right."""
+        self.entry["record_facts"]["current_anchor_verified"] = False
+        result = self.verifier.evaluate(actual_operation=self.operation, evaluated_at=1000, clock_healthy=True)
+        self.assertEqual((result.reentry_eligible, result.lifted_ceilings), (False, ()))
+        self.entry["resilience_since_record"] = "junk"
+        with self.assertRaises(ValidationError):
+            self.verifier.evaluate(actual_operation=self.operation, evaluated_at=1000, clock_healthy=True)
 
     def test_a_ceiling_ends_at_100(self):
         self.entry["resilience_since_record"]["now"] = SoftwareResilienceTotal(
@@ -235,9 +359,16 @@ class CeilingLiftTests(unittest.TestCase):
             replace(self.verifier, ceiling_lift_adapter=SimpleNamespace(project=lambda **_: 100))
         with self.assertRaises(ValidationError):
             replace(self.verifier, ceiling_lift_profile_bytes=None)
-        self.lift["formula"] = "another formula"
+        self.assertTrue(self.verifier.lifts_by_resilience)
+        self.assertFalse(fixture()[0].lifts_by_resilience)
+        other = {**self.lift, "formula": "another formula"}
+        profile = json.loads(self.verifier.profile_bytes)
+        profile["ceiling_lift"]["digest"] = self.digest(other)
+        changed = dict(profile_bytes=self.dumps(profile), ceiling_lift_profile_bytes=self.dumps(other))
         with self.assertRaises(ValidationError):
-            self.install()
+            replace(self.verifier, **changed)
+        installed = replace(self.verifier, **changed, ceiling_lift_adapter=SimpleNamespace(project=lambda **_: 100))
+        self.assertFalse(installed.lifts_by_resilience)
 
     def test_the_share_of_the_peers_has_to_be_known(self):
         _, _, _, profile, _ = fixture()
