@@ -13,8 +13,11 @@ the profile credits. So that nothing else changes it:
 - The windows end at multiples of their length since 1970. If they ended whenever somebody
   asks, the same breaches would fall into other windows from second to second.
 - A window counts under the profile that was in force when it ended. An amendment changes
-  what comes, and not what was. Until the next window ends, everybody measures the last
-  one by the amended profile as well. If that shows a larger excess, it stays too.
+  what comes, and not what was: the new profile begins with the excess that the old one has
+  shown in that second.
+- From then on, everybody measures the last whole window and the one that runs by the new
+  profile. If they show a larger excess, that one counts. Nothing before them counts again,
+  and no repair from before the amendment retires what the old profile has shown.
 
 In a window with a breach the zone had an accountable root, because a lineage has one that
 answers for it.
@@ -23,14 +26,15 @@ If the profile declares ``recovery``, the account also says in which tier of KTP
 the zone was. A tier begins with the measure and ends only with the recovery predicate, and
 that has to hold for the whole recovery window. So this follows every tier from its begin:
 
-- A tier ends only when a window is over and those before it hold too. What happens after
-  that can begin another one.
+- A tier ends only when a window is over and those before it hold too. Then the zone is in
+  the worst milder tier that would not end there. What happens after that can begin another
+  one.
 - What counts is the worst moment of each window, and not only its end. An undeclared
   capacity measures nothing. For one of zero, see ``recovery_measures``.
 - The rates of the predicate are the number of records in one window. The RFC does not say
   what they are counted over.
-- Another profile ends no tier. It has to show a whole recovery window of its own. What the
-  last window from before shows by the new one can begin a tier.
+- Another profile ends no tier. It has to show a whole recovery window of its own, in which
+  no other one counted. What the last window from before shows by the new one can begin a tier.
 """
 import re
 from bisect import bisect_left
@@ -39,8 +43,9 @@ from fractions import Fraction
 
 from kinetic_trust_library.errors import ValidationError
 
-from .installed_ambient_repair import _profile, _rational, project_ledger, read_ledger, recovery_measures
+from .installed_ambient_repair import _profile, _rational, carried_excess, project_ledger, read_ledger, recovery_measures
 from .installed_repair_recovery import _parameters
+from .repair_capacity import _demonstrated
 from .repair_recovery import RecoveryWindow, project_recovery
 from .root_lifecycle import _time
 
@@ -190,15 +195,41 @@ class _Tiers:
         return next(row for first, last, row in self.runs if first <= end <= last)
 
 
+class _Heat:
+    """What has arrived in a window. Mostly many lineages have the same weight, and those count together."""
+
+    def __init__(self):
+        self.of, self.sizes = {}, {}
+
+    @property
+    def lineages(self):
+        return len(self.of)
+
+    def add(self, lineage, weight):
+        before = self.of.get(lineage)
+        if before is not None:
+            self.sizes[before] -= 1
+            if not self.sizes[before]:
+                del self.sizes[before]
+        after = self.of[lineage] = weight + (before or 0)
+        self.sizes[after] = self.sizes.get(after, 0) + 1
+
+    def utilization(self, capacity, share):
+        """Return what ``project_ambient_window`` says of these arrivals, or None without a capacity."""
+        if not capacity:
+            return None
+        return sum((min(size, capacity * share) * count for size, count in self.sizes.items()), Fraction(0)) / capacity
+
+
 class _Ledger:
     """The windows of one profile, oldest first.
 
     A bank has the excess of each class by its name, and that of the whole zone by None.
-    ``begun_at`` is the end of the last window that ``bank`` has in it already, and
-    ``tier`` the one in which the zone was at ``since``, when this profile began to count.
+    ``seen`` is the one that the profile before this one had at ``since``, when this one began
+    to count, and ``tier`` the one in which the zone was then.
     """
 
-    def __init__(self, raw, breaches, *, bank, begun_at, tier, since):
+    def __init__(self, raw, breaches, *, seen, tier, since):
         self.profile = _profile(raw)
         self.classes = tuple(self.profile["entry_classes"])
         if any(breach.entry_class not in self.classes for breach in breaches):
@@ -208,17 +239,21 @@ class _Ledger:
         self.length = self.profile["window_seconds"]
         self.span = self.profile["recovery_windows"] * self.length
         self.credit = _rational(self.profile["retirement_credit_per_weight"])
-        self.bank = {name: bank.get(name, Fraction(0)) for name in (None, *self.classes)}
-        self.begun_at = begun_at
+        self.criticality, self.share = _rational(self.profile["criticality"]), _rational(self.profile["single_lineage_share"])
+        self.weights = {name: _rational(entry["weight"]) for name, entry in self.profile["entry_classes"].items()}
+        self.nothing = dict.fromkeys((None, *self.classes), Fraction(0))
         self.tier = tier
         self.since = since
-        self.new_since = begun_at
         # Everybody has seen the last window from before by this profile too. One near 1970 does not have a state.
         self.first = since - since % self.length
-        self.sees_first = self.first >= self.span + self.length
+        self.sees_first = self.first >= self.span
+        self.seen = {name: seen.get(name, Fraction(0)) for name in self.nothing}
+        # What only the profile before has shown, and the part of the bank that no repair from before ``since`` retires.
+        self.bank = self.kept = self.seen
         self.tiers = None
         if "recovery" in self.profile:
-            self.tiers = _Tiers(self.profile, tier=tier, before=self.first - self.length * self.sees_first)
+            tells = self.first >= self.span + self.length
+            self.tiers = _Tiers(self.profile, tier=tier, before=self.first - self.length * tells)
         self.busy = []  # the ends of the windows with a breach or a repair that can still count
         self.over = None  # the last window that was looked at, and what it shows
         # A record that somebody amends twice in one window is one record.
@@ -256,21 +291,24 @@ class _Ledger:
         }
 
     def _weigh(self, counts):
-        entries = self.profile["entry_classes"]
-        return sum((count * _rational(entries[name]["weight"]) for name, count in counts.items()), Fraction(0))
+        return sum((count * self.weights[name] for name, count in counts.items()), Fraction(0))
 
-    def _retired(self, bank, start, before):
-        """Return what the repairs since ``start`` retire of ``bank``. None of them does it twice."""
-        start = max(start, self.new_since)
+    def _closed(self, start, before):
+        """Return the weight of the breaches that repairs from ``start`` on have closed, in the zone and in each class."""
         closed = dict.fromkeys(self.classes, 0)
         for breach in self.breaches:
             closed[breach.entry_class] += breach.closed_before(before) and not breach.closed_before(start)
-        return {
-            "retired_excess": _exact(min(bank[None], self._weigh(closed) * self.credit)),
-            "retired_excess_by_class": {
-                name: _exact(min(bank[name], self._weigh({name: closed[name]}) * self.credit)) for name in self.classes
-            },
-        }
+        return {None: self._weigh(closed), **{name: self._weigh({name: count}) for name, count in closed.items()}}
+
+    def _retirement(self, name, excess, early, late):
+        """Return how much of an excess the weights retire that were closed before ``since``, and later. None of them does it twice."""
+        found = min(max(Fraction(0), excess - self.kept[name]), early * self.credit)
+        return found + min(excess - found, late * self.credit)
+
+    def _retired(self, bank, start, before):
+        early, late = self._closed(start, self.since), self._closed(max(start, self.since), before)
+        retired = {name: _exact(self._retirement(name, excess, early[name], late[name])) for name, excess in bank.items()}
+        return {"retired_excess": retired.pop(None), "retired_excess_by_class": retired}
 
     def _whole(self, end, bank):
         """Return the state when the window that ends at ``end`` is over, if it began with ``bank``."""
@@ -312,11 +350,22 @@ class _Ledger:
 
     def _opening(self, end):
         """Return the bank with which the window that ends at ``end`` began."""
-        if self.new_since < end:
+        if end != self.first:
             return self.bank
-        # The profile is newer than this window. What that left is known, and stays.
-        again = self._metrics(self._whole(end, dict.fromkeys(self.bank, Fraction(0))), end).carried
-        return {name: max(Fraction(0), left - again[name]) for name, left in self.bank.items()}
+        # The profile is newer than this window. What it shows until ``since`` is no other excess than what is known.
+        self._advance(end - self.span, self.since)
+        self.kept = self.nothing
+        again = self._shown(self._whole(end, self.nothing), end, self.since)
+        self.kept = {name: max(Fraction(0), seen - again[name]) for name, seen in self.seen.items()}
+        return self.kept
+
+    def _shown(self, whole, end, before):
+        """Return the bank right before a second of the window that follows the state ``whole`` of the one before it."""
+        bank = self._metrics(whole, end).carried
+        if before == end:
+            return bank
+        since = self._metrics(self._running(whole, bank, end, before), before - 1).since
+        return {name: carried_excess(self.profile, view) for name, view in since.items()}
 
     def _running(self, whole, bank, start, before):
         """Return the state ``whole`` of the window that ended at ``start``, with what has happened since."""
@@ -332,51 +381,66 @@ class _Ledger:
     def _rates(self, start, before):
         """Return how many records were amended to raise a harm, and how many did not attend what they had sought.
 
-        A window that an earlier profile judges has none here. So it can begin a tier, and it ends none.
+        A window in which an earlier profile counted has none here. So it can begin a tier, and it ends none.
         """
-        if before <= self.since:
+        if start < self.since:
             return None, None
         return tuple(bisect_left(times, before) - bisect_left(times, start) for times in (self.raised, self.absent))
 
     def _worst(self, whole, bank, start, before):
-        """Return the highest utilization, stock and bank of a window, right before each repair and in its last second.
+        """Return the highest utilization, stock and bank of a window that any second of it showed.
 
         When it is over, the oldest window does not count any more. So that can show less than its last second did.
-        As long as no capacity changes, the utilization only grows. So this looks at the moments between two of the
-        same capacities only for the stock. The bank can have been larger there, if it has been there at all.
+        Between two repairs all three can only grow. So this looks at the moment right before each one, and at the last.
         """
-        repaired = {breach.repair.anchored_at for breach in self.breaches if breach.repair is not None}
-        moments = sorted({before, *(second for second in repaired if start < second < before)})
-        found = []
-
-        def look(second):
-            state = self._running(whole, bank, start, second)
-            since = self._metrics(state, second - 1).since
-            _, _, _, highest, banked = recovery_measures(self.profile, since, bank)
-            found.append((highest, banked))
-            # Without a backlog the declared capacity counts. It can fall only when that begins.
-            return [(view.effective_capacity, view.uncapped_arrival > 0) for view in since.values()]
-
-        first = look(moments[0])
-        parts = [(0, first, len(moments) - 1, look(before) if len(moments) > 1 else first)]
-        while parts:
-            low, one, high, other = parts.pop()
-            if high - low > 1 and one != other:
-                middle = (low + high) // 2
-                shown = look(moments[middle])
-                parts += (low, one, middle, shown), (middle, shown, high, other)
-        return max(highest for highest, _ in found), self._most_open(moments), max(banked for _, banked in found)
+        state = {**self._running(whole, bank, start, before), "accountable_roots": 1}
+        running = read_ledger(self.profile, state, evaluated_at=before - 1).running
+        eligible = set(running.capacity.eligible_record_anchors[-1])
+        during = [breach for breach in self.breaches if breach.entered_at < before and not breach.closed_before(start)]
+        utilization, banked = Fraction(0), Fraction(0)
+        for name, capacity in ((None, running.capacity), *running.class_capacities):
+            backlogs = [window["backlog_positive"] if name is None else window["backlog_by_class"][name] for window in whole["capacity_windows"]]
+            samples = [count for count, backlog in zip(capacity.eligible_record_counts, backlogs) if backlog]
+            arrivals, repairs = {}, {}
+            for breach in during:
+                if name in (None, breach.entry_class):
+                    if breach.entered_at >= start:
+                        arrivals.setdefault(breach.entered_at, []).append(breach)
+                    if breach.repair is not None and start <= breach.repair.anchored_at < before:
+                        repairs.setdefault(breach.repair.anchored_at, []).append(breach)
+            weight = Fraction(1) if name is None else _rational(self.profile["entry_classes"][name]["weight"])
+            heat, done, early, late = _Heat(), 0, Fraction(0), Fraction(0)
+            for second in sorted({*arrivals, *repairs, before}):
+                if second == before or second in repairs and second > start:
+                    # What counts is what somebody saw who asked in the second before.
+                    left = bank[name] - self._retirement(name, bank[name], early, late)
+                    limit = None if capacity.declared_capacity is None else min(capacity.declared_capacity, _demonstrated(samples, done)) * weight
+                    used = heat.utilization(limit, self.share)
+                    utilization = max(utilization, heat.lineages * self.share if limit == 0 else used or 0)
+                    # Before ``since`` the excess was that of another profile.
+                    if second > self.since:
+                        banked = max(banked, left if used is None else left + max(Fraction(0), self.criticality * used - 1))
+                for breach in arrivals.get(second, ()):
+                    heat.add(breach.lineage, self.weights[breach.entry_class])
+                for breach in repairs.get(second, ()):
+                    done += breach.repair.anchor in eligible
+                    if breach.repair.current_anchor_verified and second < self.since:
+                        early += self.weights[breach.entry_class]
+                    elif breach.repair.current_anchor_verified:
+                        late += self.weights[breach.entry_class]
+        repaired = {breach.repair.anchored_at for breach in during if breach.repair is not None}
+        return utilization, self._most_open({before, *(second for second in repaired if start < second < before)}), banked
 
     def _most_open(self, moments):
         """Return the highest weight of the open breaches right before one of these seconds."""
         changes = {}
         for breach in self.breaches:
-            weight = _rational(self.profile["entry_classes"][breach.entry_class]["weight"])
+            weight = self.weights[breach.entry_class]
             changes[breach.entered_at] = changes.get(breach.entered_at, 0) + weight
             if breach.repair is not None and breach.repair.current_anchor_verified:
                 changes[breach.repair.anchored_at] = changes.get(breach.repair.anchored_at, 0) - weight
         seconds, most, stock = sorted(changes, reverse=True), Fraction(0), Fraction(0)
-        for moment in moments:
+        for moment in sorted(moments):
             while seconds and seconds[-1] < moment:
                 stock += changes[seconds.pop()]
             most = max(most, stock)
@@ -397,11 +461,12 @@ class _Ledger:
     def _calm(self, last):
         """Show the windows without any breach or repair, up to the one that ends at ``last``."""
         while (first := self.tiers.shown + self.length) <= last:
-            # They show the same until a window with one of these does not count any more.
-            until = min([last, *(end + self.span - self.length for end in self.busy if end + self.span > first)])
+            start = first - self.length
+            # They show the same until a window with one of these does not count any more. The first one can belong to two profiles.
+            until = min([first if start < self.since else last, *(end + self.span - self.length for end in self.busy if end + self.span > first)])
             self._advance(first - self.span, first)
             measures = recovery_measures(self.profile, self._ended(first)[1].whole, self.bank)
-            row = self._row(measures, _NOTHING, first - self.length, first)
+            row = self._row(measures, _NOTHING, start, first)
             self.tiers.add(first, until, row)
 
     def account(self, end):
@@ -410,13 +475,12 @@ class _Ledger:
         moments |= {breach.repair.anchored_at for breach in self.waiting if breach.repair is not None}
         if self.tiers is not None:
             moments.update(self.raised)
-        # A window in which nothing happened changes no bank.
+        # A window in which nothing happened changes no bank, and no window before the first one counts here.
         ends = {at - at % self.length + self.length for at in moments}
-        ends = {until for until in ends if self.begun_at < until}
+        ends = {until for until in ends if until > self.first}
         if self.sees_first:
             ends.add(self.first)
         for until in sorted(until for until in ends if until <= end):
-            # An earlier profile has judged the ones before this.
             shows = self.tiers is not None and until > self.tiers.shown
             if shows:
                 self._calm(until - self.length)
@@ -427,29 +491,28 @@ class _Ledger:
                 measures = recovery_measures(self.profile, metrics.whole, self.bank)
                 self.tiers.add(until, until, self._row(measures, worst, until - self.length, until))
             self.busy = [*(at for at in self.busy if at + self.span > until), until]
-            if until > self.begun_at or until == self.first:
-                self.bank, self.begun_at = metrics.carried, max(self.begun_at, until)
-        self.begun_at = max(self.begun_at, end)
+            self.bank = metrics.carried
         if self.tiers is not None:
             self._calm(end)
 
     def leave(self, until):
-        """Go on until the second from which another profile counts."""
+        """Go on until the second from which another profile counts, and return what that one begins with."""
         end = until - until % self.length
         self.account(end)
-        if self.tiers is None:
-            return
-        self.tier = self.tiers.tier
-        if until == end or end < self.span + self.length:
-            return
-        # That profile judges this window. But a tier that has begun in it is there.
+        after = {"seen": self.bank, "tier": self.tier if self.tiers is None else self.tiers.tier, "since": until}
+        if until == end or end < self.span:
+            return after
+        # That profile judges this window. But the excess that it shows now is there, and so is a tier that has begun in it.
         self._advance(end - self.span, until)
         whole, metrics = self._ended(end)
+        after["seen"] = self._shown(whole, end, until)
+        if self.tiers is None or end < self.span + self.length:
+            return after
         bank = metrics.carried
         since = self._metrics(self._running(whole, bank, end, until), until - 1).since
         measures = recovery_measures(self.profile, since, bank)
         self.tiers.begin(self._row(measures, self._worst(whole, bank, end, until), end, until))
-        self.tier = self.tiers.tier
+        return {**after, "tier": self.tiers.tier}
 
     def state(self, now):
         """Return the state of now, with the last whole window and the one that runs."""
@@ -508,12 +571,11 @@ def compose_ambient_ledger(profile_bytes, breaches, *, evaluated_at, earlier_pro
     if (type(earlier_profiles) is not tuple or any(type(pair) is not tuple or len(pair) != 2 or not _time(pair[1])
             for pair in earlier_profiles)):
         raise ValidationError("an earlier ambient profile needs the second from which the next one counted")
-    bank, begun_at, tier, before = {}, 0, "normal", -1
+    if any(type(raw) is not bytes for raw in (profile_bytes, *(raw for raw, _ in earlier_profiles))):
+        raise ValidationError("an ambient ledger needs the exact bytes of each profile")
+    begin = {"seen": {}, "tier": "normal", "since": -1}
     for raw, until in earlier_profiles:
-        if not before < until <= evaluated_at:
+        if not begin["since"] < until <= evaluated_at:
             raise ValidationError("earlier ambient profiles follow each other, and end before now")
-        ledger = _Ledger(raw, tuple(breach for breach in breaches if breach.entered_at < until), bank=bank, begun_at=begun_at, tier=tier,
-            since=before)
-        ledger.leave(until)
-        bank, begun_at, tier, before = ledger.bank, ledger.begun_at, ledger.tier, until
-    return _Ledger(profile_bytes, breaches, bank=bank, begun_at=begun_at, tier=tier, since=before).state(evaluated_at)
+        begin = _Ledger(raw, tuple(breach for breach in breaches if breach.entered_at < until), **begin).leave(until)
+    return _Ledger(profile_bytes, breaches, **begin).state(evaluated_at)

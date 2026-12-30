@@ -82,7 +82,7 @@ class InstalledAmbientTests(unittest.TestCase):
             contingency=dict(triage_order="residual_harm,criticality",verifier_mutual_aid=True,admission_tightening=True))
         state["profile_digest"]=_digest(profile,"sha256")
         state["recovery"]=dict(previous_tier="debt-growth",history=[dict(starts_at=1010,ends_at=1020,
-            utilization="0.4",open_stock=0,banked_excess=0,amendment_rate=0,nonattendance_rate=0)],
+            utilization="0.39",open_stock=0,banked_excess=0,amendment_rate=0,nonattendance_rate=0)],
             amendment_rate=0,nonattendance_rate=0)
         v=replace(v,profile_bytes=rfc8785.dumps(profile))
         result=v.evaluate(actual_operation=op,evaluated_at=1030,clock_healthy=True)

@@ -52,6 +52,9 @@ def project_recovery(*,previous_tier,windows,criticality,recovery_windows,
     earlier windows supply trailing evidence, not an alternate replay history.
     No per-person values are accepted or produced.
 
+    Whoever leaves a tier is then in the highest milder one that would not end either, or in
+    none. ``recovered`` says that the prior tier has ended.
+
     ``running`` is what the window that is not over yet shows so far. It can begin a tier.
     It is no whole window, so it neither ends a tier, nor keeps one, nor makes a crisis.
     """
@@ -84,10 +87,13 @@ def project_recovery(*,previous_tier,windows,criticality,recovery_windows,
         return 2 if current>1 else 1 if current>1/k else 0
     measured=3 if full and all(held(row)>=2 for row in tail) else begun(parsed[-1])
     threshold={"reserve-gone":1/k,"debt-growth":Fraction(1),"crisis":Fraction(2)}
-    recovered=previous_tier!="normal" and full and all(
-        all(value is not None for value in row) and max(held(row),row[5])<threshold[previous_tier]-margin
-        and row[1]<=target and row[2]==0 and row[3]<amend and row[4]<absent for row in tail)
-    tier=_TIERS[max(measured,0 if recovered else _TIERS.index(previous_tier),*map(begun,since))]
+    def ended(tier):
+        return full and all(all(value is not None for value in row) and max(held(row),row[5])<threshold[tier]-margin
+            and row[1]<=target and row[2]==0 and row[3]<amend and row[4]<absent for row in tail)
+    left=_TIERS.index(previous_tier)
+    recovered=left>0 and ended(previous_tier)
+    while left and ended(_TIERS[left]):left-=1
+    tier=_TIERS[max(measured,left,*map(begun,since))]
     return RecoveryProjection(tier,recovered,all(all(v is not None for v in row) for row in (*tail,*since)),
         tier!="normal" or previous_tier!="normal",not crisis_invariants_preserved)
 

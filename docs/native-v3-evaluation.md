@@ -1616,17 +1616,25 @@ end whenever somebody asks would sort the same breaches anew from second to seco
 and an excess could come and go with no event. Recovery history needs the same times.
 An amended profile must not change the excess of the past either. Give the profiles
 from before as `earlier_profiles`, each with the second from which the next one
-counted. A window counts under the profile in force when it ended. Until the next window
-ends, everybody measures the last one by the amended profile as well. If that shows a
-larger excess, it stays too, until a later repair retires it.
+counted. A new profile begins with the excess that the old one has shown in that second,
+also in the window that was not over yet. From then on everybody measures the last whole
+window and the running one by the new profile. If they show a larger excess by
+themselves, that one counts. The two are never added, and no window before them counts
+again. What the old profile has shown stays until a repair from after the change retires it.
+
+An excess is final only when its window is over. Until then it can fall without a repair
+that retires it: another record can show more capacity, and at the end of the window the
+oldest one leaves the calculation of the capacity.
 
 The caller answers for the list, and for which anchors are current. The composer takes
-up to 65,536 breaches, and its work grows with their number: 6,400 in a year took about
-two seconds on a laptop if the profile declares `recovery`, and a quarter of a second if
-not. Keep the result while neither the list nor the last whole window has changed. The
-verifier refuses a state of more than 262,144 bytes, which some hundred records in the
-declared windows can reach. For a past window the composer assumes an accountable root,
-because each breaching lineage has one that answers for it.
+up to 65,536 breaches, and its work grows with their number: 6,400 in a year took one to
+seven seconds on a laptop if the profile declares `recovery`, and up to two and a half if
+not. Many short windows take the longest. Keep the result while neither the list nor the
+last whole window has changed. The verifier refuses a state of more than 262,144 bytes.
+Some hundred records in the declared windows can reach that, and so can the history of
+some hundred recovery windows. For a past window the composer assumes an accountable
+root, because each breaching lineage has one that answers for it. If the caller states
+none now, that can show a tier that the composer does not carry on.
 
 The normalizer declares its formula, unit, identity/version and digest. Checked
 corners require zero heat with no excess/debt, positive heat for positive excess
@@ -1673,17 +1681,20 @@ maximum of the pool and active classes, so healthy pooled throughput cannot hide
 a class shortage or outstanding class debt. Explicitly unknown declarations stay
 unknown. Pooled and class debt are separate views, never additive stock counts.
 This named reference composition is not a universal RFC formula or a claim that
-all 41 source cases pass. Recovery tiers and rule-repair amendments remain
-implementation work. A zone or class with no backlog in its complete windows and
+all 41 source cases pass. A zone or class with no backlog in its complete windows and
 no open breach uses its declared capacity, as described above. The RFC does not settle this
 case, so this is a Library choice. It does not turn the declaration into measured
 throughput.
 
 `repair_recovery.project_recovery` now provides a pure exact recovery-tier
 projection. It requires the full declared trailing window to leave a tier, with
-strict utilization margin and rate bounds, stock at target and zero bank. Crisis
-requires utilization at least two throughout that window. Missing measurements
-cannot establish recovery. `running` is what the window that is not over yet shows so
+strict utilization margin and rate bounds, stock at target and zero bank. Who leaves a
+tier is then in the worst milder one that this window would not end either. Otherwise
+a worse tier would be easier to leave than a milder one, and one more breach could end it.
+The RFC does not say where a zone is after a tier, so this is a choice of this Library.
+A margin that is not below `1/K`, or a rate limit of zero, is accepted, but then no
+window can end that tier. Crisis requires utilization at least two throughout that
+window. Missing measurements cannot establish recovery. `running` is what the window that is not over yet shows so
 far: it can begin a tier, but it is no whole window, so it neither ends a tier, nor keeps
 one, nor makes a crisis. The result carries the rule-repair obligation but
 neither writes its record nor authorizes an emergency. A declared inability to
@@ -1699,8 +1710,9 @@ it executes none and does not waive normal verifier independence.
 
 Selection requires matching authenticated `recovery` state: persisted prior tier,
 complete historical aggregate windows aligned with capacity periods, and current
-amendment/nonattendance rates. The latest utilization and bank use the maximum
-of pooled and active class views, and current stock comes from actual anchored
+amendment/nonattendance rates. Historical summaries cannot replace the latest computed
+measures. The latest utilization and bank use the maximum of pooled and active class
+views, which is a choice of this Library as well, and current stock comes from actual anchored
 closure accounting. Unknown required class declarations cannot prove recovery.
 The two rates are those of the last whole window, which counts as it was when it ended.
 
@@ -1716,7 +1728,8 @@ at its end than it was. So the state can also say how high the measures ever wer
 window and of the `running` one, which is there exactly if the state has that window.
 Each window of the history can have `highest_utilization`, and `held_utilization`, which
 is what the utilization was at least when that window ended. The highest utilization
-begins a tier or keeps one. It makes no crisis, because KTP-REPAIR says that one is held.
+begins a tier or keeps one. It makes no crisis, because KTP-REPAIR says that one is held:
+this Library looks at that when each window ends.
 The held one can make a crisis, also while one class is unknown. A state without these
 members is still valid, and shows less: the source then answers for what was in between.
 
@@ -1732,16 +1745,19 @@ choices of this Library:
 - A tier ends only at the end of a window. What happens after that begins another one or
   none, so a tier that has ended does not come back.
 - A window is judged by what was known when it ended. A record that loses its anchor later
-  is judged as if it never had one, which can begin a tier or keep it and never ends one.
-- Another profile ends no tier. It has to show a whole recovery window of its own, also
-  if it counts in shorter windows. What the last window from before shows by the new
-  profile can begin a tier. Until the first own window is over, the two rates are unknown,
-  so `measurement_complete` is false. A profile without `recovery` lets the tier stay as
-  it was.
-- Above the reserve there is an excess, and only a later repair retires it. So time
-  alone ends no tier.
-Historical summaries cannot replace the latest computed measures. The semantic
-frame and modeled geometry retain the selected tier and obligations; capability
+  is judged as if it never had one, apart from the rest that its repairer still has to
+  take. That can begin a tier or keep it, and never ends one.
+- Another profile ends no tier. It has to show a whole recovery window of its own, in which
+  no other profile counted, also if it counts in shorter windows. What the last window from
+  before shows by the new profile can begin a tier. In a window that belongs to two
+  profiles the two rates are unknown, so `measurement_complete` is false until the whole
+  recovery window is its own. A profile without `recovery` lets the tier stay as it was.
+- A tier stays as long as a whole window has left an excess, and only a later repair
+  retires that. So a calm zone keeps the tier until it repairs another breach, also if
+  nothing is open any more. KTP-REPAIR 5.4 says that a lull does not clear the excess. The
+  form that it gives as an example would let a calm time reduce it.
+
+The semantic frame and modeled geometry retain the selected tier and obligations; capability
 hosting denial follows the existing ordered producer and current-use gates.
 
 Recovery selection is optional for component assembly, not a claim that an

@@ -73,7 +73,7 @@ def _records(items,entry_classes):
     records=[];mapping={};by_class=dict.fromkeys(entry_classes,0)
     for item in items:
         if (type(item) is not dict or set(item)!={"anchor","repairer","anchored_at","entry_class","current_anchor_verified","anchor_order"}
-                or type(item["entry_class"]) is not str or item["entry_class"] not in entry_classes):raise ValidationError("invalid ambient anchored repair record")
+                or type(item["anchor"]) is not str or type(item["entry_class"]) is not str or item["entry_class"] not in entry_classes):raise ValidationError("invalid ambient anchored repair record")
         entry=entry_classes[item["entry_class"]]
         records.append(RepairCapacityRecord(item["anchor"],item["repairer"],_rational(item["anchored_at"]),entry["hard"],item["current_anchor_verified"],item["anchor_order"]))
         mapping[item["anchor"]]=item["entry_class"]

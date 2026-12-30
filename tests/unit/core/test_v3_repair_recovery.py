@@ -37,13 +37,31 @@ class RepairRecoveryTests(unittest.TestCase):
             crisis_invariants_preserved=False).consequential_hosting_forbidden)
 
     def test_quiet_or_unknown_does_not_discharge_a_prior_crisis(self):
-        good=RecoveryWindow("0.4",0,0,0,0)
+        good=RecoveryWindow("0.39",0,0,0,0)
         self.assertEqual(self.project((good,),previous="crisis").tier,"crisis")
         self.assertEqual(self.project((good,good,good),previous="crisis").tier,"normal")
         unknown=RecoveryWindow(None,0,None,0,0)
         result=self.project((unknown,),previous="normal")
         self.assertFalse(result.measurement_complete)
         self.assertEqual(result.tier,"normal")
+
+    def test_who_leaves_a_tier_enters_the_highest_one_that_would_not_end(self):
+        """Otherwise a worse tier would be easier to leave than a milder one."""
+        for value,after in (("0.39",("normal","normal","normal")),("0.4",("reserve-gone",)*3),("0.45",("reserve-gone",)*3),
+                            ("0.89",("reserve-gone",)*3),("0.9",("reserve-gone","debt-growth","debt-growth")),("1",("reserve-gone","debt-growth","debt-growth"))):
+            row=RecoveryWindow(value,0,0,0,0)
+            for previous,tier in zip(("reserve-gone","debt-growth","crisis"),after):
+                with self.subTest(value=value,previous=previous):
+                    result=self.project((row,)*3,previous=previous)
+                    self.assertEqual((result.tier,result.recovered),(tier,tier!=previous))
+        # The worst moment of a window counts for each of them.
+        worst=RecoveryWindow("0.1",0,0,0,0,highest_utilization="0.45")
+        self.assertEqual(self.project((worst,)*3,previous="crisis").tier,"reserve-gone")
+        low=RecoveryWindow("0.1",0,0,0,0)
+        self.assertEqual(self.project((worst,low,low),previous="crisis").tier,"reserve-gone")
+        # Without a tier there is none that ends.
+        calm=self.project((low,)*3,previous="normal")
+        self.assertEqual((calm.tier,calm.recovered),("normal",False))
 
     def test_a_window_that_runs_neither_ends_a_tier_nor_keeps_one(self):
         """Otherwise a tier that has ended would come back, or one would end that the next window still has."""
