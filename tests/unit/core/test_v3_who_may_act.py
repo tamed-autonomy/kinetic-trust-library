@@ -46,6 +46,7 @@ class AdminConditionTests(unittest.TestCase):
 @unittest.skipUnless(INSTALLED, "install v3-proofs")
 class InstalledAdminTests(unittest.TestCase):
     def evaluate(self, *, stress=0, live_stress=None, ceiling=95, generation=7, live_generation=None):
+        from kinetic_trust_library.v3.passed import Calculated
         from kinetic_trust_library.v3.software_por import SoftwareResilience
         from tests.unit.core._v3_native_fixture import NativeDeployment
         installed = NativeDeployment(generation=generation)
@@ -58,7 +59,10 @@ class InstalledAdminTests(unittest.TestCase):
         installed.action_class = "Admin (infra)"
         # Admin takes millions of recorded acts. Model their score, not each act.
         extensive = SoftwareResilience(Decimal(10**7 - 1), Decimal(70), Decimal("0.95"))
-        with mock.patch("kinetic_trust_library.v3.installed_standing.score_software_resilience", return_value=extensive):
+        # Nor may the real score of these few acts be known already, or this one stay.
+        standing = "kinetic_trust_library.v3.installed_standing"
+        with (mock.patch(f"{standing}.score_software_resilience", return_value=extensive),
+              mock.patch(f"{standing}._SCORES", Calculated())):
             result = installed.evaluate()
         self.assertGreaterEqual(float(installed.core_trust(result)), 85)
         return result.reason

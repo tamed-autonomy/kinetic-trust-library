@@ -200,6 +200,11 @@ approved governance/profile relationships, current durable epoch/active digest,
 challenge/check evidence and key revocation. A timestamp or digest label alone
 does not establish any of those facts.
 
+The parameters of the request have to be exactly those of the test. As an option,
+`parameter_ranges=(InstalledParameterRange(range_bytes), ...)` lets one test count for
+every set of parameters inside of a range that was declared and signed. That is a rule
+of this package and no part of KTP: read [its specification](parameter-ranges.md) first.
+
 Current state contains exactly `profile_id`, `profile_digest`,
 `deployment_profile_digest`, `assessor_registry_digest`,
 `minimum_profile_version`, `readiness_epoch`, `active_attestation_digest`,
@@ -667,6 +672,32 @@ foreign agent has its records in its home zone, so its history is refused here.
 
 `history` is optional. Without it, standing uses the acts and the count that the provider
 vouches for, as before, and `agent_history` on the result is null.
+
+### The total of a long history
+
+A provider that vouches for the acts can also vouch for what they add up to. Then a
+decision about an agent with thousands of acts reads none of them:
+
+```python
+total = add_software_resilience(SoftwareResilienceTotal(), first_acts)
+total = add_software_resilience(total, later_acts)
+```
+
+`software_resilience_act` writes the attestation of one act that succeeded, or returns
+null for one under normal conditions. The sum is exact, so the order of the acts and the
+moments in between change nothing. Install the standing verifier with
+`accept_resilience_total=True`, and give `total.record()` as `resilience_total` in the
+place of `resilience_history`. The result has the total in `resilience_total`.
+
+If you keep acts from two places apart, `total.plus(other)` is the total of all of them.
+
+The numbers of a total have at most 34 digits, and a sum that needs more is refused. The
+acts that `software_resilience_act` writes never need so many. It rounds a risk down to
+twelve decimal places, and needs the `v3-proofs` extra.
+
+A list shows that no act is in it twice. A total cannot show that, so its keeper has to
+refuse an attestation that it already has. After a correction, add up the remaining acts
+again.
 
 The signature format is this Library's: compact JWS with type
 `ktp-resilience-attestation-v1` over all fields except `oracle_signature`. So are the rules
@@ -1409,10 +1440,13 @@ proves that a real ceremony, attendance, anchoring or durable breach closure
 occurred; those are provider/Service responsibilities.
 
 Earned ceiling recovery additionally requires a `ceiling_lift` identity/version/
-digest binding in the selected internal repair profile, matching immutable
-`ceiling_lift_profile_bytes` and an installed `ceiling_lift_adapter.project`.
-The profile declares its standing-point unit and ordinary-rail formula; the
-Library does not invent that formula. The current source supplies canonical
+digest binding in the selected internal repair profile and matching immutable
+`ceiling_lift_profile_bytes`. The profile declares its standing-point unit and
+ordinary-rail formula. That is `resilience-gain-v1`, described below, or a formula
+of the deployment. The RFC gives none.
+
+A formula of the deployment needs an installed `ceiling_lift_adapter.project`.
+The current source supplies canonical
 ordinary act records and their anchor, lineage, record time, profile digest,
 current-anchor verification and ordinary admissibility. It owns those facts and
 the ordinary-profile interpretation.
@@ -1429,6 +1463,31 @@ The resulting ceiling flows through standing, Core, proof claims and native
 request verification; ordinary grants, readiness, vetoes and environmental limits
 still apply. A later residual-harm amendment or passage of time alone is not an
 earned act. No adapter/profile may be silently selected or omitted.
+
+The Library has one formula of its own, `resilience-gain-v1`. An act then adds as many
+points to the ceiling as it adds to the standing: the growth of the resilience
+contribution, less the declared peer share. This reads "under the ordinary rail" in
+KTP-REPAIR 4.4 in the strict way. Declare it in the lift
+profile and install no adapter. In the place of `post_record_acts`, each breach has
+`resilience_since_record`: null while there is no reconciliation record, and then the
+[total](#the-total-of-a-long-history) `before`, of all acts up to that
+record, and `now`. The lift is rounded down. A source that needs the lifted ceiling of
+one breach, for example for the standing at a later one, asks `lift_repaired_ceiling`.
+
+The Library then sees no single act. The source answers for the lineage of each act, its
+record and the moment that divides `before` from `now`. The Library refuses what no acts
+can have led to:
+
+- `now` lacks something from `before`, or grew by more than its new acts can earn.
+- The breaches of one lineage differ in `now`.
+- `now` is not what the standing is scored from. So the standing verifier needs
+  `require_resilience_history=True`. It refuses this formula for foreign agents, because
+  their acts add to a standing in another zone.
+
+Resilience adds at most 70 points to a standing, and the same act adds less the more an
+agent has already. So an agent that had 70 of them at its record can never lift its ceiling with
+this formula, and one that had 60 can lift it by 10 points at most. If your zone wants
+another way back, declare a formula of your own.
 
 ### Sponsorship admission under unreconciled breach
 
@@ -1505,7 +1564,8 @@ topology authority is inferred from a tuple of numbers.
 records per equal, contiguous backlogged window. A record inside a repairer's
 declared interval remains anchored and may close stock/re-establish what it
 re-establishes, but does not demonstrate durable throughput. Hard-record times
-advance even for an interval-excluded record. Same-repairer records at the same
+advance even for an interval-excluded record, and for one whose anchor is no longer
+current: losing a record must not raise a capacity. Same-repairer records at the same
 instant require distinct authenticated `anchor_order` values when the interval
 matters; record hashes do not supply event order. Duplicate anchors and omitted
 window intervals fail validation. Explicit zero or no accountable roots
@@ -1516,7 +1576,7 @@ that a breach was open in it. A flag cannot hide one. A repair record shows it f
 its own window, an arrival for the last window, and carried stock for the last two.
 `project_repair_capacity` sees the records only; the installed composition adds the
 arrivals and the carried stock. The flag remains necessary for a window in which a
-breach was open and nothing was repaired.
+breach was open and nothing was repaired. `compose_ambient_ledger` sets it.
 
 When none of the supplied windows held a backlog, the zone's records demonstrate
 nothing. KTP-REPAIR, Declared Repair Capacity, does not say what such a zone may
@@ -1573,10 +1633,68 @@ from demonstrated throughput by repairer intervals. The source owns completeness
 and the catalogue/entry-class interpretation; this verifier does not implement
 an audit chain or consensus.
 
+The state can have a member `running` with the `arrivals` and `records` since the
+last whole window ended. KTP-REPAIR changes the open breach stock with every breach
+and every anchored record, so without it a finished repair would show only when its
+window is over. The running window is one of its own, after the last whole one:
+
+- It begins with the stock and the bank that the last whole window left. Its own
+  repairs retire that bank by `retired_excess` and `retired_excess_by_class`.
+- It can raise the demonstrated capacity and cannot lower it, because it does not show
+  yet how many records it will have. If no whole window held a backlog and this one
+  does, what it shows so far is the capacity.
+- The arrival of each of the two windows is measured by itself at the capacity of now,
+  and the hotter one is reported, with the change of the stock in that same window. The
+  RFC takes the arrival over one window, so the two are never added. A new window does
+  not begin cold either.
+- It can begin a recovery tier. It neither ends one nor keeps one: a tier ends at the
+  end of a whole window, if that one and those before it show the predicate.
+
+This too is a choice of this Library. A state without `running` is still valid, and its
+stock, bank and pressure mean the same as before. Its recovery can be stricter: a zone or
+class without any capacity now counts with a known utilization, as described below.
+
+`compose_ambient_ledger` makes `capacity_windows`, `current`, `prior_hard_times` and
+`running` from a plain list: a `LedgerBreach` for every breach that the zone ever had,
+with a `LedgerRepair` for each one that is reconciled. A record that has lost its anchor
+stays in the list with `current_anchor_verified` false: its breach is open again, and its
+repairer had still worked on it. The composer carries the banked excess
+from window to window with the same calculation as the verifier. A window retires as
+much of the carried excess as its anchored repairs are credited for, and none of its
+own. While the capacity is zero or unknown, the index has no value; the excess is
+then `K * share * lineages - 1`, the largest that the declaration permits.
+`utilization_limit` of a projection has the `share * lineages` in it.
+
+The windows end at multiples of their length since 1970-01-01T00:00:00Z. Windows that
+end whenever somebody asks would sort the same breaches anew from second to second,
+and an excess could come and go with no event. Recovery history needs the same times.
+An amended profile must not change the excess of the past either. Give the profiles
+from before as `earlier_profiles`, each with the second from which the next one
+counted. A new profile begins with the excess that the old one has shown in that second,
+also in the window that was not over yet. From then on everybody measures the last whole
+window and the running one by the new profile. If they show a larger excess by
+themselves, that one counts. The two are never added, and no window before them counts
+again. What the old profile has shown stays until a repair from after the change retires it.
+
+An excess is final only when its window is over. Until then it can fall without a repair
+that retires it: another record can show more capacity, and at the end of the window the
+oldest one leaves the calculation of the capacity.
+
+The caller answers for the list, and for which anchors are current. The composer takes
+up to 65,536 breaches, and its work grows with their number: 6,400 in a year took one to
+seven seconds on a laptop if the profile declares `recovery`, and up to two and a half if
+not. Many short windows take the longest. Keep the result while neither the list nor the
+last whole window has changed. The verifier refuses a state of more than 262,144 bytes.
+Some hundred records in the declared windows can reach that, and so can the history of
+some hundred recovery windows. For a past window the composer assumes an accountable
+root, because each breaching lineage has one that answers for it. If the caller states
+none now, that can show a tier that the composer does not carry on.
+
 The normalizer declares its formula, unit, identity/version and digest. Checked
 corners require zero heat with no excess/debt, positive heat for positive excess
-or bank, and a combined result no lower than either component. These checks do
-not prove global calibration. The assessment retains exact capacity/metrics,
+or bank, and a combined result no lower than either component. An index can be a
+ratio such as 4/3, which has no decimal form: an adapter has to round it up. These
+checks do not prove global calibration. The assessment retains exact capacity/metrics,
 the raw authenticated frame, source evidence and a semantic frame digest. Only
 `checked_at` and support expiry are omitted from that semantic digest; changed
 ledger, counters, topology, profile or evidence still changes it. Exact ratios
@@ -1617,17 +1735,22 @@ maximum of the pool and active classes, so healthy pooled throughput cannot hide
 a class shortage or outstanding class debt. Explicitly unknown declarations stay
 unknown. Pooled and class debt are separate views, never additive stock counts.
 This named reference composition is not a universal RFC formula or a claim that
-all 41 source cases pass. Recovery tiers and rule-repair amendments remain
-implementation work. A zone or class with no backlog in its complete windows and
+all 41 source cases pass. A zone or class with no backlog in its complete windows and
 no open breach uses its declared capacity, as described above. The RFC does not settle this
 case, so this is a Library choice. It does not turn the declaration into measured
 throughput.
 
 `repair_recovery.project_recovery` now provides a pure exact recovery-tier
 projection. It requires the full declared trailing window to leave a tier, with
-strict utilization margin and rate bounds, stock at target and zero bank. Crisis
-requires utilization at least two throughout that window. Missing measurements
-cannot establish recovery. The result carries the rule-repair obligation but
+strict utilization margin and rate bounds, stock at target and zero bank. Who leaves a
+tier is then in the worst milder one that this window would not end either. Otherwise
+a worse tier would be easier to leave than a milder one, and one more breach could end it.
+The RFC does not say where a zone is after a tier, so this is a choice of this Library.
+A margin that is not below `1/K`, or a rate limit of zero, is accepted, but then no
+window can end that tier. Crisis requires utilization at least two throughout that
+window. Missing measurements cannot establish recovery. `running` is what the window that is not over yet shows so
+far: it can begin a tier, but it is no whole window, so it neither ends a tier, nor keeps
+one, nor makes a crisis. The result carries the rule-repair obligation but
 neither writes its record nor authorizes an emergency. A declared inability to
 preserve the repair invariants in crisis prohibits consequential hosting even
 outside crisis.
@@ -1641,11 +1764,54 @@ it executes none and does not waive normal verifier independence.
 
 Selection requires matching authenticated `recovery` state: persisted prior tier,
 complete historical aggregate windows aligned with capacity periods, and current
-amendment/nonattendance rates. The latest utilization and bank use the maximum
-of pooled and active class views, and current stock comes from actual anchored
+amendment/nonattendance rates. Historical summaries cannot replace the latest computed
+measures. The latest utilization and bank use the maximum of pooled and active class
+views, which is a choice of this Library as well, and current stock comes from actual anchored
 closure accounting. Unknown required class declarations cannot prove recovery.
-Historical summaries cannot replace the latest computed measures. The semantic
-frame and modeled geometry retain the selected tier and obligations; capability
+The two rates are those of the last whole window, which counts as it was when it ended.
+
+A zone or class that has repaired nothing has no capacity. Its utilization has no exact
+value, so it cannot prove recovery, but it is no unknown one either: the declared share
+of a lineage limits it, and `share * lineages` is what it has at any capacity that is
+small enough. That limit begins and keeps a tier, and it makes a crisis if it is held.
+Otherwise a zone could avoid every tier by not repairing. The RFC does not say this.
+
+The predicate has to hold for the whole recovery window, and a window can look better
+at its end than it was. So the state can also say how high the measures ever were:
+`highest` with the `utilization`, `open_stock` and `banked_excess` of the last `whole`
+window and of the `running` one, which is there exactly if the state has that window.
+Each window of the history can have `highest_utilization`, and `held_utilization`, which
+is what the utilization was at least when that window ended. The highest utilization
+begins a tier or keeps one. It makes no crisis, because KTP-REPAIR says that one is held:
+this Library looks at that when each window ends.
+The held one can make a crisis, also while one class is unknown. A state without these
+members is still valid, and shows less: the source then answers for what was in between.
+
+`compose_ambient_ledger` makes this state too if the profile declares `recovery`. It
+follows every tier from its begin, over all windows since the first breach and over the
+earlier profiles. The caller only adds `rule_repair` if that is declared. These are
+choices of this Library:
+
+- The two rates are the number of records in one window: those that somebody whom the
+  breach affected has amended in it, because harm remained (`LedgerRepair.raised` has the
+  second of each amendment), and breaches of the class `seeking-without-attendance`. The
+  RFC does not say what they are counted over.
+- A tier ends only at the end of a window. What happens after that begins another one or
+  none, so a tier that has ended does not come back.
+- A window is judged by what was known when it ended. A record that loses its anchor later
+  is judged as if it never had one, apart from the rest that its repairer still has to
+  take. That can begin a tier or keep it, and never ends one.
+- Another profile ends no tier. It has to show a whole recovery window of its own, in which
+  no other profile counted, also if it counts in shorter windows. What the last window from
+  before shows by the new profile can begin a tier. In a window that belongs to two
+  profiles the two rates are unknown, so `measurement_complete` is false until the whole
+  recovery window is its own. A profile without `recovery` lets the tier stay as it was.
+- A tier stays as long as a whole window has left an excess, and only a later repair
+  retires that. So a calm zone keeps the tier until it repairs another breach, also if
+  nothing is open any more. KTP-REPAIR 5.4 says that a lull does not clear the excess. The
+  form that it gives as an example would let a calm time reduce it.
+
+The semantic frame and modeled geometry retain the selected tier and obligations; capability
 hosting denial follows the existing ordered producer and current-use gates.
 
 Recovery selection is optional for component assembly, not a claim that an

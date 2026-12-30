@@ -16,16 +16,21 @@ from .demand_operation import canonical_demand_operation_bytes, digest_demand_op
 from .demand_supplier import _digest
 from .root_lifecycle import _time
 from .trust_proof_json import _parse_jcs_object
+from .passed import Calculated
 from .installed_repair import InstalledRepairVerifier,RepairAssessment
 from .federation import InstalledFederationVerifier,FederationAssessment,FEDERATION_CEILING_PREFIX
 from .imported_standing import BoundedStanding
 from .wire_precision import ceiling_floor
 from .resilience_attestation import VerifiedResilienceHistory
-from .software_por import score_software_resilience
+from .software_por import SoftwareResilienceTotal, score_software_resilience
 from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
 from .installed_sponsor_obligations import (
     InstalledSponsorObligationsVerifier, SponsorObligationsAssessment, SPONSOR_PENALTY_CEILING)
 from .zone_mass import InstalledZoneMassCeiling, ZONE_MASS_CEILING
+
+
+# The scores of whole histories. One decision needs that of its agent several times.
+_SCORES = Calculated()
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +43,7 @@ class NativeStandingAssessment:
     """Bounded standing derived from authenticated current evidence.
 
     ``resilience_history_verified`` means resilience was scored here from act
-    records, never supplied by the provider. For an admitted foreign agent those
+    records, or from their total where the policy accepts one. For an admitted foreign agent those
     records set only the adversity ceiling; ``federation`` supplies the base.
     """
     resilience_history_verified: bool
@@ -55,6 +60,8 @@ class NativeStandingAssessment:
     sponsor_obligations: SponsorObligationsAssessment | None
     # Set when resilience, exposure and length came from the agent's own verified records.
     agent_history: VerifiedResilienceHistory | None
+    # Set when the provider gave the total of the acts, and not the acts.
+    resilience_total: SoftwareResilienceTotal | None
 
     def __init__(self, *args, **kwargs):
         raise TypeError("NativeStandingAssessment is derived by an installed standing verifier")
@@ -92,6 +99,9 @@ class InstalledStandingVerifier:
     require_resilience_history: bool = False
     zone_mass: InstalledZoneMassCeiling | None = None
     sponsor_obligations_verifier: InstalledSponsorObligationsVerifier | None = None
+    # Take ``resilience_total`` from the source of the evidence in the place of the acts.
+    # The source then answers for each act in it, and that none counts twice.
+    accept_resilience_total: bool = False
 
     def __post_init__(self):
         if (type(self.deployment_profile_bytes) is not bytes or self.algorithm not in ("sha256", "sha384")
@@ -99,6 +109,8 @@ class InstalledStandingVerifier:
             raise ValidationError("installed standing verifier is invalid")
         if type(self.require_resilience_history) is not bool:
             raise ValidationError("standing history policy must be explicit")
+        if type(self.accept_resilience_total) is not bool or self.accept_resilience_total and not self.require_resilience_history:
+            raise ValidationError("a total of a history is part of an explicit history policy")
         if self.zone_mass is not None and type(self.zone_mass) is not InstalledZoneMassCeiling:
             raise ValidationError("standing requires the zone's installed Mass Ceiling")
         _parse_jcs_object(self.deployment_profile_bytes)
@@ -106,6 +118,11 @@ class InstalledStandingVerifier:
                 or self.repair_verifier.deployment_profile_bytes!=self.deployment_profile_bytes
                 or self.repair_verifier.algorithm!=self.algorithm):
             raise ValidationError("repair and standing policies must share a deployment/digest algorithm")
+        # Only here are the acts known that lift the ceiling. Those of a foreign agent
+        # add to its standing in its home zone, and another part of that comes here.
+        if (self.repair_verifier is not None and self.repair_verifier.lifts_by_resilience
+                and (not self.require_resilience_history or self.federation_verifier is not None)):
+            raise ValidationError("a lift by resilience requires a standing that scores the acts of a local agent")
         if self.federation_verifier is not None and (type(self.federation_verifier) is not InstalledFederationVerifier
                 or self.federation_verifier.deployment_profile_bytes!=self.deployment_profile_bytes or self.federation_verifier.algorithm!=self.algorithm
                 or _parse_jcs_object(self.federation_verifier.profile_bytes).get("standing_binding")!="admission-digest-ceiling-v1"):
@@ -122,7 +139,7 @@ class InstalledStandingVerifier:
         """Require this agent's current history, and no numbers of the provider beside it."""
         if type(history) is not VerifiedResilienceHistory or history.reason != "RESILIENCE_HISTORY_VERIFIED":
             raise ValidationError("standing requires a verified resilience history")
-        if not self.require_resilience_history or {"resilience_history", "trajectory_length"} & body.keys():
+        if not self.require_resilience_history or {"resilience_history", "resilience_total", "trajectory_length"} & body.keys():
             raise ValidationError("a verified history replaces the numbers of the provider")
         if self.federation_verifier is not None:
             raise ValidationError("the home zone of a foreign agent keeps its records and its resilience history")
@@ -166,9 +183,13 @@ class InstalledStandingVerifier:
         authenticated = self.adapter.verify(evidence, deployment_profile_bytes=self.deployment_profile_bytes,
                                             operation_bytes=operation_bytes, evaluated_at=evaluated_at,
                                             root_selection=roots)
-        if type(authenticated) is not AuthenticatedStandingEvidence or type(authenticated.body_bytes) is not bytes:
+        if type(authenticated) is not AuthenticatedStandingEvidence:
             raise ValidationError("standing adapter returned invalid evidence")
-        body = _parse_jcs_object(authenticated.body_bytes)
+        # Read once: what is scored, remembered and returned are the same bytes.
+        body_bytes = authenticated.body_bytes
+        if type(body_bytes) is not bytes:
+            raise ValidationError("standing adapter returned invalid evidence")
+        body = _parse_jcs_object(body_bytes)
         try:
             generation, ial = body["generation"], body["identity_assurance_level"]
             if history is None:
@@ -180,13 +201,28 @@ class InstalledStandingVerifier:
                     or type(trajectory) is not int or trajectory < 0 or trajectory > 2**53 - 1
                     or body["subject"] != operation["actor"]):
                 raise ValidationError("standing identity or trajectory is invalid")
+            total = None
+            if "resilience_total" in body:
+                if not self.accept_resilience_total or "resilience_history" in body:
+                    raise ValidationError("standing takes the total of a history only by policy, and not beside its acts")
+                total = SoftwareResilienceTotal.read(body["resilience_total"])
             lineage = "sponsored" if generation < 3 else "independent" if generation < 7 else "guarantor"
             if root_context.get("generation") != generation or root_context.get("lineage") != lineage:
                 raise ValidationError("standing identity differs from root evaluation")
             if self.require_resilience_history:
                 if {"por_contribution", "maximum_adversity_friction", "crisis_exposure"} & body.keys():
                     raise ValidationError("history policy does not accept provider-computed resilience")
-                resilience = score_software_resilience(body["resilience_history"]) if history is None else history.resilience
+                if total is not None:
+                    resilience, count = total.resilience(), total.acts
+                elif history is None:
+                    acts = body["resilience_history"]
+                    # The body is what these bytes say, so they always have the same score.
+                    resilience, count = _SCORES.of(body_bytes, lambda: score_software_resilience(acts)), len(acts)
+                else:
+                    resilience, count = history.resilience, history.acts
+                lifted = None if repair is None else repair.resilience_now
+                if lifted is not None and (count, resilience) != (lifted.acts, lifted.resilience()):
+                    raise ValidationError("the ceiling was lifted by other acts than those of the standing")
                 friction = resilience.maximum_friction
                 crisis = friction >= Decimal("0.9")
                 por_contribution = resilience.contribution
@@ -230,11 +266,12 @@ class InstalledStandingVerifier:
             raise ValidationError("standing evidence is incomplete") from exc
         result = object.__new__(NativeStandingAssessment)
         for name, value in (("resilience_history_verified", self.require_resilience_history), ("base", base), ("roots", roots), ("original_evidence", evidence),
-                            ("authenticated_body_bytes", authenticated.body_bytes),
+                            ("authenticated_body_bytes", body_bytes),
                             ("deployment_digest", deployment_digest),
                             ("operation_digest", digest_demand_operation(operation, algorithm=self.algorithm)),
                             ("evaluated_at", evaluated_at),("repair",repair),("federation",federation),("zone_mass",self.zone_mass),
-                            ("sponsor_obligations",obligations),("agent_history",history)):
+                            ("sponsor_obligations",obligations),("agent_history",history),
+                            ("resilience_total",total)):
             object.__setattr__(result, name, value)
         return result
 

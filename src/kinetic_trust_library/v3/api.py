@@ -51,6 +51,9 @@ from .resilience_attestation import (
     AuthenticatedResilienceFacts, AuthenticatedResilienceState,
     InstalledResilienceAttestationIssuer, InstalledResilienceHistoryVerifier,
 )
+from .software_por import (
+    SoftwareResilienceTotal, add_software_resilience, software_resilience_act,
+)
 from .installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
 from .installed_person_standing import (
     AuthenticatedPersonStandingContext, InstalledPersonStandingVerifier,
@@ -61,7 +64,10 @@ from .installed_environment import (
     AuthenticatedEnvironmentEvidence, InstalledEnvironmentVerifier, read_aggregation_statistic,
 )
 from .installed_ambient_repair import AuthenticatedAmbientContext, InstalledAmbientRepairVerifier
-from .installed_repair import HARD_ENTRIES, AuthenticatedRepairContext, InstalledRepairVerifier
+from .ambient_ledger import LedgerBreach, LedgerRepair, compose_ambient_ledger
+from .installed_repair import (
+    HARD_ENTRIES, AuthenticatedRepairContext, InstalledRepairVerifier, lift_repaired_ceiling,
+)
 from .soul import SoulGateState
 from .hibernation import AuthenticatedHibernationState, HibernationState, advance_hibernation
 from .installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
@@ -122,6 +128,7 @@ from .geometry_carrier import InstalledGeometryCarrierVerifier, verify_archived_
 from .installed_readiness import (
     AuthenticatedReadinessContext, InstalledReadinessVerifier, ReadinessVerificationFailure,
 )
+from .parameter_range import InstalledParameterRange
 from .readiness_decision import InstalledReadinessDecisionVerifier
 from .adjudication import (
     AdjudicationInvalid, AdjudicationUnavailable, AuthenticatedAdjudicationContext,
@@ -256,12 +263,14 @@ __all__ = (
     "InstalledTrajectoryCoSigner", "InstalledTrajectoryProposer",
     "AuthenticatedResilienceFacts", "AuthenticatedResilienceState",
     "InstalledResilienceAttestationIssuer", "InstalledResilienceHistoryVerifier",
+    "SoftwareResilienceTotal", "add_software_resilience", "software_resilience_act", "lift_repaired_ceiling",
     "AuthenticatedStandingEvidence", "InstalledStandingVerifier",
     "AuthenticatedPersonStandingContext", "InstalledPersonStandingVerifier",
     # What the environment allows: sensors, breaches, Soul and demand.
     "AuthenticatedEnvironmentEvidence", "InstalledEnvironmentVerifier",
     "read_aggregation_statistic", "AuthenticatedAmbientContext",
-    "InstalledAmbientRepairVerifier", "HARD_ENTRIES", "AuthenticatedRepairContext",
+    "InstalledAmbientRepairVerifier", "LedgerBreach", "LedgerRepair", "compose_ambient_ledger",
+    "HARD_ENTRIES", "AuthenticatedRepairContext",
     "InstalledRepairVerifier", "SoulGateState", "AuthenticatedHibernationState",
     "HibernationState", "advance_hibernation", "AuthenticatedSoulResponse",
     "InstalledSoulVerifier", "AuthenticatedDemandEvidence", "DemandVerificationAdapter",
@@ -293,7 +302,7 @@ __all__ = (
     "NativeGeometrySource", "AuthenticatedGeometryReproduction", "InstalledGeometryVerifier",
     "InstalledGeometryCarrierIssuer", "InstalledGeometryCarrierVerifier",
     "verify_archived_carrier",
-    "AuthenticatedReadinessContext", "InstalledReadinessVerifier",
+    "AuthenticatedReadinessContext", "InstalledReadinessVerifier", "InstalledParameterRange",
     "ReadinessVerificationFailure", "InstalledReadinessDecisionVerifier", "AdjudicationInvalid",
     "AdjudicationUnavailable", "AuthenticatedAdjudicationContext",
     "AuthenticatedAdjudicationPayload", "InstalledAdjudicationVerifier",

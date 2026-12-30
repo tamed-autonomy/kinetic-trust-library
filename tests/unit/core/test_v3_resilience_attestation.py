@@ -305,6 +305,7 @@ class HistoryTests(unittest.TestCase):
         result = attesting.verify((first, second))
         self.assertEqual((result.reason, result.corrected), (VERIFIED, (correction["attestation_id"],)))
         self.assertEqual((result.resilience.score, result.resilience.maximum_friction), (Decimal("0.04"), Decimal("0.5")))
+        self.assertEqual((result.acts, attesting.verify((first,)).acts), (1, 1))
         for wrong in (dict(correction, recorded_at=NOW + 1), dict(correction, authority=""), dict(correction, reason=None),
                       dict(correction, extra=1), dict(correction, attestation_id=""), None):
             attesting.corrections = [wrong]
@@ -527,6 +528,24 @@ class StandingTests(unittest.TestCase):
         self.assertEqual(result.base.raw_base, Fraction(self.history.resilience.contribution))
         self.assertIs(result.agent_history, self.history)
         self.assertTrue(result.resilience_history_verified)
+
+    def test_a_ceiling_is_lifted_by_as_many_acts_as_the_records_have(self):
+        from dataclasses import replace
+        from kinetic_trust_library.v3.software_por import SoftwareResilienceTotal
+        from .test_v3_resilience_total import lifting
+        self.assertEqual(self.history.acts, 2)
+        score = self.history.resilience.score
+        total = SoftwareResilienceTotal(2, score, self.history.resilience.maximum_friction)
+        for acts in (2, 3):
+            repair = lifting(self.profile, SoftwareResilienceTotal(), replace(total, acts=acts),
+                             operation=self.operation, now=NOW)[0]
+            with self.subTest(acts=acts):
+                if acts == 2:
+                    found = self.evaluate(installed=dict(repair_verifier=repair))
+                    self.assertEqual(found.repair.resilience_now, total)
+                else:
+                    with self.assertRaisesRegex(ValidationError, "other acts"):
+                        self.evaluate(installed=dict(repair_verifier=repair))
 
     def test_the_provider_cannot_add_its_own_numbers(self):
         for name, value in dict(resilience_history=[], trajectory_length=20000, por_contribution=70, maximum_adversity_friction=0.9,

@@ -13,6 +13,7 @@ from .trust_proof_json import _parse_jcs_object
 from .root_lifecycle import _time
 from ._jws_keys import load_key_binding as _binding
 from ._source_outage import consult
+from .parameter_range import InstalledParameterRange
 
 
 class ReadinessVerificationFailure(Exception):
@@ -59,6 +60,8 @@ class InstalledReadinessVerifier:
     adapter: object
     conformance_level: int
     receiving_zone: str
+    # A rule of this package and no part of KTP: docs/parameter-ranges.md
+    parameter_ranges: tuple[InstalledParameterRange,...] = ()
 
     def __post_init__(self):
         from . import _readiness_reference as r
@@ -77,6 +80,25 @@ class InstalledReadinessVerifier:
                 raise r.InvalidRecord("installed deployment/readiness profile relationship differs")
         except r.InvalidRecord as error:
             raise ValidationError(str(error)) from error
+        if (type(self.parameter_ranges) is not tuple
+                or any(type(one) is not InstalledParameterRange for one in self.parameter_ranges)):
+            raise ValidationError("installed parameter ranges are invalid")
+        named={one["scope"]["parameters_digest"] for one in profile["operations"]}
+        digests=[one.digest(self.conformance_level) for one in self.parameter_ranges]
+        if len(set(digests))!=len(digests) or not named.issuperset(digests):
+            raise ValidationError("a parameter range stands twice or in no operation of the readiness profile")
+
+    def _parameters_digest(self,r,profile,operation):
+        """What the scope has to name for these parameters.
+
+        Outside of a range that is their own digest, which is never the one of a range.
+        """
+        named=next((one["scope"]["parameters_digest"] for one in profile["operations"]
+            if one["operation_id"]==operation["operation"]),None)
+        for one in self.parameter_ranges:
+            if one.digest(self.conformance_level)==named and one.covers(operation["parameters"]):
+                return named
+        return r.digest(operation["parameters"],self.conformance_level)
 
     def evaluate(self, attestation_bytes: bytes, *, actual_operation: dict,
                  evaluated_at: int, clock_healthy: bool) -> ReadinessVerificationResult:
@@ -123,7 +145,7 @@ class InstalledReadinessVerifier:
                     or request["subject"]["agent_id"]!=operation["actor"]
                     or request["scope"]["zone_id"]!=self.receiving_zone
                     or request["scope"]["resource_id"]!=operation["resource"]
-                    or request["scope"]["parameters_digest"]!=r.digest(operation["parameters"],self.conformance_level)
+                    or request["scope"]["parameters_digest"]!=self._parameters_digest(r,profile,operation)
                     or request["deployment_profile_digest"]!=r.digest_bytes(self.deployment_profile_bytes,self.conformance_level)):
                 raise r.InvalidRecord("readiness request does not match actual invocation")
             expected_fields={"profile_id","profile_digest","deployment_profile_digest","assessor_registry_digest",
