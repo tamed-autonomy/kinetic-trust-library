@@ -213,7 +213,7 @@ class RunningWindow(LedgerCase):
                 self.assertEqual(found.maximum_utilization, Fraction(index, 4))
                 self.assertEqual(found.metrics.stock_change, 0)
         found = self.evaluate(*self.lineages(1022, 1023, 3), *self.lineages(1031, count=1), now=1034)
-        self.assertEqual((found.metrics.open_stock, found.metrics.stock_change), (1, 1))
+        self.assertEqual((found.metrics.open_stock, found.metrics.stock_change), (1, 0))
 
     def test_an_enclosing_zone_is_still_heard(self):
         self.declare(criticality=4)
@@ -248,8 +248,19 @@ class RunningWindow(LedgerCase):
                 self.assertTrue(found.metrics.saturated)
                 self.assertEqual((found.metrics.uncapped_arrival, found.metrics.stock_change), (1, 1))
 
-    def test_the_change_of_the_stock_is_that_of_both_windows(self):
-        for repaired_at, change in ((None, 0), (1022, -1), (1032, -1), (1012, 0)):
+    def test_the_change_of_the_stock_is_that_of_the_reported_window(self):
+        """KTP-REPAIR wants it beside the arrivals of that window."""
+        def arrive(at, count, repaired):
+            found = self.lineages(at, at + 1, count)
+            return found[:repaired] + [replace(breach, repair=None) for breach in found[repaired:]]
+        for before, since, change in (((3, 1), (3, 1), 2), ((3, 0), (2, 1), 3), ((2, 1), (3, 1), 2), ((3, 2), (1, 0), 1), ((1, 0), (3, 3), 0)):
+            with self.subTest(before=before, since=since):
+                found = self.evaluate(*arrive(1022, *before), *arrive(1031, *since), now=1034).metrics
+                self.assertEqual(found.uncapped_arrival, max(before[0], since[0]))
+                self.assertEqual(found.stock_change, change)
+
+    def test_without_a_difference_it_is_that_of_the_running_window(self):
+        for repaired_at, change in ((None, 0), (1022, 0), (1032, -1), (1012, 0)):
             with self.subTest(repaired_at):
                 self.assertEqual(self.evaluate(self.breach(905, repaired_at), now=1034).metrics.stock_change, change)
 

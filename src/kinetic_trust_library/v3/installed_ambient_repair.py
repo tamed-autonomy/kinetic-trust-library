@@ -218,16 +218,17 @@ class LedgerMetrics:
     since: dict
 
 
-def _hotter(before,at_end,since):
+def _hotter(before,since):
     """Return ``since``, the metrics of the running window, with the heat of the window that is the hotter one.
 
     Both are taken over one aggregation window each, at the capacity of now. Only the stock and
-    the bank add up: ``since`` begins with what ``at_end`` has left of them.
+    the bank go on: ``since`` begins with what the last whole window has left of them. The change
+    of the stock is that of the window whose arrivals are here.
     """
-    hot=max((before,since),key=lambda view:(view.utilization or 0,view.uncapped_arrival))
+    hot=max((since,before),key=lambda view:(view.utilization or 0,view.uncapped_arrival))
     return replace(since,uncapped_arrival=hot.uncapped_arrival,arrival=hot.arrival,utilization=hot.utilization,local_index=hot.local_index,
         heard_index=None if hot.local_index is None else max(hot.local_index,since.heard_index),
-        stock_change=at_end.stock_change+since.stock_change,saturated=since.saturated or (hot.utilization or 0)>=1,
+        stock_change=hot.stock_change,saturated=since.saturated or (hot.utilization or 0)>=1,
         durable_capacity_exceeded=hot.durable_capacity_exceeded)
 
 
@@ -256,7 +257,7 @@ def project_ledger(profile,state,account,*,enclosing_indices=()):
     for name in names:
         before=view(name,whole,latest,stock=stock,bank=nothing,retired=nothing)
         since=view(name,running,latest,stock=whole.open_at_end,bank=carried,retired=retired,indices=enclosing_indices)
-        now[name]=_hotter(before,ended[name],since)
+        now[name]=_hotter(before,since)
         alone[name]=now[name] if ended[name].utilization is None else since
     return LedgerMetrics(ended,now,carried,alone)
 

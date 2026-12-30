@@ -1590,8 +1590,9 @@ window is over. The running window is one of its own, after the last whole one:
   yet how many records it will have. If no whole window held a backlog and this one
   does, what it shows so far is the capacity.
 - The arrival of each of the two windows is measured by itself at the capacity of now,
-  and the hotter one is reported. The RFC takes the arrival over one window, so the
-  two are never added. A new window does not begin cold either.
+  and the hotter one is reported, with the change of the stock in that same window. The
+  RFC takes the arrival over one window, so the two are never added. A new window does
+  not begin cold either.
 - It can begin a recovery tier and it can keep one, and it never ends one. For that
   the predicate has to hold at the end of every whole window, and now.
 
