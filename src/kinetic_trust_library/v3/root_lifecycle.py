@@ -18,6 +18,14 @@ def _time(value):
 
 @dataclass(frozen=True, slots=True)
 class RootLifecycleEvent:
+    """One authenticated event about an attestation.
+
+    ``claim_digest`` says what a finding answers. That is the withdrawal for cause, or
+    the instrument itself: KTP-CORE 5.1 calls an exposure that did not exist
+    misattestation as well, and nobody has to withdraw first. Only the finding
+    ``misattestation`` can answer the instrument.
+    """
+
     digest: str
     instrument_digest: str
     subject: str
