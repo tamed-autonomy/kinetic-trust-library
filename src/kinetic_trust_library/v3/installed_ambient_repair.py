@@ -195,22 +195,21 @@ def read_ledger(profile,state,*,evaluated_at):
     return LedgerAccount(complete,whole,read(arrived,closed,whole.open_at_end,running=True))
 
 
-def carried_excess(profile,view,lineages):
-    """Return the banked excess that a window with arrivals from ``lineages`` leaves to the next one.
+def carried_excess(profile,view):
+    """Return the banked excess that a window leaves to the next one.
 
     Without any capacity, or with an unknown one, the index has no value. The excess is then
     the largest that the declared share of a lineage permits. No capacity would exceed it.
     """
     if view.banked_excess is not None:return view.banked_excess
-    return view.banked_excess_floor+max(Fraction(0),_rational(profile["criticality"])*_rational(profile["single_lineage_share"])*lineages-1)
+    return view.banked_excess_floor+max(Fraction(0),_rational(profile["criticality"])*view.utilization_limit-1)
 
 
 @dataclass(frozen=True,slots=True)
 class LedgerMetrics:
     """The metrics of the zone (by None) and of each class (by its name): at the end of the last whole window, and now.
 
-    ``since`` has those of the running window alone, or nothing. If the last whole window ended
-    with an unknown capacity, its heat was not measured then, and is in ``since``.
+    ``since`` has those of the running window alone, or nothing.
     """
     whole: dict
     now: dict
@@ -227,7 +226,7 @@ def _hotter(before,since):
     """
     hot=max((since,before),key=lambda view:(view.utilization or 0,view.uncapped_arrival))
     return replace(since,uncapped_arrival=hot.uncapped_arrival,arrival=hot.arrival,utilization=hot.utilization,local_index=hot.local_index,
-        heard_index=None if hot.local_index is None else max(hot.local_index,since.heard_index),
+        utilization_limit=hot.utilization_limit,heard_index=None if hot.local_index is None else max(hot.local_index,since.heard_index),
         stock_change=hot.stock_change,saturated=since.saturated or (hot.utilization or 0)>=1,
         durable_capacity_exceeded=hot.durable_capacity_exceeded)
 
@@ -250,15 +249,13 @@ def project_ledger(profile,state,account,*,enclosing_indices=()):
     parents=enclosing_indices if running is None else ()
     ended={name:view(name,whole,limits(whole),stock=stock,bank=given(current,"prior_banked_excess","prior_bank_by_class"),
         retired=given(current,"retired_excess","retired_excess_by_class"),indices=parents) for name in names}
-    def lineages(name):return sum(any(count for key,count in counts.items() if name in (None,key)) for counts in whole.arrivals.values())
-    carried={name:carried_excess(profile,ended[name],lineages(name)) for name in names}
+    carried={name:carried_excess(profile,view) for name,view in ended.items()}
     if running is None:return LedgerMetrics(ended,ended,carried,{})
     retired=given(state["running"],"retired_excess","retired_excess_by_class");latest=limits(running);now={};alone={}
     for name in names:
         before=view(name,whole,latest,stock=stock,bank=nothing,retired=nothing)
-        since=view(name,running,latest,stock=whole.open_at_end,bank=carried,retired=retired,indices=enclosing_indices)
-        now[name]=_hotter(before,since)
-        alone[name]=now[name] if ended[name].utilization is None else since
+        alone[name]=view(name,running,latest,stock=whole.open_at_end,bank=carried,retired=retired,indices=enclosing_indices)
+        now[name]=_hotter(before,alone[name])
     return LedgerMetrics(ended,now,carried,alone)
 
 
@@ -278,12 +275,14 @@ def recovery_measures(profile,views,banks):
     """Return what the recovery predicate asks of the zone and its active classes, and the most of it that is known.
 
     That is the utilization, the open stock and the bank, where None stands for one that is
-    unknown. After them come the highest known utilization and the highest known bank.
+    unknown. After them come the highest known utilization and the highest known bank. A zone
+    or a class that has repaired nothing is known to have no capacity. Its utilization is the
+    limit that the declared share of a lineage sets, and it proves no recovery.
     """
     undeclared=any(entry["declared_capacity"] is None for entry in profile["entry_classes"].values())
     views=(views[None],*active_views(views,banks))
     return (None if undeclared else largest("utilization",views),views[0].open_stock,largest("banked_excess",views),
-        max((view.utilization for view in views if view.utilization is not None),default=Fraction(0)),
+        max(view.utilization_limit if view.effective_capacity==0 else view.utilization or Fraction(0) for view in views),
         max(view.banked_excess_floor if view.banked_excess is None else view.banked_excess for view in views))
 
 
@@ -430,7 +429,7 @@ class InstalledAmbientRepairVerifier:
             def measured(views):return recovery_measures(profile,views,current["prior_bank_by_class"])
             recovery=project_installed_recovery(profile["recovery"],state["recovery"],capacity_windows=account.windows,
                 criticality=profile["criticality"],recovery_windows=profile["recovery_windows"],
-                whole=measured(ledger.whole),running=None if account.running is None else measured(ledger.now),parse=_rational)
+                whole=measured(ledger.whole),running=None if account.running is None else measured(ledger.since),parse=_rational)
             rule_repair=project_installed_rule_repair(profile["recovery"],state["recovery"],recovery=recovery,
                 profile_digest=policy,evaluated_at=evaluated_at,algorithm=self.algorithm)
             contingency=profile["recovery"]["contingency"]

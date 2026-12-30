@@ -1593,32 +1593,40 @@ window is over. The running window is one of its own, after the last whole one:
   and the hotter one is reported, with the change of the stock in that same window. The
   RFC takes the arrival over one window, so the two are never added. A new window does
   not begin cold either.
-- It can begin a recovery tier and it can keep one, and it never ends one. For that
-  the predicate has to hold at the end of every whole window, and now.
+- It can begin a recovery tier. It neither ends one nor keeps one: a tier ends at the
+  end of a whole window, if that one and those before it show the predicate.
 
-This too is a choice of this Library. A state without `running` means the same as before.
+This too is a choice of this Library. A state without `running` is still valid, and its
+stock, bank and pressure mean the same as before. Its recovery can be stricter: a zone or
+class without any capacity now counts with a known utilization, as described below.
 
 `compose_ambient_ledger` makes `capacity_windows`, `current`, `prior_hard_times` and
 `running` from a plain list: a `LedgerBreach` for every breach that the zone ever had,
-with a `LedgerRepair` for each one that is reconciled. It carries the banked excess
+with a `LedgerRepair` for each one that is reconciled. A record that has lost its anchor
+stays in the list with `current_anchor_verified` false: its breach is open again, and its
+repairer had still worked on it. The composer carries the banked excess
 from window to window with the same calculation as the verifier. A window retires as
 much of the carried excess as its anchored repairs are credited for, and none of its
 own. While the capacity is zero or unknown, the index has no value; the excess is
 then `K * share * lineages - 1`, the largest that the declaration permits.
+`utilization_limit` of a projection has the `share * lineages` in it.
 
 The windows end at multiples of their length since 1970-01-01T00:00:00Z. Windows that
 end whenever somebody asks would sort the same breaches anew from second to second,
 and an excess could come and go with no event. Recovery history needs the same times.
 An amended profile must not change the excess of the past either. Give the profiles
 from before as `earlier_profiles`, each with the second from which the next one
-counted. A window counts under the profile in force when it ended.
+counted. A window counts under the profile in force when it ended. Until the next window
+ends, everybody measures the last one by the amended profile as well. If that shows a
+larger excess, it stays too, until a later repair retires it.
 
 The caller answers for the list, and for which anchors are current. The composer takes
-up to 65,536 breaches, and its work grows with their number: 6,400 took about two
-seconds on a laptop. Keep the result while neither the list nor the last whole window
-has changed. The verifier refuses a state of more than 262,144 bytes, which some
-hundred records in the declared windows can reach. For a past window the composer
-assumes an accountable root, because each breaching lineage has one that answers for it.
+up to 65,536 breaches, and its work grows with their number: 6,400 in a year took about
+two seconds on a laptop if the profile declares `recovery`, and a quarter of a second if
+not. Keep the result while neither the list nor the last whole window has changed. The
+verifier refuses a state of more than 262,144 bytes, which some hundred records in the
+declared windows can reach. For a past window the composer assumes an accountable root,
+because each breaching lineage has one that answers for it.
 
 The normalizer declares its formula, unit, identity/version and digest. Checked
 corners require zero heat with no excess/debt, positive heat for positive excess
@@ -1676,8 +1684,8 @@ projection. It requires the full declared trailing window to leave a tier, with
 strict utilization margin and rate bounds, stock at target and zero bank. Crisis
 requires utilization at least two throughout that window. Missing measurements
 cannot establish recovery. `running` is what the window that is not over yet shows so
-far: it can begin a tier or keep one, but it is no whole window, so it neither ends a
-tier nor makes a crisis. The result carries the rule-repair obligation but
+far: it can begin a tier, but it is no whole window, so it neither ends a tier, nor keeps
+one, nor makes a crisis. The result carries the rule-repair obligation but
 neither writes its record nor authorizes an emergency. A declared inability to
 preserve the repair invariants in crisis prohibits consequential hosting even
 outside crisis.
@@ -1694,31 +1702,41 @@ complete historical aggregate windows aligned with capacity periods, and current
 amendment/nonattendance rates. The latest utilization and bank use the maximum
 of pooled and active class views, and current stock comes from actual anchored
 closure accounting. Unknown required class declarations cannot prove recovery.
-With `running` the last whole window counts as it was when it ended, and the two
-rates also have to cover what came since.
+The two rates are those of the last whole window, which counts as it was when it ended.
+
+A zone or class that has repaired nothing has no capacity. Its utilization has no exact
+value, so it cannot prove recovery, but it is no unknown one either: the declared share
+of a lineage limits it, and `share * lineages` is what it has at any capacity that is
+small enough. That limit begins and keeps a tier, and it makes a crisis if it is held.
+Otherwise a zone could avoid every tier by not repairing. The RFC does not say this.
 
 The predicate has to hold for the whole recovery window, and a window can look better
 at its end than it was. So the state can also say how high the measures ever were:
 `highest` with the `utilization`, `open_stock` and `banked_excess` of the last `whole`
-window and of the `running` one, and `highest_utilization` for each window of the
-history. The highest utilization begins a tier or keeps one. It makes no crisis,
-because KTP-REPAIR says that one is held. A state without these members means the
-same as before, and shows less: the source then answers for what was in between.
+window and of the `running` one, which is there exactly if the state has that window.
+Each window of the history can have `highest_utilization`, and `held_utilization`, which
+is what the utilization was at least when that window ended. The highest utilization
+begins a tier or keeps one. It makes no crisis, because KTP-REPAIR says that one is held.
+The held one can make a crisis, also while one class is unknown. A state without these
+members is still valid, and shows less: the source then answers for what was in between.
 
 `compose_ambient_ledger` makes this state too if the profile declares `recovery`. It
 follows every tier from its begin, over all windows since the first breach and over the
 earlier profiles. The caller only adds `rule_repair` if that is declared. These are
 choices of this Library:
 
-- The two rates are the number of records in one window: repairs that somebody amended
-  because harm remained (`LedgerRepair.raised_at`), and breaches of the class
-  `seeking-without-attendance`. The RFC does not say what they are counted over.
-- A moment at which the capacity was unknown measures nothing. As soon as a repair shows
-  what the zone can do, that counts for the breaches of its window and the one before.
+- The two rates are the number of records in one window: those that somebody whom the
+  breach affected has amended in it, because harm remained (`LedgerRepair.raised` has the
+  second of each amendment), and breaches of the class `seeking-without-attendance`. The
+  RFC does not say what they are counted over.
+- A tier ends only at the end of a window. What happens after that begins another one or
+  none, so a tier that has ended does not come back.
+- A window is judged by what was known when it ended. A record that loses its anchor later
+  is judged as if it never had one, which can begin a tier or keep it and never ends one.
 - Another profile ends no tier. It has to show a whole recovery window of its own, also
-  if it counts in shorter windows. What a window from before shows by the new profile
-  can begin a tier. Until the first own window is over, the two rates are unknown, so
-  `measurement_complete` is false. A profile without `recovery` lets the tier stay as
+  if it counts in shorter windows. What the last window from before shows by the new
+  profile can begin a tier. Until the first own window is over, the two rates are unknown,
+  so `measurement_complete` is false. A profile without `recovery` lets the tier stay as
   it was.
 - Above the reserve there is an excess, and only a later repair retires it. So time
   alone ends no tier.

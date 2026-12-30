@@ -1,4 +1,5 @@
 """The zone's account of breaches: repairs of the running window, and carried excess."""
+import contextlib
 import json
 import random
 import unittest
@@ -6,6 +7,7 @@ from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
 from importlib.util import find_spec
+from unittest import mock
 
 from kinetic_trust_library.errors import ValidationError
 
@@ -13,6 +15,9 @@ ACT = "act-outside-decision"
 LIE = "misattestation"
 W = 10
 END = 1030
+# With these, every tier begins and several end.
+SEEDS_OF_CHANGES = (28, 116, 131)
+SEEDS_OF_MOMENTS = (9, 14, 24, 51, 55)
 
 
 def digest(number):
@@ -321,13 +326,14 @@ class Leaving(LedgerCase):
         self.assertEqual(self.tier(*old, now=1034, history=(), recovery_windows=1), ("debt-growth", False))
         self.assertEqual(self.tier(*old, now=1040, history=(), recovery_windows=1), ("normal", True))
 
-    def test_what_happens_now_keeps_a_tier(self):
-        self.assertEqual(self.tier(now=1034), ("normal", True))
-        self.assertEqual(self.tier(self.breach(1031), now=1034), ("debt-growth", False))
-        # Two lineages take half of the capacity, and the tier begins there.
-        two = [self.breach(1031, 1032, lineage=f"lineage:{n}") for n in range(2)]
-        self.assertEqual(self.tier(*two, now=1034, previous="reserve-gone"), ("reserve-gone", False))
-        self.assertEqual(self.tier(two[0], now=1034, previous="reserve-gone"), ("normal", True))
+    def test_what_happens_now_keeps_no_tier(self):
+        """It has ended with the last window. What comes after that can only begin another one."""
+        for repaired_at in (None, 1032):
+            for count, tier in ((0, "normal"), (1, "normal"), (2, "normal"), (3, "reserve-gone"), (5, "debt-growth")):
+                breaches = [self.breach(1031, repaired_at, lineage=f"lineage:{n}") for n in range(count)]
+                with self.subTest(repaired_at=repaired_at, count=count):
+                    self.assertEqual(self.tier(*breaches, now=1034), (tier, True))
+                    self.assertEqual(self.tier(*breaches, now=1034, previous="normal"), (tier, False))
 
     def test_a_tier_begins_as_soon_as_it_shows(self):
         for at, repaired_at in ((1031, 1032), (1022, 1023), (1022, 1033)):
@@ -361,8 +367,8 @@ class Tiers(LedgerCase):
             repair = breach.repair
             if repair is not None and repair.anchored_at > now:
                 repair = None
-            elif repair is not None and (repair.raised_at or 0) > now:
-                repair = replace(repair, raised_at=None)
+            elif repair is not None:
+                repair = replace(repair, raised=tuple(at for at in repair.raised if at <= now))
             if breach.entered_at <= now:
                 found.append(replace(breach, repair=repair))
         return found
@@ -374,7 +380,7 @@ class Tiers(LedgerCase):
         return [self.found(*breaches, now=now, **more).tier for now in seconds]
 
     def heat(self):
-        """Return breaches that begin a tier at 1012. The repair at 1021 retires their excess."""
+        """Return breaches that begin a tier at 1011. The repair at 1021 retires their excess."""
         return *self.many(1011, 1012, count=3), self.breach(1011, 1021, lineage="lineage:late")
 
     def test_a_calm_zone_has_no_tier(self):
@@ -383,7 +389,8 @@ class Tiers(LedgerCase):
         self.assertEqual(recovery, {
             "previous_tier": "normal",
             "history": [
-                dict(starts_at=at, ends_at=at + W, amendment_rate=0, nonattendance_rate=0, highest_utilization=0, **nothing)
+                dict(starts_at=at, ends_at=at + W, amendment_rate=0, nonattendance_rate=0, highest_utilization=0,
+                    held_utilization=0, **nothing)
                 for at in (1000, 1010)
             ],
             "amendment_rate": 0,
@@ -400,8 +407,8 @@ class Tiers(LedgerCase):
 
     def test_a_tier_ends_after_its_whole_recovery_window(self):
         breaches = self.heat()
-        self.assertEqual(self.tiers(*breaches, seconds=(1011, 1012, 1019, 1020, 1021, 1030, 1059, 1060)),
-            ["normal"] + ["reserve-gone"] * 6 + ["normal"])
+        self.assertEqual(self.tiers(*breaches, seconds=(1010, 1011, 1012, 1019, 1020, 1021, 1030, 1059, 1060)),
+            ["normal"] + ["reserve-gone"] * 7 + ["normal"])
         self.assertTrue(self.found(*breaches, now=1060).rule_repair_required)
         self.assertEqual(self.found(*breaches, now=1069).tier, "normal")
         self.assertFalse(self.found(*breaches, now=1070).rule_repair_required)
@@ -430,12 +437,69 @@ class Tiers(LedgerCase):
         self.assertEqual(exact(last["highest_utilization"]), Fraction(3, 2))
         self.assertLess(exact(last["utilization"]), Fraction(3, 2))
 
-    def test_a_measure_can_come_after_its_window(self):
-        """The first repair shows how much the zone can do, also for the breaches of the window before."""
-        breaches = self.many(1018, 1020, count=2)
-        self.declare(single_lineage_share="0.5")
-        self.assertEqual(self.tiers(*breaches, seconds=(1019,)), ["normal"])
-        self.assertEqual(self.tiers(*breaches, seconds=(1020, 1029, 1059, 1060)), ["reserve-gone"] * 3 + ["normal"])
+    def test_who_repairs_nothing_does_not_avoid_a_tier(self):
+        """Then the zone has no capacity, and the declared share of a lineage is the limit of its heat."""
+        for repaired_at in (1012, 1019, 1020, 1029, 1031, 1035, None):
+            breaches = self.breach(1011, repaired_at), *self.many(1011, count=3)
+            with self.subTest(repaired_at=repaired_at):
+                self.assertEqual(self.tiers(*breaches, seconds=(1010, 1011, 1019, 1020, 1030, 1040, 1200)),
+                    ["normal"] + ["reserve-gone"] * 6)
+        found = self.found(*self.many(1011, count=3), now=1011)
+        self.assertEqual((found.tier, found.measurement_complete), ("reserve-gone", False))
+        self.assertEqual(self.tiers(*self.many(1011, count=2), seconds=(1011, 1020, 1200)), ["normal"] * 3)
+        # A crisis in the same way. Only repairs and time end it, and not the first repair.
+        self.declare(single_lineage_share=1, retirement_credit_per_weight=4)
+        breaches = self.many(1011, 1041, count=2) + self.many(1021, 1041, count=2) + self.many(1031, 1041, count=2)
+        self.assertEqual(self.tiers(*breaches, seconds=(1011, 1039, 1040, 1041, 1079, 1080)),
+            ["debt-growth", "debt-growth", "crisis", "crisis", "crisis", "normal"])
+
+    def test_a_capacity_that_nobody_has_declared_measures_nothing(self):
+        for entry in self.profile["entry_classes"].values():
+            entry["declared_capacity"] = None
+        self.declare(declared_capacity=None)
+        for repaired_at in (None, 1012):
+            found = self.found(*self.many(1011, repaired_at, count=5), now=1020)
+            with self.subTest(repaired_at=repaired_at):
+                self.assertEqual((found.tier, found.measurement_complete), ("normal", False))
+
+    def test_a_tier_that_has_ended_does_not_come_back(self):
+        """What happens after its last window begins another one, or none."""
+        breaches = self.heat()
+        self.assertEqual(self.found(*breaches, now=1060).tier, "normal")
+        for later in (self.breach(1060), self.breach(1060, 1061), self.breach(1065, 1066, entry="seeking-without-attendance")):
+            with self.subTest(later=later):
+                self.assertEqual(self.tiers(*breaches, later, seconds=(1059, 1060, 1061, 1066, 1069, 1070, 1090)),
+                    ["reserve-gone"] + ["normal"] * 6)
+        raised = replace(breaches[0], repair=replace(breaches[0].repair, raised=(1062,))), *breaches[1:]
+        self.assertEqual(self.tiers(*raised, seconds=(1059, 1060, 1062, 1070)), ["reserve-gone"] + ["normal"] * 3)
+        again = *breaches, *self.many(1062, 1063, count=3)
+        self.assertEqual(self.tiers(*again, seconds=(1060, 1062, 1070)), ["normal", "reserve-gone", "reserve-gone"])
+
+    def test_a_crisis_that_has_ended_does_not_come_back(self):
+        self.declare(recovery_windows=1, single_lineage_share=1, retirement_credit_per_weight=4)
+        breaches = self.breach(1011, 1012), self.breach(1011, 1021, lineage="lineage:late")
+        self.assertEqual(self.tiers(*breaches, seconds=(1011, 1019, 1020, 1039, 1040)),
+            ["debt-growth", "debt-growth", "crisis", "crisis", "normal"])
+        for repaired_at in (None, 1041):
+            later = self.breach(1040, repaired_at)
+            with self.subTest(repaired_at=repaired_at):
+                self.assertEqual(self.tiers(*breaches, later, seconds=(1039, 1040, 1041, 1049, 1050)),
+                    ["crisis"] + ["reserve-gone"] * 4)
+
+    def test_a_record_that_loses_its_anchor_ends_no_tier(self):
+        """It proves nothing any more. So the zone has shown less capacity, and more is open."""
+        order = ("normal", "reserve-gone", "debt-growth", "crisis")
+        for share, count in ((1, 1), ("0.5", 2), ("0.25", 3)):
+            self.declare(single_lineage_share=share, recovery_windows=count, retirement_credit_per_weight=4)
+            breaches = [self.breach(1011, 1012), self.breach(1011, 1021, lineage="lineage:2"), self.breach(1022, 1024, lineage="lineage:3"),
+                self.breach(1022, 1031, entry=LIE)]
+            for now in (1012, 1019, 1020, 1021, 1024, 1030, 1031, 1040, 1050, 1060, 1061, 1070):
+                tier = self.found(*breaches, now=now).tier
+                for lost in range(1, 16):
+                    left = [replace(breach, repair=replace(breach.repair, current_anchor_verified=not lost >> n & 1))
+                        for n, breach in enumerate(breaches)]
+                    with self.subTest(share=share, now=now, lost=lost):
+                        self.assertGreaterEqual(order.index(self.found(*left, now=now).tier), order.index(tier))
 
     def test_what_was_open_or_banked_for_a_moment_counts_as_well(self):
         """The predicate has to hold for the whole recovery window."""
@@ -448,6 +512,46 @@ class Tiers(LedgerCase):
         self.assertEqual((last["starts_at"], last["open_stock"], last["banked_excess"]), (1050, 1, 0))
         (_, last) = self.compose(*old, now=1040)["recovery"]["history"]
         self.assertEqual((last["starts_at"], last["open_stock"], last["banked_excess"]), (1020, 1, 1))
+
+    def test_the_highest_measures_are_those_of_any_moment(self):
+        """Each case is worst in the middle of its window, and not where a repair begins or ends it."""
+        def highest(*breaches):
+            return {name: exact(value) for name, value in self.compose(*breaches, now=1500)["recovery"]["highest"]["whole"].items()}
+
+        self.profile["entry_classes"][LIE]["declared_capacity"] = 3
+        self.declare(window_seconds=100, single_lineage_share="0.5", declared_capacity=4)
+        def lies(at):
+            """Nobody has repaired a lie before. For a moment three lineages take one and a half of nothing."""
+            return [self.breach(at, at + 2 + 2 * n, entry=LIE, lineage=f"lineage:{n}") for n in range(3)]
+        def acts(*seconds):
+            return [self.breach(at, at + 1, lineage="lineage:act") for at in seconds]
+        late = highest(*acts(1401, 1403, 1405, 1407, 1409), *lies(1420))
+        early = highest(*acts(1401), *lies(1410), *acts(1421, 1423, 1425, 1427))
+        # Early on, the zone has only one repair for all four lineages.
+        self.assertEqual((late["utilization"], early["utilization"]), (Fraction(3, 2), 2))
+        # Stock has the weight of its class, and a record without a current anchor closes nothing.
+        self.profile["entry_classes"]["late-report"] = dict(hard=False, weight=".5", declared_capacity=4, act_of="actor")
+        self.declare()
+        half = self.breach(1410, 1412, entry="late-report", lineage="lineage:x")
+        self.assertEqual(highest(half)["open_stock"], Fraction(1, 2))
+        self.assertEqual(highest(half, self.breach(1401, 1402, verified=False))["open_stock"], Fraction(3, 2))
+
+    def test_an_excess_counts_until_the_repair_that_retires_it(self):
+        """Also while nobody knows more of it than that, because nothing was repaired for long."""
+        self.declare(recovery_windows=2)
+        breaches = *self.many(1011, 1012, count=3), self.breach(1013, 1055)
+        highest = self.compose(*breaches, now=1060)["recovery"]["highest"]
+        self.assertEqual(highest["whole"]["banked_excess"], 1)
+        self.assertEqual(highest["running"]["banked_excess"], 0)
+
+    def test_a_window_can_be_worst_when_it_is_over(self):
+        """The oldest window does not count any more, and with it goes what the zone could do then."""
+        self.declare(recovery_windows=2, single_lineage_share=1)
+        breaches = *(self.breach(1011, 1012, lineage="lineage:x") for _ in range(4)), self.breach(1021, 1031), self.breach(1032, 1032)
+        running = self.compose(*breaches, now=1039)["recovery"]["highest"]["running"]
+        self.assertEqual(exact(running["utilization"]), Fraction(1, 2))
+        (row,) = self.compose(*breaches, now=1050)["recovery"]["history"]
+        self.assertEqual([exact(row[name]) for name in ("utilization", "highest_utilization", "held_utilization")], [1, 1, 1])
 
     def test_an_open_breach_keeps_a_tier_for_good(self):
         breaches = self.heat()
@@ -465,11 +569,17 @@ class Tiers(LedgerCase):
         self.assertEqual(self.tiers(*shows, seconds=(1059, 1060, 9000)), ["reserve-gone", "normal", "normal"])
         self.declare(recovery={**self.RECOVERY, "stock_target": 1})
         self.assertEqual(self.tiers(*shows, seconds=(1059, 1060, 9000)), ["reserve-gone"] * 3)
+        # What it showed at 1021 counts for three windows, and none of the later ones shows more.
+        last = *self.heat(), self.breach(1031)
+        self.assertEqual(self.tiers(*last, seconds=(1050, 1060, 1070, 9000)), ["reserve-gone"] * 4)
 
     def test_harm_that_somebody_adds_later_keeps_a_tier(self):
         breaches = self.heat()
-        raised = replace(breaches[0], repair=replace(breaches[0].repair, raised_at=1051)), *breaches[1:]
+        raised = replace(breaches[0], repair=replace(breaches[0].repair, raised=(1051,))), *breaches[1:]
         found = self.compose(*raised, now=1055)["recovery"]
+        # The rates are those of the last whole window. This one can only begin a tier.
+        self.assertEqual((found["amendment_rate"], found["nonattendance_rate"]), (0, 0))
+        found = self.compose(*raised, now=1060)["recovery"]
         self.assertEqual((found["amendment_rate"], found["nonattendance_rate"]), (1, 0))
         self.assertEqual(self.tiers(*raised, seconds=(1050, 1060, 1089, 1090)), ["reserve-gone"] * 3 + ["normal"])
         history = self.compose(*raised, now=1070)["recovery"]["history"]
@@ -477,10 +587,24 @@ class Tiers(LedgerCase):
         self.declare(recovery={**self.RECOVERY, "amendment_rate_limit": 2})
         self.assertEqual(self.found(*raised, now=1060).tier, "normal")
 
+    def test_the_next_harm_does_not_hide_the_first_one(self):
+        breaches = self.heat()
+        def raised(*seconds):
+            return replace(breaches[0], repair=replace(breaches[0].repair, raised=seconds)), *breaches[1:]
+        self.assertEqual(self.tiers(*raised(1051, 1062), seconds=(1060, 1062, 1089, 1090, 1099, 1100)), ["reserve-gone"] * 5 + ["normal"])
+        # KTP-REPAIR counts the records that somebody amended, and not how often.
+        other = self.breach(1012, 1013)
+        other = replace(other, repair=replace(other.repair, raised=(1049,)))
+        for seconds, more, rates in (((1041,), (), [1, 0]), ((1041, 1041, 1049), (), [1, 0]), ((1041, 1051), (), [1, 1]),
+                ((1041, 1049), (other,), [2, 0])):
+            history = self.compose(*raised(*seconds), *more, now=1070)["recovery"]["history"]
+            with self.subTest(seconds=seconds, more=len(more)):
+                self.assertEqual([row["amendment_rate"] for row in history], rates)
+
     def test_so_does_somebody_who_seeks_and_does_not_attend(self):
         away = "seeking-without-attendance"
         breaches = *self.heat(), self.breach(1051, 1051, entry=away)
-        found = self.compose(*breaches, now=1055)["recovery"]
+        found = self.compose(*breaches, now=1060)["recovery"]
         self.assertEqual((found["amendment_rate"], found["nonattendance_rate"]), (0, 1))
         self.assertEqual(self.tiers(*breaches, seconds=(1060, 1089, 1090)), ["reserve-gone", "reserve-gone", "normal"])
         self.declare(recovery={**self.RECOVERY, "nonattendance_rate_limit": 2})
@@ -507,6 +631,29 @@ class Tiers(LedgerCase):
         self.assertEqual(self.evaluate(*breaches, now=1015, recovery=silent).recovery.tier, "debt-growth")
         self.assertEqual(self.found(*breaches, now=1030).tier, "debt-growth")
 
+    def test_a_class_that_shows_nothing_does_not_hide_a_crisis(self):
+        self.declare(recovery_windows=1, single_lineage_share=1, retirement_credit_per_weight=4)
+        breaches = self.breach(1011, 1012), self.breach(1011, 1021, lineage="lineage:late")
+        self.assertEqual(self.found(*breaches, now=1020).tier, "crisis")
+        lie = self.breach(1013, entry=LIE, lineage="lineage:x")
+        self.assertEqual(self.found(*breaches, lie, now=1020).tier, "crisis")
+        # It is in the history as well.
+        self.declare(recovery_windows=2)
+        more = self.many(1021, 1031, count=4)
+        self.assertEqual(self.tiers(*breaches, lie, *more, seconds=(1029, 1030)), ["debt-growth", "crisis"])
+
+    def test_a_new_profile_ends_no_crisis(self):
+        """Not in the middle of a window, not at its end, and not before one of its own is over."""
+        self.declare(recovery_windows=1, single_lineage_share=1, retirement_credit_per_weight=4)
+        old = self.dumps(self.profile)
+        self.declare(version=self.profile["version"] + 1)
+        breaches = self.breach(1011, 1012), self.breach(1011, 1021, lineage="lineage:late")
+        for since in range(1012, 1040):
+            seconds = [now for now in (1012, 1019, 1020, 1021, 1029, 1030, 1039, 1040, 1050) if now >= since]
+            right = [{1012: "debt-growth", 1019: "debt-growth", 1040: "normal", 1050: "normal"}.get(now, "crisis") for now in seconds]
+            with self.subTest(since=since):
+                self.assertEqual(self.tiers(*breaches, seconds=seconds, earlier=[(old, since)]), right)
+
     def test_a_new_profile_ends_no_tier(self):
         old = self.dumps(self.profile)
         breaches = self.heat()
@@ -523,6 +670,29 @@ class Tiers(LedgerCase):
         self.assertEqual(self.found(*breaches, now=2000, earlier=[(old, 1025), (silent, 2000)]).tier, "reserve-gone")
         self.assertEqual(self.found(*breaches, now=2000, earlier=[(silent, 1025)]).tier, "normal")
 
+    def test_a_new_profile_begins_no_tier_with_what_was_long_before(self):
+        """Only the last window from before shows something by it."""
+        old = self.dumps({**self.profile, "criticality": "1.1"})
+        breaches = self.many(1011, 1012, count=3)
+        self.declare(version=9, criticality=8)
+        self.assertEqual(self.tiers(*breaches, seconds=(1020, 1029, 1030, 1200), earlier=[(old, 1020)]), ["reserve-gone"] * 4)
+        self.assertEqual(self.tiers(*breaches, seconds=(1030, 1040, 1200), earlier=[(old, 1030)]), ["normal"] * 3)
+        # Also if it has shorter windows, and that of the one before was not over yet.
+        long = self.dumps({**self.profile, "criticality": "1.1", "window_seconds": 100})
+        self.declare(version=9, window_seconds=5)
+        self.assertEqual(self.tiers(*breaches, seconds=(1023, 1025, 1200), earlier=[(long, 1023)]), ["normal"] * 3)
+        self.assertEqual(self.tiers(*breaches, seconds=(1018, 1025, 1200), earlier=[(long, 1018)]), ["reserve-gone"] * 3)
+        same = self.dumps(self.profile)
+        self.assertEqual(self.tiers(*breaches, seconds=(1024, 1200), earlier=[(long, 1023), (same, 1024)]), ["normal"] * 2)
+
+    def test_a_profile_can_have_counted_near_1970(self):
+        """Before the first recovery window there is no state."""
+        same = self.dumps(self.profile)
+        for until in (0, 5, 10, 15, 29, 30, 35, 40, 41):
+            with self.subTest(until=until):
+                self.assertEqual(self.tiers(*self.heat(), seconds=(1010, 1011, 1060), earlier=[(same, until)]),
+                    ["normal", "reserve-gone", "normal"])
+
     def test_a_window_from_before_ends_no_tier(self):
         """It belongs to the profile of its time, also if this one counts in shorter windows."""
         old = self.dumps(self.profile)
@@ -538,53 +708,62 @@ class Tiers(LedgerCase):
         """Not even one that counts in other windows, second by second."""
         order = ("normal", "reserve-gone", "debt-growth", "crisis")
         seen, ended = dict.fromkeys(order, 0), 0
-        for seed in (74, 93, 116):  # these show three tiers, and three that end
+        for seed in SEEDS_OF_CHANGES:
             rng = random.Random(seed)
             breaches = []
             for _ in range(rng.randrange(2, 9)):
                 at = rng.randrange(900, 960)
                 breaches.append(self.breach(at, rng.choice((at + 1, rng.randrange(at, at + 9), rng.randrange(at, at + 30))),
                     lineage=f"lineage:{rng.randrange(9)}", entry=rng.choice((ACT, ACT, LIE)), repairer=f"root:{rng.randrange(3)}"))
-            earlier, since, least, over = [], 900, 0, 0
+            earlier, since, least = [], 900, 0
             ends = None  # the profile that judges the window that ends when the next one begins
             for step in range(5):
                 length, count = rng.choice((7, 10, 30)), rng.choice((1, 2, 3))
                 self.declare(version=step + 1, window_seconds=length, recovery_windows=count, criticality=rng.choice((2, 4)),
-                    declared_capacity=rng.choice((1, 4)), retirement_credit_per_weight=4)
+                    single_lineage_share=rng.choice(("0.25", 1)), declared_capacity=rng.choice((1, 4)), retirement_credit_per_weight=4)
                 until = since + rng.choice((1, 8, 25, 60))
                 for now in range(since, until):
                     found = self.found(*breaches, now=now, earlier=earlier)
                     seen[found.tier] += 1
-                    if found.recovered:
-                        # All windows that show it are of this profile.
-                        self.assertGreater(now - now % length - (count - 1) * length, since if earlier else 0)
-                        ended += not over
-                        over = now + length
-                    elif now >= over and order.index(found.tier) < least:
-                        # Then the last window of the one before ends right now, and shows it.
-                        self.assertEqual(now, since)
-                        after, self.profile = self.profile, ends
-                        self.declare()
-                        self.assertTrue(self.found(*breaches, now=now, earlier=earlier[:-1]).recovered)
-                        self.profile = after
-                        self.declare()
-                    if now >= over:
-                        over = 0
+                    if order.index(found.tier) < least:
+                        ended += 1
+                        if found.recovered:
+                            # That happens when a window is over, and all that show it are of this profile.
+                            self.assertEqual(now % length, 0)
+                            self.assertGreaterEqual(now - count * length, since - since % length if earlier else 0)
+                        else:
+                            # Then the last window of the one before ends right now, and shows it.
+                            self.assertEqual(now, since)
+                            after, self.profile = self.profile, ends
+                            self.declare()
+                            self.assertTrue(self.found(*breaches, now=now, earlier=earlier[:-1]).recovered)
+                            self.profile = after
+                            self.declare()
                     least = order.index(found.tier)
                 earlier.append((self.dumps(self.profile), until))
                 since, ends = until, dict(self.profile)
-        self.assertGreater(min(seen[tier] for tier in order[:3]), 20)
-        self.assertGreater(ended, 2)
+        self.assertGreater(min(seen.values()), 15)
+        self.assertGreater(ended, 3)
+
+    def test_a_busy_window_takes_no_look_at_every_repair(self):
+        """Otherwise its account would take the square of their number."""
+        from kinetic_trust_library.v3 import ambient_ledger
+
+        for count in (100, 1600):
+            self.declare(window_seconds=10_000)
+            breaches = [self.breach(50_000 + 5 * n, 50_003 + 5 * n, lineage=f"lineage:{n % 50}") for n in range(count)]
+            with mock.patch.object(ambient_ledger, "project_ledger", wraps=ambient_ledger.project_ledger) as looks:
+                self.compose(*breaches, now=60_001)
+            with self.subTest(count=count):
+                self.assertLess(looks.call_count, 60)
 
     def test_every_moment_agrees_with_the_ones_before(self):
         """A slow account of all moments at which something changes, against the one that skips what it can."""
         from kinetic_trust_library.v3.installed_ambient_repair import project_ledger, read_ledger
         from kinetic_trust_library.v3.repair_recovery import RecoveryWindow, project_recovery
 
-        order = ("normal", "reserve-gone", "debt-growth", "crisis")
-        seen = dict.fromkeys(order, 0)
-        ended = 0
-        for seed in (1, 14, 17, 27, 33, 55):  # these show every tier, and what is seldom
+        seen, ended, names = dict.fromkeys(("normal", "reserve-gone", "debt-growth", "crisis"), 0), 0, RecoveryWindow.__match_args__
+        for seed in SEEDS_OF_MOMENTS:
             rng = random.Random(seed)
             count, target = rng.choice((1, 2, 3)), rng.choice((0, 1, 2))
             limits = dict(margin="0.1", stock_target=target, amendment_rate_limit=rng.choice((1, 2)),
@@ -597,61 +776,63 @@ class Tiers(LedgerCase):
                 at = rng.choice((rng.randrange(900, 930), rng.randrange(900, last)))
                 late = rng.choice((None if last == 960 else at + 2, rng.randrange(at, at + 40), rng.randrange(at, at + 9), at + 1))
                 each = self.breach(at, late, lineage=f"lineage:{rng.randrange(9)}",
-                    entry=rng.choice((ACT, ACT, ACT, LIE, "seeking-without-attendance")), repairer=f"root:{rng.randrange(3)}")
+                    entry=rng.choice((ACT, ACT, ACT, LIE, "seeking-without-attendance")), repairer=f"root:{rng.randrange(3)}",
+                    verified=rng.random() > .05)
                 if late is not None and rng.random() < .1:
-                    each = replace(each, repair=replace(each.repair, raised_at=rng.randrange(late, late + 40)))
+                    raised = sorted(rng.randrange(late, late + 40) for _ in range(rng.choice((1, 2))))
+                    each = replace(each, repair=replace(each.repair, raised=tuple(raised)))
                 breaches.append(each)
-            rules = dict(criticality=self.profile["criticality"], recovery_margin="0.1", stock_target=target,
+            rules = dict(criticality=self.profile["criticality"], recovery_margin="0.1", stock_target=target, recovery_windows=count,
                 amendment_rate_limit=limits["amendment_rate_limit"], nonattendance_rate_limit=limits["nonattendance_rate_limit"])
-            tier, rows, at_most = "normal", [RecoveryWindow(0, 0, 0, 0, 0)] * count, []
 
-            def views(end, running):
-                state = {**self.state, **self.compose(*self.at(breaches, end), now=end)}
-                metrics = project_ledger(self.profile, state, read_ledger(self.profile, state, evaluated_at=end))
+            def measure(second, running):
+                """Return the utilization, the stock, the bank, whether that is exact, and the known utilization."""
+                facts = self.at(breaches, second)
+                state = {**self.state, **self.compose(*facts, now=second)}
+                metrics = project_ledger(self.profile, state, read_ledger(self.profile, state, evaluated_at=second))
                 found = metrics.since if running else metrics.whole
+                start = second - second % W - (0 if running else W)
+                share = exact(self.profile["single_lineage_share"])
                 banks = metrics.carried if running else {name: exact(value) for name, value in state["current"]["prior_bank_by_class"].items()}
-                return [view for name, view in found.items()
-                    if name is None or view.open_stock or view.uncapped_arrival or banks[name]]
+                heat, known, bank = [], [], []
+                for name, view in found.items():
+                    if name is not None and not (view.open_stock or view.uncapped_arrival or banks[name]):
+                        continue
+                    lineages = {each.lineage for each in facts if name in (None, each.entry_class) and start <= each.entered_at < start + W}
+                    heat.append(view.utilization)
+                    known.append(share * len(lineages) if view.effective_capacity == 0 else view.utilization or 0)
+                    bank.append((view.banked_excess is not None, view.banked_excess_floor if view.banked_excess is None else view.banked_excess))
+                return (None if None in heat else max(heat), found[None].open_stock, max(value for _, value in bank),
+                    all(exact for exact, _ in bank), max(known))
 
-            changes = {at for each in breaches for at in (each.entered_at, each.repair and each.repair.anchored_at,
-                each.repair and each.repair.raised_at) if at is not None}
+            def row(moments, start, before):
+                """Return what the window shows, from all its moments."""
+                heat, _, _, sure, held = moments[-1]
+                return RecoveryWindow(heat, max(each[1] for each in moments), max(each[2] for each in moments) if sure else None,
+                    sum(any(start <= at < before for at in each.repair.raised) for each in breaches if each.repair),
+                    sum(start <= each.entered_at < before and each.entry_class.startswith("seeking") for each in breaches),
+                    highest_utilization=max(each[4] for each in moments), held_utilization=held)
+
+            rows, before = [RecoveryWindow(0, 0, 0, 0, 0)] * count, "normal"
+            changes = {at for each in breaches for at in (each.entered_at, *((each.repair.anchored_at, *each.repair.raised) if each.repair else ()))}
             for end in range(900, 1100, W):
-                seconds = [second for second in range(end, end + W)
-                    if second in (end, end + W - 1) or not changes.isdisjoint((second, second + 1))]
-                for second in seconds:
-                    now = self.found(*breaches, now=second)
-                    seen[now.tier] += 1
-                    # Nothing that anybody could see before has gone without the predicate.
-                    self.assertGreaterEqual(order.index(now.tier), max(at_most, default=0) if not now.recovered else 0)
-                    at_most.append(order.index(now.tier))
-                moments = [views(second, True) for second in seconds]
-                over = views(end + W, False)
-                known = [view.utilization for found in (*moments, over) for view in found if view.utilization is not None]
-                stocks = [found[0].open_stock for found in (*moments, over)]
-                banks = [view.banked_excess_floor if view.banked_excess is None else view.banked_excess
-                    for found in moments for view in found]
-                whole = [view.utilization for view in over], [view.banked_excess for view in over]
-                rows.append(RecoveryWindow(None if None in whole[0] else max(whole[0]), max(stocks),
-                    None if None in whole[1] else max(*whole[1], *banks, 0),
-                    sum(end <= (each.repair and each.repair.raised_at or 0) < end + W for each in breaches),
-                    sum(end <= each.entered_at < end + W and each.entry_class.startswith("seeking") for each in breaches),
-                    highest_utilization=max(known, default=0)))
-                before, tier = tier, project_recovery(previous_tier=tier, windows=tuple(rows[-count:]), recovery_windows=count, **rules).tier
-                ended += order.index(tier) < order.index(before)
-                at_most = [order.index(tier)]
+                moments = []
+                for second in range(end, end + W):
+                    if second not in (end, end + W - 1) and changes.isdisjoint((second, second + 1)):
+                        continue
+                    moments.append(measure(second, True))
+                    right = project_recovery(previous_tier=before, windows=tuple(rows[-count:]), running=row(moments, end, second + 1), **rules)
+                    found = self.found(*breaches, now=second)
+                    self.assertEqual((second, found.tier, found.recovered), (second, right.tier, right.recovered))
+                    seen[found.tier] += 1
+                over = project_recovery(previous_tier=before, windows=tuple(rows[-count:]), **rules)
+                ended += over.recovered
+                before = over.tier
+                rows.append(row([*moments, measure(end + W, False)], end, end + W))
                 following = self.compose(*self.at(breaches, end + 2 * W), now=end + 2 * W)["recovery"]
-                self.assertEqual(following["previous_tier"], tier)
-                # What happens in that second can begin a higher one.
-                latest = self.found(*breaches, now=end + W).tier
-                self.assertGreaterEqual(order.index(latest), order.index(tier))
-                if not any(end + W in (each.entered_at, each.repair and each.repair.anchored_at) for each in breaches):
-                    self.assertEqual(latest, tier)
-                for row, item in zip(rows[len(rows) - count + 1:], following["history"], strict=True):
-                    self.assertEqual(
-                        tuple(None if item[name] is None else exact(item[name]) for name in ("utilization", "open_stock",
-                            "banked_excess", "amendment_rate", "nonattendance_rate", "highest_utilization")),
-                        (row.conservative_utilization, row.open_stock, row.banked_excess, row.amendment_rate,
-                            row.nonattendance_rate, row.highest_utilization))
+                for right, item in zip(rows[len(rows) - count + 1:], following["history"], strict=True):
+                    found = [item["utilization"] if name == "conservative_utilization" else item[name] for name in names]
+                    self.assertEqual([None if value is None else exact(value) for value in found], [getattr(right, name) for name in names])
         self.assertGreater(min(seen.values()), 5)
         self.assertGreater(ended, 2)
 
@@ -663,26 +844,40 @@ class Tiers(LedgerCase):
         for change in ({"highest": None}, {"highest": {}}, {"highest": {**right["highest"], "more": 1}},
                 {"highest": {**right["highest"], "whole": {}}}, {"highest": {**right["highest"], "whole": list(nothing)}},
                 {"highest": {**right["highest"], "running": {**nothing, "utilization": -1}}},
-                {"history": [{**row, "highest_utilization": None} for row in right["history"]]}, {"more": 1}):
+                *({"history": [{**row, name: None} for row in right["history"]]} for name in ("highest_utilization", "held_utilization")),
+                {"more": 1}):
             with self.subTest(change=change), self.assertRaises(ValidationError):
                 self.evaluate(*breaches, now=1034, recovery={**right, **change})
-        # Each of the highest measures keeps a tier that would end here.
+        # Each of the highest measures of the last window keeps a tier that would end here.
         calm = self.heat()
         self.assertEqual(self.found(*calm, now=1060).tier, "normal")
         ends = self.compose(*calm, now=1060)["recovery"]
-        for window in ("whole", "running"):
-            for name in nothing:
-                highest = {**ends["highest"], window: {**nothing, name: {"n": "1", "d": "2"}}}
-                with self.subTest(window=window, name=name):
-                    self.assertEqual(self.evaluate(*calm, now=1060, recovery={**ends, "highest": highest}).recovery.tier, "reserve-gone")
+        half = {"n": "1", "d": "2"}
+        for window, name, value, tier in (*(("whole", name, half, "reserve-gone") for name in nothing),
+                *(("running", name, 1, "reserve-gone" if name == "utilization" else "normal") for name in nothing)):
+            highest = {**ends["highest"], window: {**nothing, name: value}}
+            with self.subTest(window=window, name=name):
+                self.assertEqual(self.evaluate(*calm, now=1060, recovery={**ends, "highest": highest}).recovery.tier, tier)
+        # It has those of exactly the windows that the state has.
+        self.evaluate(*breaches, now=1030)
+        self.assertIn("running", self.state)
+        del self.state["running"]
+        recovery = self.state["recovery"]
+        whole = {"whole": recovery["highest"]["whole"]}
+        for highest, fits in ((whole, True), (recovery["highest"], False), ({**whole, "running": None}, False), ({}, False)):
+            self.state["recovery"] = {**recovery, "highest": highest}
+            with self.subTest(highest=highest), contextlib.nullcontext() if fits else self.assertRaises(ValidationError):
+                found = self.verifier.evaluate(actual_operation=self.operation, evaluated_at=1030, clock_healthy=True)
+                self.assertEqual(found.recovery.tier, "reserve-gone")
         # An older source does not say what was between two windows.
         older = {name: value for name, value in right.items() if name != "highest"}
         for row in older["history"]:
-            del row["highest_utilization"]
+            del row["highest_utilization"], row["held_utilization"]
         self.assertEqual(self.evaluate(*breaches, now=1034, recovery=older).recovery.tier, "reserve-gone")
-        for raised_at in (1011, 1035, "1020", True):
-            wrong = replace(breaches[0], repair=replace(breaches[0].repair, raised_at=raised_at))
-            with self.subTest(raised_at=raised_at), self.assertRaises(ValidationError):
+        for raised in ((1011,), (1035,), ("1020",), (True,), 1020, None, [1020], (1021, 1020), (1020, 1030, 1025), (1011, 1020), (1020, 1035), (1020, None),
+                (1020,) * 65537):
+            wrong = replace(breaches[0], repair=replace(breaches[0].repair, raised=raised))
+            with self.subTest(raised=str(raised)[:40]), self.assertRaises(ValidationError):
                 self.compose(wrong, now=1034)
 
 
@@ -873,6 +1068,33 @@ class Amending(LedgerCase):
                         self.assertGreaterEqual(of_class, 2)
                         if changes.keys() <= {"criticality", "retirement_credit_per_weight"}:
                             self.assertEqual((zone, of_class), (2, 2))
+
+    def test_what_an_amendment_shows_of_the_last_window_stays(self):
+        """Everybody has seen that excess. Only a later repair retires it."""
+        self.declare(criticality="1.5")
+        breach = self.breach(1011, 1012)
+        self.assertEqual(self.now(breach, now=1020), (0, 0))
+        for until in (1013, 1020, 1021, 1029):
+            self.declare(criticality="1.5")
+            earlier = [self.amend(until, criticality=8)]
+            for now in (max(until, 1020), 1029, 1030, 1040, 5000):
+                with self.subTest(until=until, now=now):
+                    self.assertEqual(self.now(breach, now=now, earlier=earlier), (1, 1))
+            self.assertEqual(self.now(breach, self.breach(1011, 1042), now=1042, earlier=earlier), (0, 0))
+        # It judges no window that was over before the last one.
+        self.declare(criticality="1.5")
+        self.assertEqual(self.now(breach, now=1040, earlier=[self.amend(1030, criticality=8)]), (0, 0))
+
+    def test_a_short_time_with_other_windows_counts_nothing_twice(self):
+        self.declare(window_seconds=7)
+        same = self.dumps(self.profile)
+        breaches = self.many(1016, 1017)
+        self.assertEqual(self.now(*breaches, now=1024), (2, 2))
+        # The window from 1015 to 1022 is over, and the one from 1010 to 1020 ended before it.
+        other = self.dumps({**self.profile, "window_seconds": 10, "criticality": 2})
+        for now in (1024, 1028, 1029, 5000):
+            with self.subTest(now=now):
+                self.assertEqual(self.now(*breaches, now=now, earlier=[(same, 1023), (other, 1024)]), (2, 2))
 
     def test_the_window_that_runs_counts_under_what_is_amended_in_it(self):
         breaches = self.many(1011, 1012)

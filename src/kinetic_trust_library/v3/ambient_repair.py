@@ -37,6 +37,8 @@ class AmbientWindowProjection:
     consequential_hosting_forbidden: bool
     supervision_floor: str
     durable_capacity_exceeded: bool | None
+    # The largest utilization that these arrivals have at any capacity: that without a capacity.
+    utilization_limit: Fraction
 
 
 def project_ambient_window(*,prior_stock,arrivals,anchored_weight,effective_capacity,criticality,single_lineage_share,
@@ -77,7 +79,7 @@ def project_ambient_window(*,prior_stock,arrivals,anchored_weight,effective_capa
     forbidden=capacity==0 and current_stock>0
     return AmbientWindowProjection(capacity is not None,capacity,uncapped,arrival,current_stock,uncapped-closed,
         utilization,local,heard,bank,bank_floor,saturated,forbidden,"assisted" if unknown_floor else "stable",
-        None if utilization is None else utilization>1)
+        None if utilization is None else utilization>1,share*sum(value>0 for value in weights))
 
 
 def reference_criticality_valid(criticality,reproduction_at_idle):
