@@ -223,7 +223,9 @@ class StandingAfterRepairTests(StandingCase):
         from kinetic_trust_library.v3.federation import InstalledFederationVerifier
         with self.assertRaisesRegex(ValidationError, "by resilience"):
             replace(self.lists, require_resilience_history=False)
-        replace(self.lists, require_resilience_history=False, repair_verifier=None)
+        plain = fixture(deployment=json.loads(self.lists.deployment_profile_bytes))[0]
+        for other in (None, plain):
+            replace(self.lists, require_resilience_history=False, repair_verifier=other)
         foreign = object.__new__(InstalledFederationVerifier)
         with self.assertRaisesRegex(ValidationError, "by resilience"):
             replace(self.lists, federation_verifier=foreign)
@@ -288,6 +290,7 @@ class CeilingLiftTests(unittest.TestCase):
             (total(1000, Decimal(9), Decimal("0.95")), total(1001, Decimal(999), Decimal("0.95"))),
             (total(5, Decimal(2), Decimal("0.4")), total(6, Decimal("7.1"), Decimal("0.8"))),
             (total(5, Decimal(9), Decimal("0.9")), total(9, Decimal(9), Decimal("0.95"))),
+            (total(5), total(4)),
         ):
             self.entry["resilience_since_record"] = dict(before=before.record(), now=now.record())
             with self.subTest(before=before, now=now), self.assertRaises(ValidationError):
