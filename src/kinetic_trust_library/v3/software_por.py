@@ -60,12 +60,10 @@ class SoftwareResilienceTotal:
 
     @classmethod
     def read(cls, body: object) -> "SoftwareResilienceTotal":
-        if type(body) is not dict or set(body) != set(_NAMES) or type(body["acts"]) is not int:
+        if type(body) is not dict or set(body) != set(_NAMES):
             raise ValidationError("a resilience total has exactly: " + ", ".join(_NAMES))
-        numbers = (body["score"], body["maximum_friction"])
-        if any(type(number) is not str for number in numbers):
-            raise ValidationError("the numbers of a resilience total are texts")
-        total = cls(body["acts"], *(as_decimal(number, name="resilience total") for number in numbers))
+        numbers = (as_decimal(body[name], name=name) for name in ("score", "maximum_friction"))
+        total = cls(body["acts"], *numbers)
         if total.record() != body:
             raise ValidationError("a resilience total is written in one form only")
         return total

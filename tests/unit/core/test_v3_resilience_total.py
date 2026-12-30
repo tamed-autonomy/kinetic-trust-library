@@ -68,8 +68,9 @@ class ResilienceTotalTests(unittest.TestCase):
                 SoftwareResilienceTotal(acts, Decimal(score), Decimal(friction))
         for acts, score, friction in ((1, 1, "0.4"), (1, 2, "0.6"), (1, 5, "0.8"), (1, 10, 1), (2**53 - 1, 1, "0.4")):
             SoftwareResilienceTotal(acts, Decimal(score), Decimal(friction))
-        with self.assertRaises(ValidationError):
-            SoftwareResilienceTotal(1, 1, Decimal("0.4"))
+        for wrong in ((1, 1, Decimal("0.4")), (1, Decimal(1), 0.4), (1.0, Decimal(1), Decimal("0.4"))):
+            with self.subTest(wrong=wrong), self.assertRaises(ValidationError):
+                SoftwareResilienceTotal(*wrong)
 
     def test_an_act_that_a_history_cannot_have_is_no_part_of_a_total(self):
         total = add_software_resilience(SoftwareResilienceTotal(), [act(1, 0.4)])
@@ -91,7 +92,7 @@ class ResilienceTotalTests(unittest.TestCase):
         for risk, normalized in ((0, 0), (100, 1), (12.5, 0.125), (33.333333333333, 0.333333333333)):
             self.assertEqual(software_resilience_act("a", friction=0.5, action_risk=risk)["action_risk"], normalized)
         for changes in (dict(friction=1.1), dict(friction=-0.1), dict(friction=None), dict(action_risk=100.1),
-                        dict(action_risk=-1), dict(action_risk=None), dict(identifier="")):
+                        dict(action_risk=-1), dict(action_risk=None), dict(identifier=""), dict(identifier=5)):
             given = dict(identifier="a", friction=0.5, action_risk=40) | changes
             with self.subTest(changes=changes), self.assertRaises(ValidationError):
                 software_resilience_act(given.pop("identifier"), **given)
@@ -232,6 +233,8 @@ class CeilingLiftTests(unittest.TestCase):
     def test_the_formula_needs_no_adapter_and_takes_none(self):
         with self.assertRaises(ValidationError):
             replace(self.verifier, ceiling_lift_adapter=SimpleNamespace(project=lambda **_: 100))
+        with self.assertRaises(ValidationError):
+            replace(self.verifier, ceiling_lift_profile_bytes=None)
         self.lift["formula"] = "another formula"
         with self.assertRaises(ValidationError):
             self.install()
