@@ -689,6 +689,8 @@ moments in between change nothing. Install the standing verifier with
 `accept_resilience_total=True`, and give `total.record()` as `resilience_total` in the
 place of `resilience_history`. The result has the total in `resilience_total`.
 
+If you keep acts from two places apart, `total.plus(other)` is the total of all of them.
+
 The numbers of a total have at most 34 digits, and a sum that needs more is refused. The
 acts that `software_resilience_act` writes never need so many. It rounds a risk down to
 twelve decimal places, and needs the `v3-proofs` extra.

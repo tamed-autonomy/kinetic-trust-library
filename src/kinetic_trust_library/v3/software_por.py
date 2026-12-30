@@ -68,6 +68,14 @@ class SoftwareResilienceTotal:
         _, weight = friction_category(self.maximum_friction)
         return 0 <= earned <= weight * (self.acts - earlier.acts)
 
+    def plus(self, other: "SoftwareResilienceTotal") -> "SoftwareResilienceTotal":
+        """Return the total of the acts in both. None may be in each of them."""
+        if type(other) is not SoftwareResilienceTotal:
+            raise ValidationError("only another resilience total can be added to one")
+        return SoftwareResilienceTotal(
+            self.acts + other.acts, finite_decimal(Fraction(self.score) + Fraction(other.score)),
+            max(self.maximum_friction, other.maximum_friction))
+
     def record(self) -> dict[str, object]:
         """Return the one written form. The numbers are texts, because they are exact."""
         return {"acts": self.acts, "score": _text(self.score), "maximum_friction": _text(self.maximum_friction)}

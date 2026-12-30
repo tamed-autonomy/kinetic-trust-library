@@ -38,6 +38,22 @@ class ResilienceTotalTests(unittest.TestCase):
             chance.shuffle(acts)
             self.assertEqual(add_software_resilience(SoftwareResilienceTotal(), acts), total)
 
+    def test_two_totals_together_say_the_same_as_all_of_their_acts(self):
+        """A source can keep the acts from two places apart, and still count all of them."""
+        chance = random.Random(8)
+        for _ in range(200):
+            acts = [act(number, round(chance.random(), 3), round(chance.random(), 12)) for number in range(12)]
+            cut = chance.randrange(13)
+            first, second, whole = (
+                add_software_resilience(SoftwareResilienceTotal(), part) for part in (acts[:cut], acts[cut:], acts))
+            with localcontext() as context:
+                context.prec = 3
+                self.assertEqual(first.plus(second), whole)
+                self.assertEqual(second.plus(first), whole)
+        self.assertEqual(SoftwareResilienceTotal().plus(SoftwareResilienceTotal()), SoftwareResilienceTotal())
+        with self.assertRaises(ValidationError):
+            whole.plus(whole.record())
+
     def test_no_act_and_a_calm_act_earn_nothing(self):
         nothing = SoftwareResilienceTotal()
         self.assertEqual(nothing.resilience(), score_software_resilience([]))
