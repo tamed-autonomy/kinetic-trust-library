@@ -1469,7 +1469,8 @@ KTP-REPAIR 4.4 in the strict way. Declare it in the lift
 profile and install no adapter. In the place of `post_record_acts`, each breach has
 `resilience_since_record`: null while there is no reconciliation record, and then the
 [total](#the-total-of-a-long-history) `before`, of all acts up to that
-record, and `now`. The lift is rounded down.
+record, and `now`. The lift is rounded down. A source that needs the lifted ceiling of
+one breach, for example for the standing at a later one, asks `lift_repaired_ceiling`.
 
 The Library then sees no single act. The source answers for the lineage of each act, its
 record and the moment that divides `before` from `now`. The Library refuses what no acts

@@ -269,6 +269,22 @@ class CeilingLiftTests(unittest.TestCase):
         self.install(peer_share=20)
         self.assertEqual(self.ceiling(), 68)
 
+    def test_anybody_can_ask_for_the_ceiling_of_one_breach(self):
+        """A source needs it for the standing at a later breach."""
+        from kinetic_trust_library.v3.api import canonical_json, lift_repaired_ceiling
+        for peer_share, lifted in ((0, 70), (20, 68)):
+            self.install(peer_share=peer_share)
+            deployment = canonical_json(dict(profile_id="repair-test", version=1, peer_share=peer_share))
+            since = self.entry["resilience_since_record"]
+            self.assertEqual(lift_repaired_ceiling(60, since, deployment_profile_bytes=deployment), lifted)
+            self.assertEqual(self.ceiling(), lifted)
+            for wrong in (since["now"], dict(before=since["now"], now=since["before"])):
+                with self.assertRaises(ValidationError):
+                    lift_repaired_ceiling(60, wrong, deployment_profile_bytes=deployment)
+            for ceiling in (-1, 101, None):
+                with self.subTest(ceiling=ceiling), self.assertRaises(ValidationError):
+                    lift_repaired_ceiling(ceiling, since, deployment_profile_bytes=deployment)
+
     def test_without_a_new_act_nothing_rises(self):
         self.entry["resilience_since_record"]["now"] = self.before.record()
         self.assertEqual(self.ceiling(), 60)

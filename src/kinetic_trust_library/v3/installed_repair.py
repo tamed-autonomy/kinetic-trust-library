@@ -50,6 +50,15 @@ def _gained_ceiling(ceiling,before,now,peer_share):
     return finite_decimal(min(Fraction(100),Fraction(ceiling)+Fraction(wire_floor(gain*(100-peer_share)/100))))
 
 
+def lift_repaired_ceiling(ceiling,since,*,deployment_profile_bytes):
+    """Return the ceiling of one repaired breach after later acts, as ``resilience-gain-v1`` lifts it.
+
+    ``since`` has the totals ``before`` and ``now``, as the state of a breach has them.
+    """
+    ceiling=as_decimal(ceiling,name="repaired ceiling",minimum=0,maximum=100)
+    return _gained_ceiling(ceiling,*_totals(since),_peer_share(deployment_profile_bytes))
+
+
 def _profile(raw):
     profile=_parse_jcs_object(raw)
     if (not {"id","version","formula","route","entry_classes"}<=set(profile)
