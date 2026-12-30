@@ -393,7 +393,7 @@ importlib.metadata.entry_points()
             project["optional-dependencies"],
             {
                 "v3-proofs": [
-                    "cryptography>=50.0.0,<51",
+                    "cryptography>=50.0.0,<52",
                     "rfc8785>=0.1.4,<0.2",
                     "jsonschema>=4.26,<5",
                 ],
