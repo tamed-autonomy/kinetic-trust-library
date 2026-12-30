@@ -673,6 +673,26 @@ foreign agent has its records in its home zone, so its history is refused here.
 `history` is optional. Without it, standing uses the acts and the count that the provider
 vouches for, as before, and `agent_history` on the result is null.
 
+### The total of a long history
+
+A provider that vouches for the acts can also vouch for what they add up to. Then a
+decision about an agent with thousands of acts reads none of them:
+
+```python
+total = add_software_resilience(SoftwareResilienceTotal(), first_acts)
+total = add_software_resilience(total, later_acts)
+```
+
+`software_resilience_act` writes the attestation of one act that succeeded, or returns
+null for one under normal conditions. The sum is exact, so the order of the acts and the
+moments in between change nothing. Install the standing verifier with
+`accept_resilience_total=True`, and give `total.record()` as `resilience_total` in the
+place of `resilience_history`. The result has the total in `resilience_total`.
+
+A list shows that no act is in it twice. A total cannot show that, so its keeper has to
+refuse an attestation that it already has. After a correction, add up the remaining acts
+again.
+
 The signature format is this Library's: compact JWS with type
 `ktp-resilience-attestation-v1` over all fields except `oracle_signature`. So are the rules
 that `transaction_ref` is the final record hash and that an act without risk is no exposure
@@ -1434,6 +1454,16 @@ The resulting ceiling flows through standing, Core, proof claims and native
 request verification; ordinary grants, readiness, vetoes and environmental limits
 still apply. A later residual-harm amendment or passage of time alone is not an
 earned act. No adapter/profile may be silently selected or omitted.
+
+The Library has one formula of its own, `resilience-gain-v1`. An act then adds as many
+points to the ceiling as it adds to the standing: the growth of the resilience
+contribution, less the declared peer share. This reads "under the ordinary rail" in
+KTP-REPAIR 4.4 in the strict way. The RFC gives no formula. Declare it in the lift
+profile and install no adapter. In the place of `post_record_acts`, each breach has
+`resilience_since_record`: null while it is open, and then the
+[total](#the-total-of-a-long-history) `before`, of all acts up to the reconciliation
+record, and `now`. The source answers for that moment. The lift is rounded down, and
+totals of which `now` lacks something from `before` are refused.
 
 ### Sponsorship admission under unreconciled breach
 

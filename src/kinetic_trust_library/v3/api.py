@@ -51,6 +51,9 @@ from .resilience_attestation import (
     AuthenticatedResilienceFacts, AuthenticatedResilienceState,
     InstalledResilienceAttestationIssuer, InstalledResilienceHistoryVerifier,
 )
+from .software_por import (
+    SoftwareResilienceTotal, add_software_resilience, software_resilience_act,
+)
 from .installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
 from .installed_person_standing import (
     AuthenticatedPersonStandingContext, InstalledPersonStandingVerifier,
@@ -258,6 +261,7 @@ __all__ = (
     "InstalledTrajectoryCoSigner", "InstalledTrajectoryProposer",
     "AuthenticatedResilienceFacts", "AuthenticatedResilienceState",
     "InstalledResilienceAttestationIssuer", "InstalledResilienceHistoryVerifier",
+    "SoftwareResilienceTotal", "add_software_resilience", "software_resilience_act",
     "AuthenticatedStandingEvidence", "InstalledStandingVerifier",
     "AuthenticatedPersonStandingContext", "InstalledPersonStandingVerifier",
     # What the environment allows: sensors, breaches, Soul and demand.

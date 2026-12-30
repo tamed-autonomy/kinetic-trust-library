@@ -587,7 +587,8 @@ receives the bound canonical operation and evaluation time. Return a current
 `project_classified_native_core` projection and the operation class selected
 by trusted product policy. Use `InstalledStandingVerifier` with
 `require_resilience_history=True` and supply the complete authenticated
-applicable attestation history. Better, let the Library verify the
+applicable attestation history, or
+[its total](native-v3-evaluation.md#the-total-of-a-long-history). Better, let the Library verify the
 [attestations against the agent's own records](native-v3-evaluation.md#resilience-attestations).
 The gate rejects absent history, mismatched
 operation or deployment evidence, and actions above the current or signed

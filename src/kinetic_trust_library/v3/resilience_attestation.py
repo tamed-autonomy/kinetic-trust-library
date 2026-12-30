@@ -7,20 +7,18 @@ product. The product keeps the ledger and the corrections to it.
 """
 from dataclasses import dataclass
 from decimal import Decimal
-from fractions import Fraction
 
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
 
 from .native_capabilities import validate_native_capabilities
 from .root_lifecycle import _time
-from .software_por import SoftwareResilience, friction_category, score_software_resilience
+from .software_por import SoftwareResilience, attested_risk, friction_category, score_software_resilience
 from .trajectory import _REFUSALS, TrajectoryStateUnavailable, _evaluation_weights, _expected, _seconds
 from .trajectory_chain import TrajectoryChainResult
 from .trajectory_issuance import _sealed, _sign, _signing_key, _source, _utc
 from .trust_proof_json import _parse_jcs_object
 from .trust_proof_time import oracle_key_life_allowed
-from .wire_precision import wire_floor, wire_number
 
 
 _FACTS = {"checked_at", "context", "record_hash", "attestation_id", "friction_measured", "zone_wide", "dormancy_verified",
@@ -124,10 +122,8 @@ def _earned(record, *, dormancy=True):
     outcome = "success" if action["result"] == "success" else "graceful_degrade"
     if outcome == "graceful_degrade" and (friction < Decimal("0.5") or dormancy is not True):
         raise t.InvalidRecord("a refused act counts only as verified dormancy under high friction")
-    # A record counts risk from 0 to 100, an attestation from 0 to 1.
-    risk = wire_floor(Fraction(as_decimal(action["action_risk"], name="action risk")) / 100)
     return dict(agent_id=record["agent_id"], transaction_ref=record["record_hash"], friction=record["friction"],
-                friction_category=category, action_risk=wire_number(risk), outcome=outcome)
+                friction_category=category, action_risk=attested_risk(action["action_risk"]), outcome=outcome)
 
 
 @dataclass(frozen=True, slots=True)

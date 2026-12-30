@@ -16,9 +16,35 @@ from .root_lifecycle import _time
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .earned_repair import EarnedRepairAct,project_earned_ceiling
+from .software_por import SoftwareResilienceTotal
+from .wire_precision import wire_floor
 
 
 HARD_ENTRIES=frozenset(("act-outside-decision","withdrawal-for-cause","misattestation","seeking-without-attendance"))
+
+
+# A declared lift by which an act adds as many points to the ceiling as to the standing.
+RESILIENCE_GAIN="resilience-gain-v1"
+
+
+def _peer_share(raw):
+    deployment=_parse_jcs_object(raw)
+    if "peer_share" not in deployment:raise ValidationError("a lift by resilience requires the declared peer share")
+    return Fraction(as_decimal(deployment["peer_share"],name="peer share",minimum=0,maximum=100))
+
+
+def _gained_ceiling(ceiling,since,peer_share):
+    """Lift a ceiling by the resilience that was earned after the reconciliation record.
+
+    ``since`` has the total of all acts up to that record, and that of all acts now.
+    """
+    if type(since) is not dict or set(since)!={"before","now"}:
+        raise ValidationError("a lift by resilience requires its totals before and now")
+    before,now=(SoftwareResilienceTotal.read(since[name]) for name in ("before","now"))
+    if now.acts<before.acts or now.score<before.score or now.maximum_friction<before.maximum_friction:
+        raise ValidationError("the resilience now lacks acts from before the reconciliation")
+    gain=Fraction(now.resilience().contribution)-Fraction(before.resilience().contribution)
+    return min(Decimal(100),ceiling+wire_floor(gain*(100-peer_share)/100))
 
 
 def _profile(raw):
@@ -86,7 +112,7 @@ class InstalledRepairVerifier:
             raise ValidationError("invalid installed repair verifier")
         _parse_jcs_object(self.deployment_profile_bytes);profile=_profile(self.profile_bytes)
         if "ceiling_lift" in profile:
-            if type(self.ceiling_lift_profile_bytes) is not bytes or not callable(getattr(self.ceiling_lift_adapter,"project",None)):
+            if type(self.ceiling_lift_profile_bytes) is not bytes:
                 raise ValidationError("declared ceiling lift requires an installed ordinary policy")
             policy=_parse_jcs_object(self.ceiling_lift_profile_bytes);binding=profile["ceiling_lift"]
             if (type(binding) is not dict or set(binding)!={"id","version","digest"}
@@ -96,6 +122,11 @@ class InstalledRepairVerifier:
                     or type(policy.get("formula")) is not str or not policy["formula"]
                     or binding["digest"]!=_digest(policy,self.algorithm)):
                 raise ValidationError("earned ceiling policy binding differs")
+            if policy["formula"]==RESILIENCE_GAIN:
+                if self.ceiling_lift_adapter is not None:raise ValidationError("the Library itself computes a lift by resilience")
+                _peer_share(self.deployment_profile_bytes)
+            elif not callable(getattr(self.ceiling_lift_adapter,"project",None)):
+                raise ValidationError("declared ceiling lift requires an installed ordinary policy")
         elif self.ceiling_lift_profile_bytes is not None or self.ceiling_lift_adapter is not None:
             raise ValidationError("earned ceiling policy requires explicit declaration")
 
@@ -118,11 +149,14 @@ class InstalledRepairVerifier:
                 or any(type(state[name]) is not str or not state[name] for name in ("lineage","zone_id"))
                 or type(state["breaches"]) is not list or len(state["breaches"])>4096):
             raise ValidationError("repair state differs from current actor/invocation/profile/time")
+        by_resilience=("ceiling_lift" in profile
+            and _parse_jcs_object(self.ceiling_lift_profile_bytes)["formula"]==RESILIENCE_GAIN)
         projections=[];anchors=set();ceiling=None;after=None;lifted=[];reductions=[]
         for entry in state["breaches"]:
             expected={"breach_anchor","entry_class","standing_at_breach","previous_delta",
                     "breached_at","breaching_terminator","required_parties","record_facts"}
-            if "ceiling_lift" in profile:expected.add("post_record_acts")
+            if by_resilience:expected.add("resilience_since_record")
+            elif "ceiling_lift" in profile:expected.add("post_record_acts")
             if (type(entry) is not dict or set(entry)!=expected
                     or type(entry["breach_anchor"]) is not str or entry["breach_anchor"] in anchors
                     or entry["entry_class"] not in profile["entry_classes"]):
@@ -141,6 +175,8 @@ class InstalledRepairVerifier:
             reductions.append([entry["breached_at"],previous,applied,None,applied,standing])
             record=entry["record_facts"]
             if record is None:
+                if by_resilience and entry["resilience_since_record"] is not None:
+                    raise ValidationError("nothing lifts the ceiling of an open breach")
                 ceiling=initial if ceiling is None else min(ceiling,initial)
                 projections.append((entry["breach_anchor"],None));continue
             if type(record) is not dict or set(record)!={field.name for field in fields(ReconciliationFacts)}:
@@ -160,7 +196,10 @@ class InstalledRepairVerifier:
                 if projection.anchored_at>evaluated_at:raise ValidationError("future reconciliation anchor")
                 reductions[-1][3:5]=[projection.anchored_at,Fraction(projection.delta)]
                 current=projection.ceiling
-                if "ceiling_lift" in profile:
+                if by_resilience:
+                    current=_gained_ceiling(current,entry["resilience_since_record"],_peer_share(self.deployment_profile_bytes))
+                    lifted.append((entry["breach_anchor"],current))
+                elif "ceiling_lift" in profile:
                     import rfc8785
                     raw_acts=entry["post_record_acts"]
                     if type(raw_acts) is not list or len(raw_acts)>4096:raise ValidationError("bounded ordinary repair acts required")
