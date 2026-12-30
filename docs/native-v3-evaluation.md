@@ -673,6 +673,30 @@ foreign agent has its records in its home zone, so its history is refused here.
 `history` is optional. Without it, standing uses the acts and the count that the provider
 vouches for, as before, and `agent_history` on the result is null.
 
+### The total of a long history
+
+A provider that vouches for the acts can also vouch for what they add up to. Then a
+decision about an agent with thousands of acts reads none of them:
+
+```python
+total = add_software_resilience(SoftwareResilienceTotal(), first_acts)
+total = add_software_resilience(total, later_acts)
+```
+
+`software_resilience_act` writes the attestation of one act that succeeded, or returns
+null for one under normal conditions. The sum is exact, so the order of the acts and the
+moments in between change nothing. Install the standing verifier with
+`accept_resilience_total=True`, and give `total.record()` as `resilience_total` in the
+place of `resilience_history`. The result has the total in `resilience_total`.
+
+The numbers of a total have at most 34 digits, and a sum that needs more is refused. The
+acts that `software_resilience_act` writes never need so many. It rounds a risk down to
+twelve decimal places, and needs the `v3-proofs` extra.
+
+A list shows that no act is in it twice. A total cannot show that, so its keeper has to
+refuse an attestation that it already has. After a correction, add up the remaining acts
+again.
+
 The signature format is this Library's: compact JWS with type
 `ktp-resilience-attestation-v1` over all fields except `oracle_signature`. So are the rules
 that `transaction_ref` is the final record hash and that an act without risk is no exposure
@@ -1414,10 +1438,13 @@ proves that a real ceremony, attendance, anchoring or durable breach closure
 occurred; those are provider/Service responsibilities.
 
 Earned ceiling recovery additionally requires a `ceiling_lift` identity/version/
-digest binding in the selected internal repair profile, matching immutable
-`ceiling_lift_profile_bytes` and an installed `ceiling_lift_adapter.project`.
-The profile declares its standing-point unit and ordinary-rail formula; the
-Library does not invent that formula. The current source supplies canonical
+digest binding in the selected internal repair profile and matching immutable
+`ceiling_lift_profile_bytes`. The profile declares its standing-point unit and
+ordinary-rail formula. That is `resilience-gain-v1`, described below, or a formula
+of the deployment. The RFC gives none.
+
+A formula of the deployment needs an installed `ceiling_lift_adapter.project`.
+The current source supplies canonical
 ordinary act records and their anchor, lineage, record time, profile digest,
 current-anchor verification and ordinary admissibility. It owns those facts and
 the ordinary-profile interpretation.
@@ -1434,6 +1461,31 @@ The resulting ceiling flows through standing, Core, proof claims and native
 request verification; ordinary grants, readiness, vetoes and environmental limits
 still apply. A later residual-harm amendment or passage of time alone is not an
 earned act. No adapter/profile may be silently selected or omitted.
+
+The Library has one formula of its own, `resilience-gain-v1`. An act then adds as many
+points to the ceiling as it adds to the standing: the growth of the resilience
+contribution, less the declared peer share. This reads "under the ordinary rail" in
+KTP-REPAIR 4.4 in the strict way. Declare it in the lift
+profile and install no adapter. In the place of `post_record_acts`, each breach has
+`resilience_since_record`: null while there is no reconciliation record, and then the
+[total](#the-total-of-a-long-history) `before`, of all acts up to that
+record, and `now`. The lift is rounded down. A source that needs the lifted ceiling of
+one breach, for example for the standing at a later one, asks `lift_repaired_ceiling`.
+
+The Library then sees no single act. The source answers for the lineage of each act, its
+record and the moment that divides `before` from `now`. The Library refuses what no acts
+can have led to:
+
+- `now` lacks something from `before`, or grew by more than its new acts can earn.
+- The breaches of one lineage differ in `now`.
+- `now` is not what the standing is scored from. So the standing verifier needs
+  `require_resilience_history=True`. It refuses this formula for foreign agents, because
+  their acts add to a standing in another zone.
+
+Resilience adds at most 70 points to a standing, and the same act adds less the more an
+agent has already. So an agent that had 70 of them at its record can never lift its ceiling with
+this formula, and one that had 60 can lift it by 10 points at most. If your zone wants
+another way back, declare a formula of your own.
 
 ### Sponsorship admission under unreconciled breach
 

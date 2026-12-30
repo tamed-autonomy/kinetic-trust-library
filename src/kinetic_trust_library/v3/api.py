@@ -51,6 +51,9 @@ from .resilience_attestation import (
     AuthenticatedResilienceFacts, AuthenticatedResilienceState,
     InstalledResilienceAttestationIssuer, InstalledResilienceHistoryVerifier,
 )
+from .software_por import (
+    SoftwareResilienceTotal, add_software_resilience, software_resilience_act,
+)
 from .installed_standing import AuthenticatedStandingEvidence, InstalledStandingVerifier
 from .installed_person_standing import (
     AuthenticatedPersonStandingContext, InstalledPersonStandingVerifier,
@@ -62,7 +65,9 @@ from .installed_environment import (
 )
 from .installed_ambient_repair import AuthenticatedAmbientContext, InstalledAmbientRepairVerifier
 from .ambient_ledger import LedgerBreach, LedgerRepair, compose_ambient_ledger
-from .installed_repair import HARD_ENTRIES, AuthenticatedRepairContext, InstalledRepairVerifier
+from .installed_repair import (
+    HARD_ENTRIES, AuthenticatedRepairContext, InstalledRepairVerifier, lift_repaired_ceiling,
+)
 from .soul import SoulGateState
 from .hibernation import AuthenticatedHibernationState, HibernationState, advance_hibernation
 from .installed_soul import AuthenticatedSoulResponse, InstalledSoulVerifier
@@ -258,6 +263,7 @@ __all__ = (
     "InstalledTrajectoryCoSigner", "InstalledTrajectoryProposer",
     "AuthenticatedResilienceFacts", "AuthenticatedResilienceState",
     "InstalledResilienceAttestationIssuer", "InstalledResilienceHistoryVerifier",
+    "SoftwareResilienceTotal", "add_software_resilience", "software_resilience_act", "lift_repaired_ceiling",
     "AuthenticatedStandingEvidence", "InstalledStandingVerifier",
     "AuthenticatedPersonStandingContext", "InstalledPersonStandingVerifier",
     # What the environment allows: sensors, breaches, Soul and demand.
