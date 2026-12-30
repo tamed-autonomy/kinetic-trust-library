@@ -23,6 +23,7 @@ from .risk import _FACTORS
 
 
 def _rational(value):
+    if type(value) is int and 0<=value<=2**53:return Fraction(value)  # Nearly all are counts and times.
     if type(value) is dict:
         if (set(value)!={"n","d"} or any(type(value[name]) is not str or len(value[name])>4096 for name in ("n","d"))
                 or re.fullmatch(r"0|[1-9][0-9]*",value["n"]) is None or re.fullmatch(r"[1-9][0-9]*",value["d"]) is None):
@@ -206,10 +207,15 @@ def carried_excess(profile,view,lineages):
 
 @dataclass(frozen=True,slots=True)
 class LedgerMetrics:
-    """The metrics of the zone (by None) and of each class (by its name): at the end of the last whole window, and now."""
+    """The metrics of the zone (by None) and of each class (by its name): at the end of the last whole window, and now.
+
+    ``since`` has those of the running window alone, or nothing. If the last whole window ended
+    with an unknown capacity, its heat was not measured then, and is in ``since``.
+    """
     whole: dict
     now: dict
     carried: dict
+    since: dict
 
 
 def _hotter(before,at_end,since):
@@ -245,13 +251,39 @@ def project_ledger(profile,state,account,*,enclosing_indices=()):
         retired=given(current,"retired_excess","retired_excess_by_class"),indices=parents) for name in names}
     def lineages(name):return sum(any(count for key,count in counts.items() if name in (None,key)) for counts in whole.arrivals.values())
     carried={name:carried_excess(profile,ended[name],lineages(name)) for name in names}
-    if running is None:return LedgerMetrics(ended,ended,carried)
-    retired=given(state["running"],"retired_excess","retired_excess_by_class");latest=limits(running);now={}
+    if running is None:return LedgerMetrics(ended,ended,carried,{})
+    retired=given(state["running"],"retired_excess","retired_excess_by_class");latest=limits(running);now={};alone={}
     for name in names:
         before=view(name,whole,latest,stock=stock,bank=nothing,retired=nothing)
         since=view(name,running,latest,stock=whole.open_at_end,bank=carried,retired=retired,indices=enclosing_indices)
         now[name]=_hotter(before,ended[name],since)
-    return LedgerMetrics(ended,now,carried)
+        alone[name]=now[name] if ended[name].utilization is None else since
+    return LedgerMetrics(ended,now,carried,alone)
+
+
+def active_views(views,banks):
+    """Return the metrics of the classes that have something open, arrived or in their bank of ``banks``."""
+    return [view for name,view in views.items() if name is not None
+        and (view.open_stock>0 or view.uncapped_arrival>0 or _rational(banks[name])>0)]
+
+
+def largest(name,views):
+    """Return the largest value, or None if one of them is unknown."""
+    values=[getattr(view,name) for view in views]
+    return None if any(value is None for value in values) else max(values)
+
+
+def recovery_measures(profile,views,banks):
+    """Return what the recovery predicate asks of the zone and its active classes, and the most of it that is known.
+
+    That is the utilization, the open stock and the bank, where None stands for one that is
+    unknown. After them come the highest known utilization and the highest known bank.
+    """
+    undeclared=any(entry["declared_capacity"] is None for entry in profile["entry_classes"].values())
+    views=(views[None],*active_views(views,banks))
+    return (None if undeclared else largest("utilization",views),views[0].open_stock,largest("banked_excess",views),
+        max((view.utilization for view in views if view.utilization is not None),default=Fraction(0)),
+        max(view.banked_excess_floor if view.banked_excess is None else view.banked_excess for view in views))
 
 
 @dataclass(frozen=True,slots=True)
@@ -372,10 +404,7 @@ class InstalledAmbientRepairVerifier:
         ledger=project_ledger(profile,state,account,enclosing_indices=indices)
         metrics=ledger.now[None];class_metrics=tuple((name,ledger.now[name]) for name,_ in class_capacities)
         if parent_unknown:metrics=replace(metrics,heard_index=None)
-        def active(views):
-            return [view for name,view in views.items() if name is not None
-                and (view.open_stock>0 or view.uncapped_arrival>0 or _rational(current["prior_bank_by_class"][name])>0)]
-        active_views=active(ledger.now)
+        active=active_views(ledger.now,current["prior_bank_by_class"])
         criticality=None if state["reproduction_at_idle"] is None else reference_criticality_valid(_rational(profile["criticality"]),_rational(state["reproduction_at_idle"]))
         def normalized(view,enclosing=()):
             heard,bank=view.heard_index,view.banked_excess
@@ -389,21 +418,15 @@ class InstalledAmbientRepairVerifier:
                     or (by_bank>0)!=(bank>0)):
                 raise ValidationError("ambient normalizer violates the declared restrictive reference policy")
             return pressure
-        views=(metrics,*active_views)
+        views=(metrics,*active)
         pressure=None
         if not parent_unknown and criticality is not None and all(entry["declared_capacity"] is not None for entry in profile["entry_classes"].values()):
-            pressures=(normalized(metrics,indices),*(normalized(view) for view in active_views))
+            pressures=(normalized(metrics,indices),*(normalized(view) for view in active))
             if all(value is not None for value in pressures):pressure=max(pressures)
-        def largest(name,views):
-            values=[getattr(view,name) for view in views]
-            return None if any(value is None for value in values) else max(values)
         maximum_utilization,maximum_bank=largest("utilization",views),largest("banked_excess",views)
         recovery=None;available_contingency=();rule_repair=None
         if "recovery" in profile:
-            undeclared=any(entry["declared_capacity"] is None for entry in profile["entry_classes"].values())
-            def measured(views):
-                views=(views[None],*active(views))
-                return None if undeclared else largest("utilization",views),views[0].open_stock,largest("banked_excess",views)
+            def measured(views):return recovery_measures(profile,views,current["prior_bank_by_class"])
             recovery=project_installed_recovery(profile["recovery"],state["recovery"],capacity_windows=account.windows,
                 criticality=profile["criticality"],recovery_windows=profile["recovery_windows"],
                 whole=measured(ledger.whole),running=None if account.running is None else measured(ledger.now),parse=_rational)

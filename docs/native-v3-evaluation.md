@@ -1695,6 +1695,32 @@ of pooled and active class views, and current stock comes from actual anchored
 closure accounting. Unknown required class declarations cannot prove recovery.
 With `running` the last whole window counts as it was when it ended, and the two
 rates also have to cover what came since.
+
+The predicate has to hold for the whole recovery window, and a window can look better
+at its end than it was. So the state can also say how high the measures ever were:
+`highest` with the `utilization`, `open_stock` and `banked_excess` of the last `whole`
+window and of the `running` one, and `highest_utilization` for each window of the
+history. The highest utilization begins a tier or keeps one. It makes no crisis,
+because KTP-REPAIR says that one is held. A state without these members means the
+same as before, and shows less: the source then answers for what was in between.
+
+`compose_ambient_ledger` makes this state too if the profile declares `recovery`. It
+follows every tier from its begin, over all windows since the first breach and over the
+earlier profiles. The caller only adds `rule_repair` if that is declared. These are
+choices of this Library:
+
+- The two rates are the number of records in one window: repairs that somebody amended
+  because harm remained (`LedgerRepair.raised_at`), and breaches of the class
+  `seeking-without-attendance`. The RFC does not say what they are counted over.
+- A moment at which the capacity was unknown measures nothing. As soon as a repair shows
+  what the zone can do, that counts for the breaches of its window and the one before.
+- Another profile ends no tier. It has to show a whole recovery window of its own, also
+  if it counts in shorter windows. What a window from before shows by the new profile
+  can begin a tier. Until the first own window is over, the two rates are unknown, so
+  `measurement_complete` is false. A profile without `recovery` lets the tier stay as
+  it was.
+- Above the reserve there is an excess, and only a later repair retires it. So time
+  alone ends no tier.
 Historical summaries cannot replace the latest computed measures. The semantic
 frame and modeled geometry retain the selected tier and obligations; capability
 hosting denial follows the existing ordered producer and current-use gates.

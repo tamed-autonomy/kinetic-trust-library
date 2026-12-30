@@ -37,23 +37,41 @@ def _parameters(value,criticality,recovery_windows,parse):
         crisis_invariants_preserved=value["crisis_invariants_preserved"])
 
 
+def _highest(state,name,parse):
+    """Return the highest utilization, stock and bank of a window before now, or nothing if the source does not say."""
+    if "highest" not in state:return 0,0,0
+    highest=state["highest"]
+    if (type(highest) is not dict or set(highest)!={"whole","running"} or type(highest[name]) is not dict
+            or set(highest[name])!={"utilization","open_stock","banked_excess"}):
+        raise ValidationError("recovery requires the highest measures of both windows")
+    return tuple(parse(highest[name][key]) for key in ("utilization","open_stock","banked_excess"))
+
+
+def _window(measured,rates,highest):
+    """``measured`` comes from ``recovery_measures`` for this moment."""
+    utilization,stock,bank,known,_=measured
+    return RecoveryWindow(utilization,max(stock,highest[1]),None if bank is None else max(bank,highest[2]),*rates,
+        highest_utilization=max(known,highest[0]))
+
+
 def project_installed_recovery(declaration,state,*,capacity_windows,criticality,
                                recovery_windows,whole,running,parse):
-    """``whole`` has the utilization, stock and bank when the last whole window ended, and ``running`` those of now."""
-    if (type(state) is not dict or set(state)!={"previous_tier","history","amendment_rate","nonattendance_rate"}|({"rule_repair"} if "rule_repair" in declaration else set())
+    """``whole`` has the measures when the last whole window ended, and ``running`` those of now."""
+    if (type(state) is not dict or set(state)-{"highest"}!={"previous_tier","history","amendment_rate","nonattendance_rate"}|({"rule_repair"} if "rule_repair" in declaration else set())
             or type(state["history"]) is not list or len(state["history"])!=recovery_windows-1):
         raise ValidationError("recovery requires complete authenticated trailing history")
     windows=[]
     for item,period in zip(state["history"],capacity_windows[:-1]):
-        if (type(item) is not dict or set(item)!={"starts_at","ends_at","utilization","open_stock","banked_excess","amendment_rate","nonattendance_rate"}
+        if (type(item) is not dict or set(item)-{"highest_utilization"}!={"starts_at","ends_at","utilization","open_stock","banked_excess","amendment_rate","nonattendance_rate"}
                 or parse(item["starts_at"])!=period.starts_at or parse(item["ends_at"])!=period.ends_at):
             raise ValidationError("recovery history differs from the declared consecutive periods")
         windows.append(RecoveryWindow(*(None if item[name] is None else parse(item[name]) for name in
-            ("utilization","open_stock","banked_excess","amendment_rate","nonattendance_rate"))))
+            ("utilization","open_stock","banked_excess","amendment_rate","nonattendance_rate")),
+            highest_utilization=parse(item.get("highest_utilization",0))))
     rates=tuple(None if state[name] is None else parse(state[name]) for name in ("amendment_rate","nonattendance_rate"))
-    windows.append(RecoveryWindow(*whole,*rates))
+    windows.append(_window(whole,rates,_highest(state,"whole",parse)))
     return project_recovery(previous_tier=state["previous_tier"],windows=tuple(windows),
-        running=None if running is None else RecoveryWindow(*running,*rates),
+        running=None if running is None else _window(running,rates,_highest(state,"running",parse)),
         **_parameters(declaration,criticality,recovery_windows,parse))
 
 

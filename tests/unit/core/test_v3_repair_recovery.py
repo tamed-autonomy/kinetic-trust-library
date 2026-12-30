@@ -68,6 +68,25 @@ class RepairRecoveryTests(unittest.TestCase):
         self.assertEqual(self.project((calm,high,high),previous="normal",running=high).tier,"debt-growth")
         self.assertEqual(self.project((high,)*3,previous="normal",running=calm).tier,"crisis")
 
+    def test_what_was_measured_before_a_window_ended_counts(self):
+        """It begins a tier and it keeps one. A crisis has to be held."""
+        calm=RecoveryWindow("0.1",0,0,0,0)
+        for value,tier in (("0.5","normal"),("0.6","reserve-gone"),("1.5","debt-growth"),("2.5","debt-growth")):
+            for known in ("0.1",None):
+                row=RecoveryWindow(known,0,0,0,0,highest_utilization=value)
+                with self.subTest(value=value,known=known):
+                    self.assertEqual(self.project((calm,calm,row),previous="normal").tier,tier)
+                    self.assertEqual(self.project((calm,),previous="normal",running=row).tier,tier)
+                    self.assertEqual(self.project((row,)*3,previous="normal").tier,tier)
+        for value,recovered in (("0.89",True),("0.9",False),("1.5",False)):
+            row=RecoveryWindow("0.1",0,0,0,0,highest_utilization=value)
+            with self.subTest(value=value):
+                self.assertIs(self.project((calm,row,calm)).recovered,recovered)
+                self.assertIs(self.project((calm,)*3,running=row).recovered,recovered)
+        for value in (-1,None):
+            with self.subTest(value=value),self.assertRaises(ValidationError):
+                self.project((RecoveryWindow("0.1",0,0,0,0,highest_utilization=value),))
+
     def test_malformed_evidence_is_rejected(self):
         for windows in ((), [], (object(),), (RecoveryWindow(True,0,0,0,0),),
                         (RecoveryWindow(0,-1,0,0,0),)):

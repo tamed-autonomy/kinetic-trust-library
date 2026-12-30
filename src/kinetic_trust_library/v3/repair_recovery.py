@@ -13,11 +13,20 @@ _TIERS=("normal","reserve-gone","debt-growth","crisis")
 
 @dataclass(frozen=True,slots=True)
 class RecoveryWindow:
+    """What one window shows when it is over. The predicate has to hold for all of it.
+
+    So ``open_stock`` and ``banked_excess`` are the largest that it had at any moment.
+    ``highest_utilization`` is the largest that anybody could measure in it, for example
+    before a repair showed more capacity. It can begin a tier, also while
+    ``conservative_utilization`` is unknown, and it can keep one. It makes no crisis,
+    because that has to be held.
+    """
     conservative_utilization: object
     open_stock: object
     banked_excess: object
     amendment_rate: object
     nonattendance_rate: object
+    highest_utilization: object = 0
 
 
 @dataclass(frozen=True,slots=True)
@@ -62,17 +71,17 @@ def project_recovery(*,previous_tier,windows,criticality,recovery_windows,
             raise ValidationError("recovery windows require exact aggregate records")
         parsed.append(tuple(None if value is None else ratio(value,name="recovery measure")
             for value in (item.conservative_utilization,item.open_stock,item.banked_excess,
-                          item.amendment_rate,item.nonattendance_rate)))
+                          item.amendment_rate,item.nonattendance_rate,item.highest_utilization)))
+        if parsed[-1][5] is None:raise ValidationError("a highest utilization is a measured one")
     since=[] if running is None else [parsed.pop()]
     tail=parsed[-recovery_windows:]
     full=len(tail)==recovery_windows
-    current=max((row[0] for row in (parsed[-1],*since) if row[0] is not None),default=None)
+    current=max(value for row in (parsed[-1],*since) for value in (row[0],row[5]) if value is not None)
     crisis=full and all(row[0] is not None and row[0]>=2 for row in tail)
-    measured=("crisis" if crisis else "debt-growth" if current is not None and current>1
-              else "reserve-gone" if current is not None and current>1/k else "normal")
+    measured=("crisis" if crisis else "debt-growth" if current>1 else "reserve-gone" if current>1/k else "normal")
     threshold={"reserve-gone":1/k,"debt-growth":Fraction(1),"crisis":Fraction(2)}
     recovered=previous_tier!="normal" and full and all(
-        all(value is not None for value in row) and row[0]<threshold[previous_tier]-margin
+        all(value is not None for value in row) and max(row[0],row[5])<threshold[previous_tier]-margin
         and row[1]<=target and row[2]==0 and row[3]<amend and row[4]<absent for row in (*tail,*since))
     tier=measured if recovered else _TIERS[max(_TIERS.index(previous_tier),_TIERS.index(measured))]
     return RecoveryProjection(tier,recovered,all(all(v is not None for v in row) for row in (*tail,*since)),
