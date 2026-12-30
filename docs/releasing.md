@@ -72,7 +72,7 @@ for KTP_PYTHON_VERSION in 3.11 3.12 3.13 3.14 3.15; do
     tools/check_json_members.py
   PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src \
     uv run --python "$KTP_PYTHON_VERSION" \
-    --with 'cryptography>=50.0.0,<51' --with 'rfc8785>=0.1.4,<0.2' \
+    --with 'cryptography>=50.0.0,<52' --with 'rfc8785>=0.1.4,<0.2' \
     --with 'jsonschema>=4.26,<5' --no-project python \
     tools/run_required_tests.py --start-dir tests/unit --top-level-dir .
 done
