@@ -1481,8 +1481,8 @@ can have led to:
   `require_resilience_history=True`. It refuses this formula for foreign agents, because
   their acts add to a standing in another zone.
 
-Resilience adds at most 70 points to a standing, and each further act adds less than the
-one before. So an agent that had 70 of them at its record can never lift its ceiling with
+Resilience adds at most 70 points to a standing, and the same act adds less the more an
+agent has already. So an agent that had 70 of them at its record can never lift its ceiling with
 this formula, and one that had 60 can lift it by 10 points at most. If your zone wants
 another way back, declare a formula of your own.
 

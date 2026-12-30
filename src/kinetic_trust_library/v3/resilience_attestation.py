@@ -71,6 +71,8 @@ class VerifiedResilienceHistory:
     head_bytes: bytes | None
     transaction_count: int | None
     resilience: SoftwareResilience | None
+    # So many attestations are in the score.
+    acts: int | None
     # Attestations that a correction took out of the score.
     corrected: tuple[str, ...] | None
     # False means rate and location limits were not installed for every chain result, not that they held.
@@ -312,7 +314,8 @@ class InstalledResilienceHistoryVerifier:
         return result(
             "RESILIENCE_HISTORY_VERIFIED", agent_id=expected["expected_agent"], zone_id=expected["expected_zone"],
             generation=head["current_state"]["generation"], deployment_digest=expected["trusted_profile_digest"],
-            head_bytes=last.head_bytes, transaction_count=last.transaction_count, resilience=resilience, corrected=tuple(corrected),
+            head_bytes=last.head_bytes, transaction_count=last.transaction_count, resilience=resilience,
+            acts=len(acts), corrected=tuple(corrected),
             continuity_checked=all(chain.continuity_checked for chain in chains),
             authenticated_state_bytes=source.state_bytes, trusted_keys_bytes=source.trusted_keys_bytes,
             source_evidence_bytes=source.evidence_bytes)

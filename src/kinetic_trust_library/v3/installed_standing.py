@@ -213,15 +213,15 @@ class InstalledStandingVerifier:
                 if {"por_contribution", "maximum_adversity_friction", "crisis_exposure"} & body.keys():
                     raise ValidationError("history policy does not accept provider-computed resilience")
                 if total is not None:
-                    resilience = total.resilience()
+                    resilience, count = total.resilience(), total.acts
                 elif history is None:
                     acts = body["resilience_history"]
                     # The body is what these bytes say, so they always have the same score.
-                    resilience = _SCORES.of(body_bytes, lambda: score_software_resilience(acts))
+                    resilience, count = _SCORES.of(body_bytes, lambda: score_software_resilience(acts)), len(acts)
                 else:
-                    resilience = history.resilience
+                    resilience, count = history.resilience, history.acts
                 lifted = None if repair is None else repair.resilience_now
-                if lifted is not None and (total not in (None, lifted) or resilience != lifted.resilience()):
+                if lifted is not None and (count, resilience) != (lifted.acts, lifted.resilience()):
                     raise ValidationError("the ceiling was lifted by other acts than those of the standing")
                 friction = resilience.maximum_friction
                 crisis = friction >= Decimal("0.9")

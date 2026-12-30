@@ -213,6 +213,15 @@ class StandingAfterRepairTests(StandingCase):
             with self.subTest(given=given), self.assertRaises(ValidationError):
                 self.evaluate(verifier, **given)
 
+    def test_more_acts_than_the_standing_has_lift_nothing(self):
+        """The number of new acts says how much they can have earned at most."""
+        since = self.state["breaches"][0]["resilience_since_record"]
+        since["now"] = replace(self.total, acts=1000).record()
+        for verifier, given in ((self.totals, dict(resilience_history=self.acts)), (self.lists, dict(resilience_history=self.acts)),
+                                (self.totals, dict(resilience_total=self.total.record()))):
+            with self.subTest(given=given), self.assertRaisesRegex(ValidationError, "other acts"):
+                self.evaluate(verifier, **given)
+
     def test_without_a_repaired_breach_there_is_nothing_to_compare(self):
         self.state["breaches"] = []
         found = self.evaluate(self.totals, resilience_total=SoftwareResilienceTotal().record())
