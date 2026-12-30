@@ -65,9 +65,15 @@ def project_root_lifecycle(*, instrument_digest: str, subject: str, start_time: 
     for event in active:
         if event.action != "finding":
             continue
-        claim = claims.get(event.claim_digest)
-        if claim is None or event.event_time < claim.event_time:
-            return "unverifiable"
+        if event.claim_digest == instrument_digest:
+            # KTP-CORE 5.1: an exposure found not to exist is misattestation too. No
+            # withdrawal claimed that, so the finding answers the attestation itself.
+            if event.finding != "misattestation":
+                return "unverifiable"
+        else:
+            claim = claims.get(event.claim_digest)
+            if claim is None or event.event_time < claim.event_time:
+                return "unverifiable"
         prior = findings.get(event.claim_digest)
         if prior is not None and prior != event.finding:
             return "unverifiable"
