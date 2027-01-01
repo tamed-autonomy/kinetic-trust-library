@@ -125,33 +125,14 @@ class SoftwareDecisionAtUseTests(unittest.TestCase):
     def decide(self, *, capacity, known, level, live_stress, stress={}):
         """Evaluate one action, then consume and prepare a decision with these numbers."""
         import rfc8785
-        from tests.unit.core._v3_hand_back_declaration import DECLARED
-        from tests.unit.core._v3_native_fixture import NativeDeployment, history
-        from tests.unit.core._v3_software_consumption_checks import consumption_inputs
-        from tests.unit.core._v3_software_fixture import evidence_fixture
-
-        def declare(deployment):
-            del deployment["envelope_thresholds"]
-            deployment["hand_back"] = DECLARED
-        native = NativeDeployment(edit=declare, thresholds=None)
-        native.history, native.demand = history((100, 0.9, "CRISIS", 0.999)), 5
-        native.stress, native.live_stress = stress, live_stress
-        policy = native.supervision = Supervising(native.operation, native.deployment)
-        policy.profile["participants"] = evidence_fixture(
-            native.operation, native.deployment, zone="zone:alpha")["profile"]["supervision_participants"]
-        if level != "stable":
-            native.supervision_evidence = dict(supervision_statements=policy.statements(level))
-        result = native.evaluate()
-        self.assertEqual((result.reason, result.supervision), (VALID, level))
-        given = consumption_inputs(native.policy, result, native.operation, native.deployment)
-        given.body["result"]["supervision"] = level
-        del given.body["result"]["margin"]
+        from tests.unit.core._v3_software_consumption_checks import leased_request
+        given = leased_request(level=level, stress=stress, live_stress=live_stress)
+        self.assertEqual((given.result.reason, given.result.supervision), (VALID, level))
         for numbers in (given.body["result"], given.f["state"]["assessment"]):
-            numbers.update(autonomyDemand=5, environmentalCapacity=capacity, capacityKnown=known)
-        facts = dict(actual_operation=native.operation, evaluated_at=1000, clock_healthy=True)
+            numbers.update(environmentalCapacity=capacity, capacityKnown=known)
         unsigned = rfc8785.dumps({name: value for name, value in given.body.items() if name != "signature"})
-        prepared = given.v.prepare_issuance(unsigned, result, algorithm="EdDSA", kid=given.key["kid"], **facts)
-        use = given.v.evaluate(given.sign(), result, **facts)
+        prepared = given.v.prepare_issuance(unsigned, given.result, algorithm="EdDSA", kid=given.key["kid"], **given.facts)
+        use = given.use()
         self.assertEqual(use.conditional_consumption, prepared.issuance_prepared)
         return use.reason
 

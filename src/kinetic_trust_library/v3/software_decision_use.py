@@ -225,6 +225,8 @@ def assess_software_decision(decision_bytes,native_result,evidence,*,native_veri
     # of atomicity, dispatch, target effects, reservations or reconciliation.
     conditions=dict(operation_digest=raw_digest(e.operation_bytes),decision_digest=raw_digest(decision_bytes),proof_digest=body["proof_digest"],
         prerequisite_digests=expected_prerequisites,native_geometry_digest=raw_digest(native_result.canonical_geometry_bytes),
+        # Only this reading names an input that went silent after the geometry.
+        live_reading=_parse_jcs_object(native_result.live_reading_bytes),
         native_constraints=_parse_jcs_object(native_result.tightened_constraints_bytes),software_ceilings=dict(ceilings),supervision=level,
         readiness_state=_parse_jcs_object(native_result.readiness.readiness.authenticated_state_bytes),
         readiness_keys_digest=raw_digest(native_result.readiness.readiness.trusted_keys_bytes),

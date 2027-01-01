@@ -88,7 +88,7 @@ class NativeDeployment:
         self.history = history(*ORDINARY_HISTORY)
         self.stress = {}
         self.demand = 20
-        self.readiness_expires_at = 1007
+        self.readiness_expires_at, self.readiness_evaluated_at = 1007, None  # None: when it is used
         self.soul = "clear"
         self.live_soul = None
         self.live_demand = None
@@ -230,7 +230,7 @@ class NativeDeployment:
             return self._signed_record(dict(
                 decision_version="ktp-readiness-decision-v1", request_digest=digest(request),
                 proof_digest="sha256:" + hashlib.sha256(compact.encode("ascii")).hexdigest(),
-                attestation_digest=digest(attestation), readiness_epoch=3, evaluated_at=self.now,
+                attestation_digest=digest(attestation), readiness_epoch=3, evaluated_at=self.readiness_evaluated_at or self.now,
                 expires_at=self.readiness_expires_at, issuer_id="oracle-1", **common), "decision-key", "ktp-readiness-decision-v1")
 
         return (InstalledReadinessVerifier(self.raw, rfc8785.dumps(self.readiness_profile), Source(), self.level, ZONE),
@@ -517,7 +517,10 @@ class NativeDeployment:
             request_digest=digest_canonical_request(json.loads(request_bytes), algorithm="sha256"),
             proof_digest=digest_complete_proof(compact, algorithm="sha256"), proof_jti="native-fixture-proof"))
         self.policy = policy
-        return policy.verify(
-            request_bytes, association, compact, decision_bytes=rfc8785.dumps(decide(compact)),
+        decision = rfc8785.dumps(decide(compact))
+        # The same evaluator can be asked again, after a test has changed what it finds.
+        self.again = lambda: policy.verify(
+            request_bytes, association, compact, decision_bytes=decision,
             attestation_bytes=attestation, invocation_evidence=b"fixture-invocation", now=self.now, clock_healthy=True,
             geometry_body_bytes=body, human_claims_bytes=self.human_claims, **self.supervision_evidence)
+        return self.again()

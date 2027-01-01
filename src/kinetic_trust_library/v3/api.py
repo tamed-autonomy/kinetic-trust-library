@@ -203,6 +203,7 @@ from .software_issuance import InstalledSoftwareDecisionIssuer, IssuedSoftwareDe
 from .software_consumption import (
     InstalledSoftwareConsumptionVerifier, SoftwareConsumptionAssessment,
 )
+from .software_readiness import InstalledSoftwareReadinessVerifier, SoftwareReadinessAssessment
 from .software_checkpoint import InstalledSoftwareCheckpointVerifier, SoftwareCheckpointAssessment
 from .software_stop_resolution import (
     InstalledSoftwareStopResolver, PreparedSoftwareStop, SoftwareStopResolution,

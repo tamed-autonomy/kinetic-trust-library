@@ -7,6 +7,7 @@ return. Neither preparation nor issuance authorizes an effect.
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
 from .software_consumption import InstalledSoftwareConsumptionVerifier
+from .software_readiness import InstalledSoftwareReadinessVerifier
 from .software_decision_signature import SOFTWARE_DECISION_PURPOSE
 from .trust_proof_json import _parse_jcs_object
 from .native_issuance import _segment
@@ -24,14 +25,14 @@ class IssuedSoftwareDecision:
 
 @dataclass(frozen=True,slots=True)
 class InstalledSoftwareDecisionIssuer:
-    consumer: InstalledSoftwareConsumptionVerifier
+    consumer: InstalledSoftwareConsumptionVerifier | InstalledSoftwareReadinessVerifier
     claim_source: object
     signer: object
     algorithm: str
     kid: str
 
     def __post_init__(self):
-        if (type(self.consumer) is not InstalledSoftwareConsumptionVerifier or not callable(getattr(self.claim_source,"produce",None))
+        if (type(self.consumer) not in (InstalledSoftwareConsumptionVerifier,InstalledSoftwareReadinessVerifier) or not callable(getattr(self.claim_source,"produce",None))
                 or not callable(getattr(self.signer,"sign",None)) or self.algorithm not in self.consumer.signing_algorithms or not _name(self.kid)):
             raise ValidationError("installed software consumer, claim authority and private signing adapter required")
 

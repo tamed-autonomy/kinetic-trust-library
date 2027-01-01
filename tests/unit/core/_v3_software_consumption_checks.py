@@ -29,7 +29,31 @@ def check_strong_signature(test,v,f,issuer,claims,combined,operation):
     with test.assertRaisesRegex(ValidationError,"requires the ES384/Ed448"):replace(v,evidence_verifier=evidence)
 
 
-def consumption_inputs(native,combined,operation,deployment):
+def leased_request(*,level="stable",stress={},live_stress={},delay=0):
+    """One permitted request in a small zone with hand-back, where trust is 30 at most, and a decision about it."""
+    from types import SimpleNamespace
+    from tests.unit.core._v3_hand_back_declaration import DECLARED
+    from tests.unit.core._v3_native_fixture import NativeDeployment,history
+    from tests.unit.core._v3_software_fixture import evidence_fixture
+    from tests.unit.core._v3_supervision_fixture import Supervising
+    def declare(deployment):
+        del deployment["envelope_thresholds"]
+        deployment["hand_back"]=DECLARED
+    native=NativeDeployment(edit=declare,thresholds=None)
+    native.history,native.demand,native.delay=history((100,0.9,"CRISIS",0.999)),5,delay
+    native.stress,native.live_stress,native.readiness_evaluated_at=stress,live_stress,native.now
+    policy=native.supervision=Supervising(native.operation,native.deployment)
+    policy.profile["participants"]=evidence_fixture(native.operation,native.deployment,zone="zone:alpha")["profile"]["supervision_participants"]
+    if level!="stable":native.supervision_evidence=dict(supervision_statements=policy.statements(level))
+    result=native.evaluate()
+    given=consumption_inputs(native.policy,result,native.operation,native.deployment,now=native.now)
+    given.body["result"]["supervision"]=level;del given.body["result"]["margin"]
+    for numbers in (given.body["result"],given.f["state"]["assessment"]):numbers.update(autonomyDemand=5,environmentalCapacity=25)
+    facts=dict(actual_operation=native.operation,evaluated_at=native.now,clock_healthy=True)
+    return SimpleNamespace(**vars(given),native=native,result=result,facts=facts,use=lambda:given.v.evaluate(given.sign(),result,**facts))
+
+
+def consumption_inputs(native,combined,operation,deployment,now=1000):
     """Model everything that a software decision needs besides the native result."""
     import hashlib,json,rfc8785
     from types import SimpleNamespace
@@ -39,9 +63,9 @@ def consumption_inputs(native,combined,operation,deployment):
     from kinetic_trust_library.v3.demand_supplier import _digest
     from kinetic_trust_library.v3.software_evidence import AuthenticatedSoftwarePrerequisite
     from kinetic_trust_library.v3.software_consumption import InstalledSoftwareConsumptionVerifier
-    cf=fixture(native,combined,operation,deployment)
-    management_state,_=install_management(cf,operation,deployment,combined);authority=install_authority(cf,operation,deployment)
-    f=evidence_fixture(operation,deployment,zone=cf["state"]["zone"])
+    cf=fixture(native,combined,operation,deployment,now)
+    management_state,_=install_management(cf,operation,deployment,combined,now);authority=install_authority(cf,operation,deployment,now)
+    f=evidence_fixture(operation,deployment,now,zone=cf["state"]["zone"])
     _,key,sp,body,sign=signed_fixture()
     sp.update(zone=cf["state"]["zone"],execution_profile_digest=f["profile"]["execution_profile_digest"],policy_digest=f["profile"]["policy_digest"])
     key.update(f["key"])
@@ -66,7 +90,7 @@ def consumption_inputs(native,combined,operation,deployment):
     v=InstalledSoftwareConsumptionVerifier(cf["verifier"],f["v"],rfc8785.dumps(sp),rfc8785.dumps(p))
     body.update(request_binding=f["state"]["request_binding"],request_digest=_digest(f["state"]["request_binding"],"sha256"),
         proof_digest="sha256:"+hashlib.sha256(combined.association.compact_proof.encode("ascii")).hexdigest(),
-        evidence_digest=_digest(f["records"],"sha256"),consumption_epoch=1,evaluated_at=1000,expires_at=1004,
+        evidence_digest=_digest(f["records"],"sha256"),consumption_epoch=1,evaluated_at=now,expires_at=now+4,
         prerequisite_digests=["sha256:"+hashlib.sha256(b).hexdigest() for b in
             (combined.readiness.decision_bytes,*carrier,*(a.artifact_bytes for a in f["prerequisites"]),*adjudication_tokens)])
     # The modeled live reading supports 36.02, and the geometry asks for at least 35.
