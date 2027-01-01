@@ -1,5 +1,5 @@
 """Modeled authenticated current sources; not real measurements or storage."""
-def evidence_fixture(operation=None,deployment=None,now=1000,zone="zone:software",repair_dependent=True,requesting_principal=None):
+def evidence_fixture(operation=None,deployment=None,now=1000,zone="zone:software",repair_dependent=True,requesting_principal=None,thresholds=None):
     import json,rfc8785
     from kinetic_trust_library.v3.software_evidence import (
         InstalledSoftwareEvidenceVerifier,AuthenticatedSoftwareContext,AuthenticatedSoftwareObservation)
@@ -18,7 +18,7 @@ def evidence_fixture(operation=None,deployment=None,now=1000,zone="zone:software
         mapping_digest="sha256:"+"c"*64,assessment_profile_digest="sha256:"+"d"*64,
         authority_classes={"class:coordination":"Coordination"},sources=[dict(kind=k,source="source:"+k,unit=u,max_age_seconds=5) for k,u in units.items()],
         state_registry="registry:software-state",key_registry="registry:software-keys",restriction_authority="authority:software-hold",
-        checkpoint_seconds=1,maximum_control_latency_ms=50,allow_conservative_capacity=True,envelope_thresholds=None,
+        checkpoint_seconds=1,maximum_control_latency_ms=50,allow_conservative_capacity=True,envelope_thresholds=thresholds,
         observation_time_resolution_ms=1000,operation_classes={op["operation"]:"write"},
         repair_dependent_classes=["write"] if repair_dependent else [],novelty_domains={"write":"domain:validated-operation"},
         supervision_participants={"assisted":[dict(id="peer:consensus",kind="automated",capability="consensus")],

@@ -57,6 +57,7 @@ an `Authenticated…` type does not authenticate it.
 | `InstalledNativeEvaluationVerifier` | Actual invocation/proof association, geometry, readiness and selected current native gates. Keeps every constraint, veto and supporting deadline. |
 | `InstalledClearanceVerifier` | Actual current managed relation, grant/intent, registered template and selected authority/formation/reissue gates. Returns typed conditional Clear or non-clearance. |
 | `InstalledSoftwareConsumptionVerifier` | Optional selected duration software profile: independently signed current decision, complete original prerequisites, actual destination/workload/session/evidence and non-widening native/software restrictions. |
+| `InstalledSoftwareReadinessVerifier` | The same check of a signed software decision for a zone that declares no hand-back. The signed readiness decision is its required prerequisite; there is no lease, intent, management or authority audit. |
 | `InstalledSoftwareCheckpointVerifier` | Pins the consumer/reservation graph; rechecks an existing continuing invocation through current native/software gates without reserving/reaccepting ordinary replay. |
 | `InstalledSoftwareDecisionIssuer` | Validates unsigned installed-source inputs before signing and rechecks the completed artifact with retained continuity. |
 
@@ -378,8 +379,41 @@ digests of the statements and of the current state, not the statements: they can
 name a person. The signed decision does not list the statements, because they
 follow the native result that the decision is bound to.
 `InstalledSoftwareCheckpointVerifier.evaluate` asks for them again at each check.
-These outcomes never independently authorize effects.
+The commit conditions also carry `live_reading`, the only place that names an input
+which went silent after the geometry. These outcomes never independently authorize effects.
 
+### A zone without hand-back
+
+Leases, signed intent and the two audits belong to hand-back, which a zone may
+decline. The software execution profile then still requires "the separately signed
+readiness decision" and lets other prerequisites be omitted "only when installed
+policy requires none".
+
+`InstalledSoftwareReadinessVerifier` is the check for such a zone. It takes the
+native evaluator itself in the place of a clearance verifier:
+
+- It cannot be installed when the deployment declares `hand_back`, because that
+  zone requires a lease.
+- Its profile names the formula `native-readiness-software-consumption-v1`, and
+  its `prerequisite_order` starts with `readiness`. The geometry carrier and the
+  required adjudication gates follow, as above. It has no
+  `clearance_profile_digest` and no `original_artifact_contract`.
+- The native result must come from this evaluator, of this second, about this
+  operation, and must end with `NATIVE_PREREQUISITES_VALID`. Otherwise the reason
+  is `SOFTWARE_NATIVE_NOT_CLEAR`.
+- An authority class that is mapped to `Relational` ends with
+  `SOFTWARE_NATIVE_PREREQUISITES_UNSUPPORTED`. Such a step needs its own
+  single-use grant. This check sees only the label in `authority_classes`, and no
+  evidence of what an action does. So map every class with an action that changes a
+  relation to `Relational`, whatever the class is called.
+- The software evidence must carry no lease or intent.
+
+Everything else is the same code as in the check with a lease: signature, bindings,
+validity, capacity, ceilings, supervision and the history of holds.
+`InstalledSoftwareDecisionIssuer` accepts either check as its `consumer`. The
+result is a `SoftwareReadinessAssessment`. Its `commit_conditions_bytes` has no
+`clearance_state`, `management_state` or `authority_state`, and it says nothing about
+a hand-back. The checkpoint verifier and the stop resolver do not accept it.
 
 ## Optional consequential evidence #139
 
