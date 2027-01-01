@@ -77,7 +77,8 @@ class NativeEvaluationResult:
     normative_demand: NormativeDemandAssessment | None
     human: HumanEligibilityResult | None
     readiness_input_digests: tuple[str,str] | None
-    # The software reading at checked_at, which may be newer than the geometry.
+    # The software reading at checked_at, which may be newer than the geometry. Its
+    # capacity is an estimate, not a measurement, when it says ``capacityKnown: false``.
     live_reading_bytes: bytes | None
     # Who answered a live Soul veto. Empty when no veto named its authority.
     soul_authorities: tuple[str, ...]
@@ -105,7 +106,8 @@ class NativeEvaluationResult:
         if signed.get("subject_kind") != "software_agent":
             return None
         live = {} if self.live_reading_bytes is None else _parse_jcs_object(self.live_reading_bytes)
-        if signed["e_trust"] is not None and "capacity" in live and self.checked_at > claims["iat"]:
+        if (signed["e_trust"] is not None and live.get("capacity", {}).get("capacityKnown") is True
+                and self.checked_at > claims["iat"]):
             deployment = self.verifier.readiness_verifier.readiness_verifier.deployment_profile_bytes
             previous = AuthenticatedTrustMeasurement(
                 claims["sub"], signed["zone"], _digest(_parse_jcs_object(deployment), self.verifier.association_verifier.algorithm),
@@ -388,7 +390,7 @@ class InstalledNativeEvaluationVerifier:
             measured=self._measure(software,actual,now)
             if measured is not None:
                 written=measured[1]
-                stored=self._read_hibernation(actual,now,None if written is None else written.effective_trust,soul_clear=True)
+                stored=self._read_hibernation(actual,now,written.effective_trust if written.measured else None,soul_clear=True)
                 if stored[0]==HibernationState(True,None,now):hibernation=stored[0]
         if self.boundary_verifier is not None:
             operation={name:value for name,value in actual.items() if name not in ("version","demand","classification_profile")}
@@ -584,6 +586,9 @@ class InstalledNativeEvaluationVerifier:
                 expiry = min(expiry, owed.expires_at)
         # Supervision is a floor: the caller's own tier may raise it, never lower it.
         level=_stricter(projected["supervision"],minimum_supervision)
+        # While an input is unknown nobody may sign a proof that permits, so asking for a
+        # newer geometry would lead nowhere. The level rises here instead.
+        if measured is not None and not measured[1].measured:level=_stricter(level,measured[3])
         policies=self.adjudication_verifiers if self.adjudication_verifier is None else (self.adjudication_verifier,)
         if policies:
             operation = {name:value for name,value in actual.items() if name not in ("version", "demand", "classification_profile")}
@@ -717,18 +722,20 @@ class InstalledNativeEvaluationVerifier:
                 return unread, live, hibernation
             if hibernation.hibernating and not tier_allows_action("hibernation", action_class):
                 return "SOFTWARE_HIBERNATING", live, hibernation
-            # The signed proof and the live reading must each open the tier.
+            # The signed proof and the live reading must each open the tier. Admin needs
+            # stable conditions (KTP-ENFORCE 5.1.1), and an estimate does not show them.
             ceilings = {item["ceiling"]: item["value"] for item in proof["applicable_ceilings"]}
             tiers = (
                 software_trust_tier(proof["e_trust"], risk=proof["r"], generation=proof["generation"],
                                     zone_ceiling=ceilings.get(ZONE_MASS_CEILING)),
-                software_trust_tier(written.effective_trust, risk=written.risk,
+                software_trust_tier(written.effective_trust, risk=written.risk if written.measured else None,
                                     generation=_parse_jcs_object(standing.authenticated_body_bytes)["generation"],
                                     zone_ceiling=dict(standing.base.ceilings).get(ZONE_MASS_CEILING)))
             if not all(tier_allows_action(tier, action_class) for tier in tiers):
                 return "SOFTWARE_TIER_RESTRICTED", live, hibernation
-            # Conditions may have worsened since this geometry was evaluated.
-            if _LEVELS.index(floor) > _LEVELS.index(supervision):
+            # Conditions may have worsened since this geometry was evaluated. An unknown
+            # input raises the level itself, in ``verify``.
+            if written.measured and _LEVELS.index(floor) > _LEVELS.index(supervision):
                 return "SOFTWARE_SUPERVISION_RAISED", live, hibernation
         except (ValidationError, TypeError, ValueError, KeyError):
             return "SOFTWARE_CORE_BINDING", live, hibernation
@@ -768,26 +775,28 @@ def _live_reading(core, deployment, now):
 
     ``capacity`` has the members of the geometry's own ``capacity``. Risk and E
     are written as a proof writes them, so equal inputs give equal numbers.
-    Both are left out when a missing input leaves capacity unknown.
+    An unknown input counts as the highest stress (KTP-CORE 5.2). Risk and E are
+    then a conservative estimate, which ``capacityKnown`` tells.
     """
     import rfc8785
     if core.risk is None or core.capacity is None:
         raise ValidationError("a clear software reading requires risk and capacity")
-    reading = dict(evaluated_at=now, undefined_inputs=[
-        dict(name=item.input, layer=item.layer, state=item.state) for item in core.risk.undefined_inputs])
     capacity = core.capacity
-    if not capacity.capacity_known:
-        return rfc8785.dumps(reading), None, None, "silent_veto"
     written = project_wire_trust(core.standing.base_trust, core.risk, weights={
         name: factor["weight"] for name, factor in deployment["risk_factors"].items()})
     demand, trust = wire_bound(capacity.demand, up=True), written.effective_trust
-    relation = "zero" if trust == 0 else "over" if demand > trust else "within"
-    reading.update(
-        risk=wire_number(written.risk),
+    reading = dict(
+        evaluated_at=now, risk=wire_number(written.risk),
+        undefined_inputs=[dict(name=item.input, layer=item.layer, state=item.state) for item in core.risk.undefined_inputs],
         capacity=dict(A=wire_number(demand), E=wire_number(trust), unit="urn:ktp:unit:action-risk-points",
-                      capacityKnown=True, relation=relation))
-    return rfc8785.dumps(reading), written, relation, declared_supervision_floor(
-        deployment, demand=demand, decision_capacity=trust, capacity_known=True)
+                      capacityKnown=written.measured,
+                      relation="zero" if trust == 0 else "over" if demand > trust else "within"))
+    floor = declared_supervision_floor(deployment, demand=demand, decision_capacity=trust, capacity_known=True)
+    if not written.measured and floor != "silent_veto":
+        # The kinetic envelope asks for at least ``assisted``. Between the declared margins
+        # only the geometry's own profile knows the level, so require the strictest one.
+        floor = "assisted" if floor == "stable" else "regulated"
+    return rfc8785.dumps(reading), written, reading["capacity"]["relation"], floor
 
 
 def _vetoing_authorities(soul):

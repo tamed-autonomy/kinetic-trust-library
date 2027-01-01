@@ -59,11 +59,12 @@ class LostCapacityTests(unittest.TestCase):
     def test_no_capacity_left_is_relation_zero(self):
         self.assertEqual(self.reading(self.evaluate(stress=1))["capacity"]["relation"], "zero")
 
-    def test_an_unknown_factor_is_named_and_no_capacity_is_invented(self):
+    def test_an_unknown_factor_is_named_and_its_capacity_is_called_an_estimate(self):
         result = self.evaluate(stress={"evidence_density": None})
         self.assertEqual(result.reason, "TRUST_INSUFFICIENT")
         reading = self.reading(result)
-        self.assertEqual(set(reading), {"evaluated_at", "undefined_inputs"})
+        # 21.3 is what the highest stress of this factor leaves of 30.
+        self.assertEqual(reading["capacity"], dict(A=24, E=21.3, unit=UNIT, capacityKnown=False, relation="over"))
         self.assertIn("evidence_density", {item["name"] for item in reading["undefined_inputs"]})
 
     def test_a_tier_refusal_keeps_its_reason_and_shows_enough_capacity(self):

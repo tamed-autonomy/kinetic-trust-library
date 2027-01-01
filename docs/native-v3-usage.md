@@ -317,6 +317,9 @@ It accepts only `ktp-software-substrate-decision-v1` and
 `software-substrate-execution-v1`. Earlier unversioned artifacts are rejected.
 A kinematic capacity veto requires `policyCode: KINETIC_CAPACITY_EXCEEDED`.
 Issuance preflight and consumption use the same policy-code check.
+A decision's `environmentalCapacity` must not exceed that of the geometry or that of
+the live reading, and it must not say `capacityKnown: true` unless both do. When trust
+has fallen since the decision was signed, request a new decision.
 
 The consumer binds the complete current repair and ambient evidence that the
 native evaluator used. `commit_conditions_bytes` carries both states

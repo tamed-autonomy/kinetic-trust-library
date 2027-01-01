@@ -261,10 +261,13 @@ class InstalledSoftwareConsumptionVerifier:
         if body["expires_at"]>max_expiry:return result("SOFTWARE_VALIDITY_WIDENED")
         geometry=_parse_jcs_object(native_result.canonical_geometry_bytes).get("capacity")
         if type(geometry) is not dict:return result("SOFTWARE_NATIVE_CAPACITY_UNAVAILABLE")
+        # Trust can fall or become unknown after the geometry, so the reading of this moment binds too.
+        live=_parse_jcs_object(native_result.live_reading_bytes)["capacity"]
         if (geometry["unit"]!=ep["scale"] or any(_number(out[n])!=_number(a[n]) for n in ("autonomyDemand","environmentalCapacity"))
-                or out["capacityKnown"]!=a["capacityKnown"] or not geometry["capacityKnown"] and out["capacityKnown"]
+                or out["capacityKnown"]!=a["capacityKnown"]
+                or out["capacityKnown"] and not (geometry["capacityKnown"] and live["capacityKnown"])
                 or _number(out["autonomyDemand"])<_number(geometry["A"])
-                or _number(out["environmentalCapacity"])>_number(geometry["E"])
+                or _number(out["environmentalCapacity"])>min(_number(geometry["E"]),_number(live["E"]))
                 or out["repairPathVerified"]!=e.repair_path_verified or out["supervisionAvailable"]!=e.supervision_available):
             return result("SOFTWARE_ASSESSMENT_WIDENED_OR_SUBSTITUTED")
         from .native_envelope import project_comparable_envelope
