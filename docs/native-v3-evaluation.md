@@ -94,16 +94,30 @@ of the middle levels applies belongs to the geometry profile, so the evaluator
 checks only that minimum. It also projects the current Core reading, in the order
 of KTP-CORE 6.7:
 
-- `TRUST_INSUFFICIENT`: the action no longer fits, the margin is at or below
-  `m_veto`, or an input is unknown.
+- `TRUST_INSUFFICIENT`: the action no longer fits, or the margin is at or below
+  `m_veto`.
 - `SOFTWARE_TIER_RESTRICTED`: the action fits, but the tier does not allow it.
-- `SOFTWARE_SUPERVISION_RAISED`: the reading requires stricter supervision than the
-  geometry carries, so a new geometry is needed.
+- `SOFTWARE_SUPERVISION_RAISED`: every input is measured, and the reading requires
+  stricter supervision than the geometry carries, so a new geometry is needed.
+
+One of the five Risk Factors can go silent after the proof was signed. It then counts
+as the highest stress (KTP-CORE 5.2), and the numbers above are a conservative
+estimate. No proof that permits can be signed meanwhile, so a new geometry would not
+help. The evaluation raises the level itself: to `assisted`, or to `regulated` when
+the margin of the estimate lies between `m_veto` and `m_allow`. The kinetic envelope
+asks for at least `assisted`, and for more as the margin falls. Only the geometry's
+own profile knows where its middle bands begin, so between the margins Library takes
+the strictest one. The action then needs the evidence of that level, as with any
+middle level. An estimate never opens Admin, which needs stable conditions, and never
+changes hibernation or trust velocity. Other evidence, such as the ambient state,
+keeps its own reason when it is missing, and the action is refused.
 
 `NativeEvaluationResult.live_reading_bytes` holds the numbers behind that result:
-`evaluated_at`, `undefined_inputs` and, when capacity is known, `risk` and a
-`capacity` with the same members as the geometry's. `risk` and `E` are rounded as in
-the proof and the geometry, so equal inputs give equal numbers. Record it with every refusal.
+`evaluated_at`, `undefined_inputs`, `risk` and a `capacity` with the same members as
+the geometry's. `capacityKnown: false` marks `risk` and `E` as an estimate. Both are
+rounded as in the proof and the geometry, so equal inputs give equal numbers. Record
+it with every result, and not only with a refusal: an action can go on with an
+unknown input, and then only this reading names it (KTP-CORE 6.8).
 `canonical_geometry_bytes` is signed evidence from an earlier moment and can still
 show a pass. The value is `None` when a check stopped the evaluation before the
 reading was used.

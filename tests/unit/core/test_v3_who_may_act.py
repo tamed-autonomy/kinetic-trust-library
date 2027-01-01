@@ -45,15 +45,27 @@ class AdminConditionTests(unittest.TestCase):
 
 @unittest.skipUnless(INSTALLED, "install v3-proofs")
 class InstalledAdminTests(unittest.TestCase):
-    def evaluate(self, *, stress=0, live_stress=None, ceiling=95, generation=7, live_generation=None):
+    def evaluate(self, *, stress=0, live_stress=None, ceiling=95, generation=7, live_generation=None, silent=None):
         from kinetic_trust_library.v3.passed import Calculated
         from kinetic_trust_library.v3.software_por import SoftwareResilience
         from tests.unit.core._v3_native_fixture import NativeDeployment
-        installed = NativeDeployment(generation=generation)
+        from tests.unit.core._v3_supervision_fixture import Supervising
+
+        def light(deployment):
+            """Let the silent input weigh so little that even its highest stress keeps R below 0.10."""
+            factors = deployment["risk_factors"]
+            factors["evidence_density"]["weight"] += factors[silent]["weight"] - .06
+            factors[silent]["weight"] = .06
+        installed = NativeDeployment(generation=generation, edit=None if silent is None else light)
         installed.attest()
+        if silent is not None:
+            policy = installed.supervision = Supervising(installed.operation, installed.deployment)
+            installed.supervision_evidence = dict(supervision_statements=policy.statements("assisted"))
         installed.stress = dict.fromkeys(installed.deployment["risk_factors"], stress)
         if live_stress is not None:
             installed.live_stress = dict.fromkeys(installed.stress, live_stress)
+        if silent is not None:
+            installed.live_stress = {silent: None}
         installed.zone_mass = ceiling
         installed.live_generation = live_generation
         installed.action_class = "Admin (infra)"
@@ -69,6 +81,10 @@ class InstalledAdminTests(unittest.TestCase):
 
     def test_admin_action_with_every_condition(self):
         self.assertEqual(self.evaluate(), "NATIVE_PREREQUISITES_VALID")
+
+    def test_an_estimate_does_not_show_stable_conditions(self):
+        """Its risk is .06, below the limit. But nobody has measured that."""
+        self.assertEqual(self.evaluate(silent="attestation_coverage"), "SOFTWARE_TIER_RESTRICTED")
 
     def test_admin_action_is_refused_when_one_condition_fails(self):
         for changes in (dict(stress=0.1), dict(stress=0.1, live_stress=0), dict(live_stress=0.1), dict(ceiling=94), dict(ceiling=None),

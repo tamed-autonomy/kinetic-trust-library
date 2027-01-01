@@ -21,7 +21,7 @@ All coverage is scoped to the behavior described.
 | agent-identifiers-v3 | exact | L | tests/unit/test_agent_identity_v3_proposal.py | Installed tests loop 26 parse and 14 binding cases. |
 | aggregation-empty-window-v1 | exact | L/D | readiness + _v3_aggregation_window_cases.py | Plan 6 consumer cases at three levels. Producer emission and persistence need external evidence. |
 | breach-reconciliation-v1 | exact | L/D | tagged_repair, installed_repair | Wheel 46 modeled cases. Authenticate histories and persist records outside Library. |
-| capacity-gate-v1 | exact | L/S/D | tagged_capacity_gate, readiness | Plan 17 at each level. Modeled A/E inputs. Observe actual veto effects separately. |
+| capacity-gate-v1 | exact | L/S/D | tagged_capacity_gate, readiness, unknown_input_at_use | Plan 17 at each level. Modeled A/E inputs. The situations of C14, C16 and C17 also pass through the whole evaluation, with other numbers. Observe actual veto effects separately. |
 | charter-amendment-v1 | exact | L/D | charter_seek, charter_amendment | Wheel AM01–18 for amendment protections, seek and enforcement projections. Governance, classification of actual effects and enforcement remain external. |
 | claims-substrate-v1 | exact | L/D | claim_substrate | Wheel loops all 3. Qualify installation and provider evidence. |
 | component-claims-v1 | exact | R | tagged_component_claims | Wheel checks the installed schema with a test-only resolver for 27 fictional claims. Real release evidence remains outstanding. |

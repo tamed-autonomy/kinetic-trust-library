@@ -69,8 +69,10 @@ def consumption_inputs(native,combined,operation,deployment):
         evidence_digest=_digest(f["records"],"sha256"),consumption_epoch=1,evaluated_at=1000,expires_at=1004,
         prerequisite_digests=["sha256:"+hashlib.sha256(b).hexdigest() for b in
             (combined.readiness.decision_bytes,*carrier,*(a.artifact_bytes for a in f["prerequisites"]),*adjudication_tokens)])
-    body["result"]=dict(autonomyDemand=36,environmentalCapacity=40,capacityKnown=True,
-        repairPathVerified=True,supervisionAvailable=True,supervision="stable",margin=0.1,rationale=["current calibrated software assessment"],
+    # The modeled live reading supports 36.02, and the geometry asks for at least 35.
+    f["state"]["assessment"].update(autonomyDemand=35.1,environmentalCapacity=36)
+    body["result"]=dict(autonomyDemand=35.1,environmentalCapacity=36,capacityKnown=True,
+        repairPathVerified=True,supervisionAvailable=True,supervision="stable",margin=0.025,rationale=["current calibrated software assessment"],
         tightenedConstraints=dict(profile="software-substrate-execution-v1",ceilings=[dict(magnitude=k,max=n) for k,n in f["state"]["requested_magnitudes"].items()]))
     return SimpleNamespace(v=v,p=p,f=f,cf=cf,key=key,sp=sp,body=body,sign=sign,gates=gates,carrier=carrier,
         adjudication_tokens=adjudication_tokens,management_state=management_state,authority=authority)
@@ -109,7 +111,7 @@ def check_consumption(test,native,combined,operation,deployment,checkpoint_input
     test.assertEqual(conditions["human_eligibility"],None if combined.human is None else dict(
         decision_digest="sha256:"+hashlib.sha256(combined.human.decision_body_bytes).hexdigest(),
         current_context_digest="sha256:"+hashlib.sha256(combined.human.authenticated_context_bytes).hexdigest()))
-    test.assertEqual(str(good.restriction_projection.margin),"0.1")
+    test.assertEqual(str(good.restriction_projection.margin),"0.025")
     if not gates and not carrier:
         from tests.unit.core.test_v3_tagged_software import check_signed_cases
         check_signed_cases(test, body, evaluate, cf["state"]["lease"])
@@ -163,7 +165,7 @@ def check_consumption(test,native,combined,operation,deployment,checkpoint_input
     body["result"]["policyCode"]="KINETIC_CAPACITY_EXCEEDED"
     rejected=evaluate();test.assertTrue(rejected.verified,rejected.reason)
     test.assertFalse(rejected.conditional_consumption)
-    f["state"]["assessment"]["environmentalCapacity"]=40
+    f["state"]["assessment"]["environmentalCapacity"]=36
     body.clear();body.update(json.loads(rfc8785.dumps(baseline)))
     mutations=[("epoch",lambda:body.update(consumption_epoch=2)),
         ("proof",lambda:body.update(proof_digest="sha256:"+"0"*64)),
