@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -28,6 +29,8 @@ _Result = TypeVar("_Result")
 
 # When there are more, all are forgotten and checked again.
 _MOST = 1024
+# The longest request has so many bytes. Of what is longer, nothing is written here.
+_LONGEST = 65_536
 
 
 class Passed:
@@ -49,8 +52,30 @@ class Passed:
             self._digests[hashlib.sha256(raw).digest()] = None
 
 
+def _is_short(value: object) -> bool:
+    """Say whether all texts and members of a value together are not too many."""
+    room, left = _LONGEST, [value]
+    while left:
+        each = left.pop()
+        if type(each) is str:
+            room -= len(each)
+        elif type(each) is list or type(each) is dict:
+            room -= len(each)
+            if room >= 0:
+                left.extend(each)
+                if type(each) is dict:
+                    left.extend(each.values())
+        if room < 0:
+            return False
+    return True
+
+
 class Fitting:
-    """Which values fit one schema. Only the first look at a value takes long."""
+    """Which values fit one schema. Only the first look at a value takes long.
+
+    To write one takes several times its size. So a long value is only checked, because
+    the schema can refuse it for its length.
+    """
 
     __slots__ = ("_validator", "_passed")
 
@@ -58,7 +83,7 @@ class Fitting:
         self._validator, self._passed = validator, Passed()
 
     def __call__(self, value: object) -> bool:
-        raw = exact_json(value)
+        raw = exact_json(value) if _is_short(value) else None
         if raw is None:
             return self._validator().is_valid(value)
         if raw in self._passed:
@@ -97,9 +122,10 @@ class Calculated:
 class _Decision:
     """What one decision has calculated. None when it has ended."""
 
-    __slots__ = ("results",)
+    __slots__ = ("results", "thread")
 
     def __init__(self):
+        self.thread = threading.get_ident()
         self.results: dict[tuple, tuple[object, object]] | None = {}
 
 
@@ -110,7 +136,8 @@ _DECISION: ContextVar[_Decision | None] = ContextVar("the decision", default=Non
 def one_decision() -> Iterator[None]:
     """Let ``once_a_decision`` remember until the end of this. It can decorate a function.
 
-    Another thread remembers nothing, and a decision within this one has its own memory.
+    Another thread remembers nothing, also if it has a copy of the context. A decision
+    within this one has its own memory.
     """
     decision = _Decision()
     token = _DECISION.set(decision)
@@ -131,7 +158,9 @@ def once_a_decision(
     that takes part. Only the very same one counts, whatever it says it is equal to.
     """
     decision = _DECISION.get()
-    results = None if decision is None else decision.results
+    if decision is None or decision.thread != threading.get_ident():
+        return calculate()
+    results = decision.results
     if results is None:
         return calculate()
     name = (*name, id(about))

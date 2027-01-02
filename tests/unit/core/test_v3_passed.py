@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from kinetic_trust_library._uri import _validate_absolute_uri
 from kinetic_trust_library.errors import ProofFormatError, ValidationError
+from kinetic_trust_library.v3 import passed
 from kinetic_trust_library.v3.canonical_json import canonical_json
 from kinetic_trust_library.v3.passed import (
     Calculated,
@@ -151,14 +152,27 @@ class WithinOneDecision(unittest.TestCase):
             with one_decision():
                 self.assertEqual(once_a_decision(lambda: 2, "sum", about=about), 2)
             self.assertEqual(once_a_decision(lambda: 3, "sum", about=about), 1)
-            seen = []
-            thread = threading.Thread(
-                target=contextvars.Context().run,
-                args=(lambda: seen.append(once_a_decision(lambda: 4, "sum", about=about)),),
-            )
-            thread.start()
-            thread.join()
-            self.assertEqual(seen, [4])
+
+    def test_another_thread_remembers_nothing(self):
+        """Also not if it gets a copy of the context, as from asyncio.to_thread."""
+        about, numbers, seen = Thing(), iter(range(9)), []
+
+        def ask():
+            return once_a_decision(lambda: next(numbers), "sum", about=about)
+
+        def work():
+            seen.extend([ask(), ask()])
+            with one_decision():
+                seen.extend([ask(), ask()])
+
+        with one_decision():
+            self.assertEqual(ask(), 0)
+            for context in (contextvars.Context(), contextvars.copy_context()):
+                thread = threading.Thread(target=context.run, args=(work,))
+                thread.start()
+                thread.join()
+            self.assertEqual(seen, [1, 2, 3, 3, 4, 5, 6, 6])
+            self.assertEqual(ask(), 0)
 
     def test_only_the_same_object_counts(self):
         """Not one that says it is equal, or one that came later to the same place."""
@@ -199,6 +213,26 @@ class FittingValues(unittest.TestCase):
                 return real.is_valid(value)
 
         return Fitting(Validator), seen
+
+    def test_a_long_one_is_not_written(self):
+        """That would take several times its size before anybody refuses it."""
+        long = "x" * 65_536
+        fits, seen = self.fitting({"type": ["object", "array"], "maxProperties": 1})
+        for value, fitting in (
+            ({"a": long[:-1]}, True),
+            ({long: 1}, True),
+            ([long[:-9], ["123456789"]], True),
+            ([0] * 65_537, True),
+            ({"a": long, "b": 1}, False),
+        ):
+            before = len(seen)
+            with patch.object(passed, "exact_json", side_effect=AssertionError):
+                self.assertEqual([fits(value), fits(value)], [fitting] * 2)
+            self.assertEqual(seen[before:], [value, value])
+        for value in ({"a": long[:-2]}, [0] * 65_536):
+            before = len(seen)
+            self.assertEqual([fits(value), fits(value)], [True, True])
+            self.assertEqual(seen[before:], [value])
 
     def test_one_is_checked_once(self):
         fits, seen = self.fitting({"required": ["a"]})
