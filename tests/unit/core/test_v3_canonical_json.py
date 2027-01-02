@@ -164,14 +164,22 @@ class CanonicalJson(unittest.TestCase):
                 self.assertIsNone(writer.exact_json({"in": [value]}))
 
     def test_a_value_that_another_thread_changes(self):
-        value = {"a": [1]}
+        """After the look at it. Then the other writer says what is wrong with it."""
+        for wrong in ({1}, math.nan, math.inf, "\ud800"):
+            value = {"a": [1]}
 
-        def late(seen):
-            seen["a"][0] = {1}
-            return True
+            def late(seen, wrong=wrong):
+                seen["a"][0] = wrong
+                return True
 
-        with patch.object(writer, "_is_usual", late):
-            self.assertIsNone(writer.exact_json(value))
+            with self.subTest(wrong=repr(wrong)), patch.object(writer, "_is_usual", late):
+                self.assertIsNone(writer.exact_json(value))
+                with self.assertRaises(rfc8785.CanonicalizationError):
+                    canonical_json(value)
+        meanwhile = RuntimeError("dictionary changed size during iteration")
+        with patch.object(writer, "_is_usual", side_effect=meanwhile):
+            self.assertIsNone(writer.exact_json({"a": 1}))
+            self.assertEqual(canonical_json({"a": 1}), b'{"a":1}')
 
     def test_deep_values(self):
         """What the other writer can still write, this one can write too."""
