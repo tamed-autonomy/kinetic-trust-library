@@ -6,9 +6,10 @@ preparation acknowledgment, establishes the resulting Exceeded projection.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .clearance import InstalledClearanceVerifier,_authority_bindings,originating_evaluation
 from .native_evaluation import NativeEvaluationResult
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_operation import canonical_demand_operation_bytes
 from .demand_supplier import _digest
 from .request_binding import digest_complete_proof
@@ -110,7 +111,6 @@ class _InstalledNativeStopResolver:
         if (template.subject!=state["subject"] or template.principal!=state["principal"]
                 or template.consequence_class!=initial.lease.consequence_class or template.registered_at>initial.lease.issued_at):
             raise ValidationError("native stop return path differs from actual original grant")
-        import rfc8785
         policies=cv.native_verifier.adjudication_verifiers
         if cv.native_verifier.adjudication_verifier is not None:policies=(cv.native_verifier.adjudication_verifier,)
         request=_parse_jcs_object(native_result.association.canonical_request_bytes)
@@ -118,14 +118,14 @@ class _InstalledNativeStopResolver:
         if canonical_demand_operation_bytes(actual)!=op_bytes:
             raise ValidationError("native stop failure belongs to another actual operation")
         reason=self._reason(native_result)
-        cause=rfc8785.dumps(dict(profile_digest=_digest(_parse_jcs_object(self.profile_bytes),hb.algorithm),
-            operation_digest=_digest(_parse_jcs_object(op_bytes),hb.algorithm),native_reason=native_result.reason,
+        cause=canonical_json(dict(profile_digest=digest_jcs(self.profile_bytes,hb.algorithm),
+            operation_digest=digest_jcs(op_bytes,hb.algorithm),native_reason=native_result.reason,
             evaluated_at=evaluated_at,reason=reason,template_digest=template.template_digest,
             stop_evaluation=originating_evaluation(native_result,algorithm=hb.algorithm),
             proof_digest=digest_complete_proof(native_result.association.compact_proof,algorithm=hb.algorithm),
-            geometry_digest=None if native_result.canonical_geometry_bytes is None else _digest(_parse_jcs_object(native_result.canonical_geometry_bytes),hb.algorithm),
-            clearance_state_digest=_digest(state,hb.algorithm),gate_profile_digests=[_digest(_parse_jcs_object(p.profile_bytes),hb.algorithm) for p in policies],
-            readiness_profile_digest=_digest(_parse_jcs_object(cv.native_verifier.readiness_verifier.readiness_verifier.readiness_profile_bytes),hb.algorithm),
+            geometry_digest=None if native_result.canonical_geometry_bytes is None else digest_jcs(native_result.canonical_geometry_bytes,hb.algorithm),
+            clearance_state_digest=_digest(state,hb.algorithm),gate_profile_digests=[digest_jcs(p.profile_bytes,hb.algorithm) for p in policies],
+            readiness_profile_digest=digest_jcs(cv.native_verifier.readiness_verifier.readiness_verifier.readiness_profile_bytes,hb.algorithm),
             readiness_input_digests=native_result.readiness_input_digests,
             readiness_context_digests=(None if native_result.readiness is None or native_result.readiness.readiness is None
                 else native_result.readiness.readiness.observed_context_digests)))
@@ -235,8 +235,7 @@ class InstalledNativeSoulStopResolver:
         from .hand_back_template import select_recourse
         route=select_recourse(_parse_jcs_object(template.template_bytes),_parse_jcs_object(hb.profile_bytes),"sovereign",authority)
         if route["kind"]!="closed_by_authority":raise ValidationError("Soul refusal cannot be changed into a system contest")
-        import rfc8785
-        cause=rfc8785.dumps(dict(profile_digest=_digest(p,hb.algorithm),operation_digest=_digest(_parse_jcs_object(op_bytes),hb.algorithm),
+        cause=canonical_json(dict(profile_digest=_digest(p,hb.algorithm),operation_digest=digest_jcs(op_bytes,hb.algorithm),
             evaluated_at=evaluated_at,reason="exceeded_soul",native_reason=native_result.reason,soul_claim=soul,
             soul_authority=soul["authority"],registered_sovereign_authority=authority,
             registered_recourse={k:route[k] for k in ("kind","ref")},template_digest=template.template_digest,

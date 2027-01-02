@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
 from kinetic_trust_library.errors import ProofFormatError, ValidationError
+from kinetic_trust_library.v3.canonical_json import canonical_json
 from kinetic_trust_library.v3.trust_proof_json import _MAX_SAFE_INTEGER, _parse_jcs_object
 
 _VERSION = "parameter-range-v1"
@@ -52,9 +53,7 @@ def _texts(value: object) -> Iterator[str]:
 
 def _written(value: object) -> bytes:
     """The one way in which JCS writes a value: 5 and 5.0 are alike, 1 and true are not."""
-    import rfc8785
-
-    return rfc8785.dumps(value)
+    return canonical_json(value)
 
 
 def _whole(value: object, smallest: int, largest: int) -> int:

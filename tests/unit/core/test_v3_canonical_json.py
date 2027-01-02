@@ -8,6 +8,7 @@ import sys
 import unittest
 from enum import Enum
 from importlib.util import find_spec
+from pathlib import Path
 from unittest.mock import patch
 
 from kinetic_trust_library.v3 import canonical_json as writer
@@ -117,6 +118,48 @@ class CanonicalJson(unittest.TestCase):
             found = value(4)
             with self.subTest(turn=turn):
                 self.same(found)
+
+    def test_every_document_of_the_rfc(self):
+        """Real profiles, records and evidence, on each supported Python."""
+        root, count = Path(__file__).parents[3], 0
+        for folder in ("spec", "src"):
+            for file in (root / folder).rglob("*.json"):
+                found = json.loads(file.read_text("utf-8"))
+                with self.subTest(file=file.name):
+                    try:
+                        rfc8785.dumps(found)
+                    except rfc8785.CanonicalizationError as error:
+                        # Two lists of cases also hold numbers that nobody may write.
+                        with self.assertRaises(type(error)):
+                            canonical_json(found)
+                    else:
+                        self.same(found)
+                        count += 1
+        self.assertGreater(count, 100)
+
+    def test_nobody_else_writes_it(self):
+        """Two writers in one decision could differ one day, and a digest with them."""
+        package = Path(writer.__file__).parents[1]
+        found = {
+            file.name
+            for file in package.rglob("*.py")
+            if "rfc8785.dumps" in file.read_text("utf-8")
+        }
+        self.assertEqual(found, {"canonical_json.py"})
+
+    def test_exact_bytes_stand_for_one_value(self):
+        """Python says that 1, 1.0 and True are equal. Their check can differ."""
+        for value in (None, True, 1, -5, 0.5, "1", [1], {"a": [True, 1]}):
+            raw = writer.exact_json(value)
+            with self.subTest(value=value):
+                self.assertEqual(raw, rfc8785.dumps(value))
+                self.assertEqual(repr(json.loads(raw)), repr(value))
+        endless = []
+        endless.append(endless)
+        for value in (1.0, -0.0, 1e-9, 2**53, math.nan, (1,), Word.ONE, "\ud800", b"", endless):
+            with self.subTest(value=repr(value)):
+                self.assertIsNone(writer.exact_json(value))
+                self.assertIsNone(writer.exact_json({"in": [value]}))
 
     def test_deep_values(self):
         """What the other writer can still write, this one can write too."""

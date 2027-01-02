@@ -9,9 +9,9 @@ from functools import lru_cache
 from importlib.resources import files
 import json
 from kinetic_trust_library.errors import ValidationError
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
+from .passed import Fitting
 from .root_lifecycle import _time
-from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 
 
@@ -22,10 +22,13 @@ def _validator():
     return Draft202012Validator(schema["properties"]["boundary"])
 
 
+_FITS=Fitting(_validator)
+
+
 def _boundary(raw):
     profile=_parse_jcs_object(raw)
     boundary=profile.get("boundary")
-    if not _validator().is_valid(boundary):raise ValidationError("a valid declared boundary is required")
+    if not _FITS(boundary):raise ValidationError("a valid declared boundary is required")
     if any(len(set(boundary[name]))!=len(boundary[name]) for name in ("resources","entitled_subjects","jurisdictions","authority_limits")):
         raise ValidationError("duplicate boundary declaration")
     classes=[value["class"] for value in boundary["affected_outside"]]
@@ -86,7 +89,7 @@ class InstalledBoundaryVerifier:
         if not _time(evaluated_at) or clock_healthy is not True:raise ValidationError("boundary requires a current healthy clock")
         operation_bytes=canonical_demand_operation_bytes(actual_operation)
         operation=_parse_jcs_object(operation_bytes)
-        profile=_parse_jcs_object(self.deployment_profile_bytes);boundary=_boundary(self.deployment_profile_bytes)
+        boundary=_boundary(self.deployment_profile_bytes)
         parent=self.enclosing_deployment_profile_bytes
         enclosing=None if parent is None else _boundary(parent)
         source=self.context_source.resolve(deployment_profile_bytes=self.deployment_profile_bytes,
@@ -95,12 +98,12 @@ class InstalledBoundaryVerifier:
                 or type(source.evidence_bytes) is not bytes or not source.evidence_bytes):
             raise ValidationError("boundary source must authenticate current facts")
         state=_parse_jcs_object(source.state_bytes)
-        deployment=_digest(profile,self.algorithm);invocation=digest_demand_operation(operation,algorithm=self.algorithm)
+        deployment=digest_jcs(self.deployment_profile_bytes,self.algorithm);invocation=digest_demand_operation(operation,algorithm=self.algorithm)
         if (set(state)!={"deployment_digest","operation_digest","enclosing_deployment_digest","checked_at","expires_at",
                 "zone_id","enclosure_zone","topology_epoch","subject","subject_class","resource","affected_outside_classes",
                 "authority_within_limits","resolved_resources","enclosing_resolved_resources"}
                 or state["deployment_digest"]!=deployment or state["operation_digest"]!=invocation
-                or state["enclosing_deployment_digest"]!=(None if parent is None else _digest(_parse_jcs_object(parent),self.algorithm))
+                or state["enclosing_deployment_digest"]!=(None if parent is None else digest_jcs(parent,self.algorithm))
                 or not _time(state["checked_at"]) or state["checked_at"]!=evaluated_at
                 or not _time(state["expires_at"]) or state["expires_at"]<=evaluated_at
                 or not _time(state["topology_epoch"]) or type(state["zone_id"]) is not str or not state["zone_id"]

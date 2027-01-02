@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Callable
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
+from .canonical_json import canonical_json
 from ._source_outage import consult
 from ._trust_proof_preconditions import first_precondition_failure
 from .hybrid_proof import hybrid_proof_valid
@@ -225,7 +226,7 @@ class InstalledProofVerifier:
 
     def _claims_result(self, compact, payload, raw, context, *, now, clock_healthy):
         """Run stages 6 to 8. The caller has established who asserts the payload."""
-        import rfc8785
+        import rfc8785  # noqa: F401  A missing package is no wrong extension.
         if not self.schema_bundle.valid(raw):
             return _result(compact, "TP_SCHEMA", 6, raw)
         handlers = dict(self.extension_handlers)
@@ -236,7 +237,7 @@ class InstalledProofVerifier:
                     return _result(compact, "TP_EXTENSION_CRITICAL", 6, raw)
             else:
                 try:
-                    accepted = handler(rfc8785.dumps(extension["value"])) is True
+                    accepted = handler(canonical_json(extension["value"])) is True
                 except Exception:
                     accepted = False
                 if not accepted:

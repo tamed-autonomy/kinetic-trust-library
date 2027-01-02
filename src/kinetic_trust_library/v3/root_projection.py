@@ -7,6 +7,7 @@ from functools import lru_cache
 from importlib.resources import files
 import json
 from kinetic_trust_library.errors import ValidationError
+from .passed import Fitting
 
 
 @lru_cache(maxsize=1)
@@ -21,9 +22,12 @@ def _validator():
     return Draft202012Validator(schema, format_checker=installed_format_checker())
 
 
+_FITS = Fitting(_validator)
+
+
 def validate_root_projection(value: dict[str, object]) -> bool:
     """Check the closed none/bond/attestation union without awarding credit."""
-    return type(value) is dict and _validator().is_valid(value)
+    return type(value) is dict and _FITS(value)
 
 
 __all__ = ["validate_root_projection"]

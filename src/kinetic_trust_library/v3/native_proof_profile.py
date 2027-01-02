@@ -9,6 +9,7 @@ from functools import lru_cache
 from importlib.resources import files
 import json
 from kinetic_trust_library.errors import ProofFormatError, ValidationError
+from .canonical_json import canonical_json
 from .complete_proof_verifier import InstalledSchemaBundle
 from .assessed_root_selection import AssessedRootSelection
 from .root_lifecycle import _time
@@ -19,7 +20,6 @@ from .federated_sponsorship import SPONSOR_CREDIT_PREFIX
 
 @lru_cache(maxsize=1)
 def native_schema_bundle() -> InstalledSchemaBundle:
-    import rfc8785
     base = files("kinetic_trust_library.v3").joinpath("schemas")
     schemas = tuple(json.loads(base.joinpath(name).read_text("utf-8")) for name in (
         "trust-proof-composed-v3.json", "risk-factors-native-v3.json",
@@ -27,7 +27,7 @@ def native_schema_bundle() -> InstalledSchemaBundle:
     context = schemas[0]["$defs"]["ktpClaims"]["properties"]["context"]["anyOf"][0]
     if context["$ref"] != schemas[1]["$id"]:
         raise ValidationError("proof composition source reference changed; reconcile the RFC snapshots")
-    return InstalledSchemaBundle(tuple(rfc8785.dumps(s) for s in schemas), schemas[0]["$id"])
+    return InstalledSchemaBundle(tuple(canonical_json(s) for s in schemas), schemas[0]["$id"])
 
 
 # A verified instrument that gives no credit. "missing" with an authenticated body

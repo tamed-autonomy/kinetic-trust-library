@@ -6,9 +6,10 @@ exact action is released. The target's tested CAS boundary remains external.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .software_checkpoint import InstalledSoftwareCheckpointVerifier
 from .effect_budget import InstalledEffectBudgetVerifier
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes
 from .root_lifecycle import _time
@@ -52,7 +53,6 @@ class InstalledConsequentialReleaseVerifier:
 
     def evaluate(self,decision_bytes,previous_assessment,*,actual_operation,invocation_evidence,evaluated_at,clock_healthy,
             non_dispatch=None,**checkpoint_inputs):
-        import rfc8785
         operation_bytes=canonical_demand_operation_bytes(actual_operation);old_budget=None
         previous=previous_assessment
         if type(previous_assessment) is ConsequentialReleaseAssessment:
@@ -70,7 +70,7 @@ class InstalledConsequentialReleaseVerifier:
                 evaluated_at=evaluated_at,clock_healthy=clock_healthy,previous_assessment=old_budget,non_dispatch=non_dispatch)
             eligible=budget.budget_eligible;reason=budget.reason;expiry=min(checkpoint.expires_at,budget.expires_at)
             if eligible:
-                conditions=rfc8785.dumps(dict(release_profile_digest=_digest(_parse_jcs_object(self.profile_bytes),self.budget_verifier.algorithm),
+                conditions=canonical_json(dict(release_profile_digest=digest_jcs(self.profile_bytes,self.budget_verifier.algorithm),
                     software=_parse_jcs_object(checkpoint.commit_conditions_bytes),effect_budget=_parse_jcs_object(budget.commit_conditions_bytes),expires_at=expiry))
         result=object.__new__(ConsequentialReleaseAssessment)
         for k,v in dict(verifier=self,checkpoint=checkpoint,budget=budget,conditional_release=eligible,reason=reason,

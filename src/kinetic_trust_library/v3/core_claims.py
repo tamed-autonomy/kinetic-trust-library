@@ -8,6 +8,7 @@ Person standing uses a separate source contract and is not synthesized here.
 from dataclasses import dataclass, replace
 from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library._decimal import as_decimal
+from .canonical_json import canonical_json
 from .core_projection import NativeCoreContext, NativeCoreProjection
 from .installed_standing import NativeStandingAssessment
 from .native_proof_profile import RootProofBinding, native_schema_bundle
@@ -142,7 +143,6 @@ class NativeCoreClaimsSource:
                                   weights={name: factor["weight"] for name, factor in factors.items()})
 
     def produce(self, *, evaluated_at: int) -> bytes:
-        import rfc8785
         if type(evaluated_at) is not int or evaluated_at != self.context.evaluated_at:
             raise ValidationError("Core claim snapshot belongs to another evaluation time")
         metadata = _parse_jcs_object(self.assertion_metadata_bytes)
@@ -184,7 +184,7 @@ class NativeCoreClaimsSource:
         for name in ("sponsor", "ingress_path"):
             if name in metadata:
                 ktp[name] = metadata[name]
-        payload = rfc8785.dumps(dict(iss=metadata["iss"],sub=standing["subject"],aud=metadata["aud"],
+        payload = canonical_json(dict(iss=metadata["iss"],sub=standing["subject"],aud=metadata["aud"],
             iat=evaluated_at,exp=metadata["exp"],jti=metadata["jti"],ktp=ktp))
         if (not native_schema_bundle().valid(payload)
                 or not RootProofBinding(roots, metadata["zone"], self.no_credit_reason)(payload, evaluated_at)):

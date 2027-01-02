@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
+from .canonical_json import canonical_json
 from .complete_proof_verifier import InstalledProofVerifier, NATIVE_PROOF_SCHEMA_ID
 from .trust_proof_framing import parse_compact_framing
 from .trust_proof_json import _parse_jcs_object, parse_proof_json_objects
@@ -89,12 +90,11 @@ def assess_expired_proof(proof_verifier, compact, *, actual_operation, evaluated
         # Critical extension semantics must be installed even
         # for this restricted refresh classification.
         handlers = dict(proof_verifier.extension_handlers)
-        import rfc8785
         for namespace, extension in payload.get("extensions", {}).items():
             handler = handlers.get(namespace)
             if handler is None:
                 expired = expired and not extension["critical"]
-            elif handler(rfc8785.dumps(extension["value"])) is not True:
+            elif handler(canonical_json(extension["value"])) is not True:
                 expired = False
         return verification, framing.payload_bytes if expired else None
     except (ProofFormatError, ValidationError, KeyError, TypeError, ValueError, AttributeError):

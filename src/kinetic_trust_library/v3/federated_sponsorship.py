@@ -10,7 +10,8 @@ from dataclasses import dataclass,fields,replace
 from fractions import Fraction
 import hashlib
 from kinetic_trust_library.errors import ValidationError
-from .trust_proof_json import _parse_jcs_object
+from .canonical_json import canonical_json
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .root_lifecycle import _time
 from .ambient_repair import ratio
@@ -143,7 +144,7 @@ class InstalledFederatedSponsorshipVerifier:
                 or not _time(evaluated_at) or clock_healthy is not True):
             raise ValidationError("cross-zone sponsorship requires immutable evidence and trusted current time")
         context=_parse_jcs_object(context_bytes);profile=_profile(self.profile_bytes)
-        deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm);policy=_digest(profile,self.algorithm)
+        deployment=digest_jcs(self.deployment_profile_bytes,self.algorithm);policy=_digest(profile,self.algorithm)
         if (context.get("deployment_digest")!=deployment or context.get("federated_sponsorship_profile_digest")!=policy
                 or context.get("subject_profile")!="software"):
             raise ValidationError("cross-zone sponsorship differs from installed identity/deployment context")
@@ -192,8 +193,7 @@ class InstalledFederatedSponsorshipVerifier:
                     or not name(zone["zone_id"]) or zone["zone_id"] in seen or zone["root"]!=state["root"]):
                 raise ValidationError("invalid or duplicate root opening breach zone")
             seen.add(zone["zone_id"])
-            import rfc8785
-            declared=repair_profile(rfc8785.dumps(zone["profile"]))
+            declared=repair_profile(canonical_json(zone["profile"]))
             repair_ok=sponsorship_counts_eligible(declared,zone["counts"],zone["blocked_classes"],zone["aggregate_blocked"],zone["hard_blocked"]) and repair_ok
         floor=ratio(profile["sponsor_admission_floor"],name="sponsor admission floor")
         opening_measure=None if not first["admitted"] else min(before.sponsor_base,first["exportable_base"])*first["factor"].applied_factor
@@ -220,7 +220,6 @@ class InstalledFederatedSponsorshipVerifier:
         collateral=Fraction(0) if not active else receiver_collateral(
             stake_amount=stake, opening_factor=first["factor"], current_factor=latest["factor"])
         expiry=state["expires_at"] if not active else min(state["expires_at"],latest["expires_at"],ends)
-        import rfc8785
         def exact(value):return None if value is None else dict(n=str(value.numerator),d=str(value.denominator))
         credit=None
         if active and profile.get("root_binding")=="credit-digest-ceiling-v1":
@@ -241,7 +240,7 @@ class InstalledFederatedSponsorshipVerifier:
                 subject=state["subject"],bond_id=state["bond_id"],context_bytes=context_bytes,complete_instrument_bytes=instrument_bytes,
                 authenticated_bond_body_bytes=source.bond_body_bytes,profile_bytes=self.profile_bytes,federation_profile_bytes=self.federation_profile_bytes,
                 authenticated_state_bytes=source.state_bytes,source_evidence_bytes=source.evidence_bytes,frame_digest=_digest(frame,self.algorithm),
-                frame_bytes=rfc8785.dumps(frame),credit_ceiling_name=credit).items():
+                frame_bytes=canonical_json(frame),credit_ceiling_name=credit).items():
             object.__setattr__(result,key,value)
         return result
 

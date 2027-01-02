@@ -11,10 +11,11 @@ from fractions import Fraction
 from hashlib import new as hash_new
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .core_claims import NativeCoreClaimsSource
 from .wire_precision import wire_bound, wire_number
 from .demand_classification import NativeClassifiedDemand
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .request_binding import canonical_request_bytes, digest_canonical_request, digest_complete_proof
 from .complete_proof_verifier import InstalledProofVerifier
 from .geometry_verifier import AuthenticatedGeometryReproduction
@@ -93,11 +94,11 @@ class NativeGeometrySource:
                 or normative.profile_bytes!=context.normative_demand_profile_bytes):
             raise ValidationError("native geometry normative profile differs from Core")
         if context.ambient_profile_bytes is not None:
-            if profile.get("ambient_repair_profile_digest")!=_digest(_parse_jcs_object(context.ambient_profile_bytes),context.algorithm):
+            if profile.get("ambient_repair_profile_digest")!=digest_jcs(context.ambient_profile_bytes,context.algorithm):
                 raise ValidationError("ambient geometry profile differs from the selected Core policy")
         elif "ambient_repair_profile_digest" in profile:raise ValidationError("ambient geometry requires a selected Core policy")
         if context.federation_profile_bytes is not None:
-            if profile.get("federation_profile_digest")!=_digest(_parse_jcs_object(context.federation_profile_bytes),context.algorithm):
+            if profile.get("federation_profile_digest")!=digest_jcs(context.federation_profile_bytes,context.algorithm):
                 raise ValidationError("federation geometry profile differs from the selected Core policy")
         elif "federation_profile_digest" in profile:raise ValidationError("federation geometry requires a selected Core policy")
         if self.supervision_rails is not None:
@@ -107,7 +108,7 @@ class NativeGeometrySource:
                     or rails.operation_bytes!=context.operation_bytes or rails.checked_at!=context.evaluated_at
                     or rails.expires_at<=context.evaluated_at
                     or rails.evaluation_profile_digest!=_digest(profile,context.algorithm)
-                    or profile.get("supervision_rail_profile_digest")!=_digest(_parse_jcs_object(rails.profile_bytes),context.algorithm)):
+                    or profile.get("supervision_rail_profile_digest")!=digest_jcs(rails.profile_bytes,context.algorithm)):
                 raise ValidationError("supervision rail evidence differs from native geometry context/profile")
         elif "supervision_rail_profile_digest" in profile:
             raise ValidationError("selected supervision rail profile requires current evidence")
@@ -141,7 +142,6 @@ class NativeGeometrySource:
             self.compact_proof,self.clock_healthy)
 
     def produce(self, *, evaluated_at: int) -> bytes:
-        import rfc8785
         context=self.claim_source.context
         if type(evaluated_at) is not int or evaluated_at!=context.evaluated_at:
             raise ValidationError("native geometry belongs to another evaluation time")
@@ -175,7 +175,7 @@ class NativeGeometrySource:
             body["reason_codes"]=[reason]
             if not _geometry_validator().is_valid(body):
                 raise ValidationError("derived native geometry violates the RFC schema")
-            raw=rfc8785.dumps(body)
+            raw=canonical_json(body)
             if len(raw)>262144: raise ValidationError("derived native geometry exceeds record size")
             return raw
         proof=self.proof_verifier.verify(self.compact_proof,now=evaluated_at,clock_healthy=self.clock_healthy)

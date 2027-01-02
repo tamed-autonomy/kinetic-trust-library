@@ -6,6 +6,7 @@ return. Neither preparation nor issuance authorizes an effect.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .software_consumption import InstalledSoftwareConsumptionVerifier
 from .software_readiness import InstalledSoftwareReadinessVerifier
 from .software_decision_signature import SOFTWARE_DECISION_PURPOSE
@@ -37,7 +38,6 @@ class InstalledSoftwareDecisionIssuer:
             raise ValidationError("installed software consumer, claim authority and private signing adapter required")
 
     def issue(self,native_result,*,actual_operation,evaluated_at,clock_healthy,previous_assessment=None):
-        import rfc8785
         if not _time(evaluated_at) or clock_healthy is not True:raise ValidationError("software issuance requires healthy current time")
         payload=self.claim_source.produce(operation_bytes=canonical_demand_operation_bytes(actual_operation),
             consumer_profile_bytes=self.consumer.profile_bytes,evaluated_at=evaluated_at)
@@ -45,11 +45,11 @@ class InstalledSoftwareDecisionIssuer:
             clock_healthy=clock_healthy,algorithm=self.algorithm,kid=self.kid,previous_assessment=previous_assessment)
         if not preparation.issuance_prepared:raise ValidationError("software issuance input rejected: "+preparation.reason)
         body=_parse_jcs_object(payload)
-        header=rfc8785.dumps(dict(alg=self.algorithm,kid=self.kid,typ=SOFTWARE_DECISION_PURPOSE))
+        header=canonical_json(dict(alg=self.algorithm,kid=self.kid,typ=SOFTWARE_DECISION_PURPOSE))
         signing_input=(_segment(header)+"."+_segment(payload)).encode("ascii")
         raw=self.signer.sign(signing_input,algorithm=self.algorithm,kid=self.kid)
         if type(raw) is not bytes or not raw or len(raw)>1024:raise ValidationError("software signer must return bounded raw signature bytes")
-        decision=rfc8785.dumps(dict(body,signature=signing_input.decode("ascii")+"."+_segment(raw)))
+        decision=canonical_json(dict(body,signature=signing_input.decode("ascii")+"."+_segment(raw)))
         verification=self.consumer.evaluate(decision,native_result,actual_operation=actual_operation,evaluated_at=evaluated_at,
             clock_healthy=clock_healthy,previous_assessment=preparation)
         if not verification.verified:raise ValidationError("signed software decision failed current verification: "+verification.reason)

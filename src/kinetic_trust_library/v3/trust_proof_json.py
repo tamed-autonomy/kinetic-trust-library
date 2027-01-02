@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 
@@ -74,6 +75,16 @@ def _parse_jcs_object(raw: bytes) -> dict[str, object]:
             RecursionError, rfc8785.CanonicalizationError) as exc:
         raise ProofFormatError("proof JSON must be strict JCS") from exc
     return value
+
+
+def digest_jcs(raw: bytes, algorithm: str) -> str:
+    """Return the digest of the object that these bytes are in strict canonical JSON.
+
+    These are the bytes that it covers, so nobody has to write them again.
+    """
+    if raw not in _CANONICAL:
+        raw = canonical_json(_parse_jcs_object(raw))
+    return f"{algorithm}:{hashlib.new(algorithm, raw).hexdigest()}"
 
 
 def parse_proof_json_objects(

@@ -1,11 +1,11 @@
 """Installed continuing-use composition; no ordinary replay acceptance occurs."""
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .software_consumption import InstalledSoftwareConsumptionVerifier,SoftwareConsumptionAssessment
 from .existing_association import InstalledExistingAssociationVerifier
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_operation import canonical_demand_operation_bytes
-from .demand_supplier import _digest
 from .execution_observation import _name
 from .root_lifecycle import _time
 
@@ -40,15 +40,14 @@ class InstalledSoftwareCheckpointVerifier:
         if (set(p)!={"id","version","zone","formula","consumer_profile_digest","reservation_profile_digest"}
                 or not _name(p["id"]) or not _time(p["version"]) or p["version"]==0
                 or p["formula"]!="native-software-checkpoint-v1" or p["zone"]!=_parse_jcs_object(self.consumer.profile_bytes)["zone"]
-                or p["consumer_profile_digest"]!=_digest(_parse_jcs_object(self.consumer.profile_bytes),algorithm)
-                or p["reservation_profile_digest"]!=_digest(_parse_jcs_object(self.reservation_verifier.profile_bytes),algorithm)
+                or p["consumer_profile_digest"]!=digest_jcs(self.consumer.profile_bytes,algorithm)
+                or p["reservation_profile_digest"]!=digest_jcs(self.reservation_verifier.profile_bytes,algorithm)
                 or self.reservation_verifier.association_verifier is not self.consumer.clearance_verifier.native_verifier.association_verifier):
             raise ValidationError("checkpoint must pin the exact native/software/reservation graph before use")
 
     def evaluate(self,decision_bytes,previous_assessment,*,actual_operation,invocation_evidence,evaluated_at,clock_healthy,
             readiness_decision_bytes=None,readiness_attestation_bytes=None,adjudication_token=_REUSE_TOKEN,adjudication_tokens=_REUSE_TOKEN,
             human_claims_bytes=None,supervision_statements=None,supervision_human_claims=None,minimum_supervision="stable"):
-        import rfc8785
         if type(previous_assessment) is SoftwareCheckpointAssessment:
             if previous_assessment.verifier is not self:raise ValidationError("prior checkpoint belongs to another installed graph")
             previous=previous_assessment.consumption
@@ -75,9 +74,9 @@ class InstalledSoftwareCheckpointVerifier:
         conditions=None
         if consumption.commit_conditions_bytes is not None:
             frame=_parse_jcs_object(consumption.commit_conditions_bytes)
-            frame.update(checkpoint_profile_digest=_digest(_parse_jcs_object(self.profile_bytes),self.consumer.evidence_verifier.algorithm),
+            frame.update(checkpoint_profile_digest=digest_jcs(self.profile_bytes,self.consumer.evidence_verifier.algorithm),
                 current_reservation=_parse_jcs_object(native.association.reservation_state_bytes))
-            conditions=rfc8785.dumps(frame)
+            conditions=canonical_json(frame)
         result=object.__new__(SoftwareCheckpointAssessment)
         for k,v in dict(verifier=self,consumption=consumption,native_result=native,checked_at=evaluated_at,expires_at=consumption.expires_at,
                 conditional_consumption=consumption.conditional_consumption,action_permitted=False,commit_conditions_bytes=conditions).items():object.__setattr__(result,k,v)

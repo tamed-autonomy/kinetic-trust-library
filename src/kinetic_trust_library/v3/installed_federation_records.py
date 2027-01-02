@@ -10,7 +10,8 @@ Service owns durable delivery, retries, constraint enforcement and local review.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
-from .trust_proof_json import _parse_jcs_object
+from .canonical_json import canonical_json
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .root_lifecycle import _time
 from .federation_terms import name,identifiers,agreement_terms
@@ -76,7 +77,7 @@ class InstalledFederationRecordVerifier:
         record=_parse_jcs_object(record_bytes)
         profile=_profile(_parse_jcs_object(self.profile_bytes))
         policy=_digest(profile,self.algorithm)
-        deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm)
+        deployment=digest_jcs(self.deployment_profile_bytes,self.algorithm)
         record_digest=_digest(record,self.algorithm)
         source=self.context_source.resolve(deployment_profile_bytes=self.deployment_profile_bytes,
             profile_bytes=self.profile_bytes,record_bytes=record_bytes,evaluated_at=evaluated_at)
@@ -140,7 +141,6 @@ class InstalledFederationRecordVerifier:
         plan=plan_federation_delivery(kind=state["kind"],subject_profile=state["subject_profile"],
             breach_anchor=state["breach_anchor"],reconciliation_anchor=state["reconciliation_anchor"],
             destinations=tuple(destinations))
-        import rfc8785
         frame={key:value for key,value in state.items() if key not in ("checked_at","expires_at")}
         # Derived routing changes at agreement expiry even if Source raw facts
         # otherwise stay unchanged across a clock-only refresh.
@@ -152,6 +152,6 @@ class InstalledFederationRecordVerifier:
                 profile_digest=policy,record_bytes=record_bytes,record_digest=record_digest,
                 subject=state["subject"],subject_profile=state["subject_profile"],origin_zone=state["origin_zone"],
                 evaluated_at=evaluated_at,expires_at=expiry,frame_digest=_digest(frame,self.algorithm),
-                frame_bytes=rfc8785.dumps(frame),authenticated_state_bytes=source.state_bytes,
+                frame_bytes=canonical_json(frame),authenticated_state_bytes=source.state_bytes,
                 source_evidence_bytes=source.evidence_bytes).items():object.__setattr__(result,key,value)
         return result

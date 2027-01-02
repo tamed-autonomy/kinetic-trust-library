@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from fractions import Fraction
 import re
 from kinetic_trust_library.errors import ValidationError
-from .trust_proof_json import _parse_jcs_object
+from .canonical_json import canonical_json
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .root_lifecycle import _time
@@ -91,13 +92,12 @@ class InstalledFederationVerifier:
         if not _time(evaluated_at) or clock_healthy is not True:raise ValidationError("federation requires a healthy current clock")
         operation_bytes=canonical_demand_operation_bytes(actual_operation);operation=_parse_jcs_object(operation_bytes)
         profile=profile_terms(_parse_jcs_object(self.profile_bytes));policy=_digest(profile,self.algorithm)
-        deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm)
+        deployment=digest_jcs(self.deployment_profile_bytes,self.algorithm)
         invocation=digest_demand_operation(operation,algorithm=self.algorithm)
         source,state=resolve_current_federation_state(self,profile,operation_bytes,evaluated_at)
         values=dict(admitted=False,reason="FEDERATION_IMPORT_UNAVAILABLE",factor=None,exportable_base=None,void_clauses=(),expires_at=state["expires_at"])
         try:self._project(state,profile,values,evaluated_at,self.algorithm)
         except ValidationError:values.update(admitted=False,reason="FEDERATION_EVIDENCE_INVALID",exportable_base=None)
-        import rfc8785
         frame={key:value for key,value in state.items() if key not in ("checked_at","expires_at")}
         binding=None
         if values["admitted"] and profile.get("standing_binding")=="admission-digest-ceiling-v1":
@@ -108,7 +108,7 @@ class InstalledFederationVerifier:
         result=object.__new__(FederationAssessment)
         for key,value in dict(**values,deployment_digest=deployment,operation_digest=invocation,profile_bytes=self.profile_bytes,
                 profile_digest=policy,evaluated_at=evaluated_at,admission_id=state["admission_id"],ingress_at=state["ingress_at"],subject=state["subject"],
-                source_zone=state["from_zone"],receiving_zone=state["to_zone"],frame_digest=_digest(frame,self.algorithm),frame_bytes=rfc8785.dumps(frame),
+                source_zone=state["from_zone"],receiving_zone=state["to_zone"],frame_digest=_digest(frame,self.algorithm),frame_bytes=canonical_json(frame),
                 authenticated_state_bytes=source.state_bytes,source_evidence_bytes=source.evidence_bytes,standing_ceiling_name=binding).items():object.__setattr__(result,key,value)
         return result
 
@@ -187,7 +187,7 @@ __all__=("AuthenticatedFederationContext","FederationAssessment","InstalledFeder
 def resolve_current_federation_state(verifier,profile,operation_bytes,evaluated_at):
     """Shared authenticated scope; profile-specific admission remains separate."""
     operation=_parse_jcs_object(operation_bytes)
-    deployment=_digest(_parse_jcs_object(verifier.deployment_profile_bytes),verifier.algorithm)
+    deployment=digest_jcs(verifier.deployment_profile_bytes,verifier.algorithm)
     policy=_digest(profile,verifier.algorithm)
     invocation=digest_demand_operation(operation,algorithm=verifier.algorithm)
     source=verifier.context_source.resolve(deployment_profile_bytes=verifier.deployment_profile_bytes,profile_bytes=verifier.profile_bytes,

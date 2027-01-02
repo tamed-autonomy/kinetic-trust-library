@@ -9,7 +9,8 @@ from dataclasses import dataclass
 import hashlib
 from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library._decimal import as_decimal
-from .trust_proof_json import _parse_jcs_object
+from .canonical_json import canonical_json
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .demand_supplier import _digest
 from .execution_observation import _name,_digest as is_digest
@@ -162,7 +163,7 @@ class InstalledSoftwareEvidenceVerifier:
                 "observation_time_resolution_ms","operation_classes","repair_dependent_classes","novelty_domains","supervision_participants"}
                 or any(not _name(p[n]) for n in ("id","zone","state_registry","key_registry","restriction_authority"))
                 or not _time(p["version"]) or p["version"]==0 or p["formula"]!="native-software-current-evidence-v1"
-                or p["deployment_digest"]!=_digest(dp,self.algorithm) or p["scale"]!="urn:ktp:unit:action-risk-points"
+                or p["deployment_digest"]!=digest_jcs(self.deployment_profile_bytes,self.algorithm) or p["scale"]!="urn:ktp:unit:action-risk-points"
                 or any(not is_digest(p[n]) for n in ("execution_profile_digest","policy_digest","mapping_digest","assessment_profile_digest"))
                 or not _time(p["checkpoint_seconds"]) or p["checkpoint_seconds"]==0 or not _time(p["maximum_control_latency_ms"])
                 or type(p["allow_conservative_capacity"]) is not bool or type(p["authority_classes"]) is not dict or not p["authority_classes"]
@@ -182,7 +183,6 @@ class InstalledSoftwareEvidenceVerifier:
 
     def evaluate(self,*,actual_operation,evaluated_at,clock_healthy,previous_assessment=None):
         if not _time(evaluated_at) or clock_healthy is not True:raise SoftwareInputError("clock", "software evidence requires healthy current trusted time")
-        import rfc8785
         p=_parse_jcs_object(self.profile_bytes);op_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(op_bytes)
         source=self.context_source.resolve(deployment_profile_bytes=self.deployment_profile_bytes,profile_bytes=self.profile_bytes,
             operation_bytes=op_bytes,evaluated_at=evaluated_at)
@@ -192,17 +192,17 @@ class InstalledSoftwareEvidenceVerifier:
                 or type(source.prerequisites) is not tuple or len(source.prerequisites)>64
                 or type(source.evidence_bytes) is not bytes or not source.evidence_bytes):
             raise ValidationError("software Source must authenticate complete current facts and original artifacts")
-        s=_parse_jcs_object(source.state_bytes);keys=_parse_jcs_object(source.signing_keys_bytes)
+        s=_parse_jcs_object(source.state_bytes);_parse_jcs_object(source.signing_keys_bytes)
         expected={"deployment_digest","profile_digest","operation_digest","subject","zone","checked_at","expires_at","request_binding",
             "target_revision","recovery_boundary","mapping_digest","requested_magnitudes","existing_ceilings","consumption_epoch","state_revision",
             "state_registry","key_registry","key_registry_anchor","signing_keys_digest","heads","restriction_history","assessment","continuity_checkpoint","existing_supervision","requesting_principal"}
-        if (set(s)!=expected or s["deployment_digest"]!=p["deployment_digest"] or s["profile_digest"]!=_digest(p,self.algorithm)
+        if (set(s)!=expected or s["deployment_digest"]!=p["deployment_digest"] or s["profile_digest"]!=digest_jcs(self.profile_bytes,self.algorithm)
                 or s["operation_digest"]!=digest_demand_operation(op,algorithm=self.algorithm) or s["subject"]!=op["actor"] or s["zone"]!=p["zone"]
                 or not _time(s["checked_at"]) or s["checked_at"]!=evaluated_at or not _time(s["expires_at"]) or s["expires_at"]<=evaluated_at
                 or s["mapping_digest"]!=p["mapping_digest"] or not _name(s["target_revision"]) or not _name(s["recovery_boundary"])
                 or not _time(s["consumption_epoch"]) or s["consumption_epoch"]==0 or not _time(s["state_revision"]) or s["state_revision"]==0
                 or s["state_registry"]!=p["state_registry"] or s["key_registry"]!=p["key_registry"] or not _name(s["key_registry_anchor"])
-                or s["signing_keys_digest"]!=_digest(keys,self.algorithm) or s["existing_supervision"] not in LEVELS):
+                or s["signing_keys_digest"]!=digest_jcs(source.signing_keys_bytes,self.algorithm) or s["existing_supervision"] not in LEVELS):
             raise ValidationError("software Source differs from actual current deployment/profile/request/registry scope")
         b=software_binding(s["request_binding"])
         if (not _name(s["requesting_principal"]) or b["actor_id"]!=s["requesting_principal"] or b["actor_id"]!=op["subject"] or b["workload_id"]!=op["actor"]
@@ -335,11 +335,11 @@ class InstalledSoftwareEvidenceVerifier:
         result=object.__new__(SoftwareEvidenceAssessment)
         for k,v in dict(verifier=self,valid=valid,reason=reason,checked_at=evaluated_at,
                 expires_at=min(input_expiry,evaluated_at+p["checkpoint_seconds"]),inputs_expires_at=input_expiry,operation_bytes=op_bytes,
-                profile_bytes=self.profile_bytes,request_binding_bytes=rfc8785.dumps(b),observations_bytes=rfc8785.dumps(records),
+                profile_bytes=self.profile_bytes,request_binding_bytes=canonical_json(b),observations_bytes=canonical_json(records),
                 source_state_bytes=source.state_bytes,source_evidence_bytes=source.evidence_bytes,signing_keys_bytes=source.signing_keys_bytes,
-                prerequisites=source.prerequisites,assessment_bytes=rfc8785.dumps(assessment),undefined_classes=unknown,
+                prerequisites=source.prerequisites,assessment_bytes=canonical_json(assessment),undefined_classes=unknown,
                 repair_path_verified=values["repair_path"] is True,supervision_available=values["supervision_availability"] is True,
                 repair_dependent=operation_class in p["repair_dependent_classes"],available_supervision_levels=tuple(available),
-                consumption_epoch=s["consumption_epoch"],state_revision=s["state_revision"],frame_bytes=rfc8785.dumps(frame),frame_digest=_digest(frame,self.algorithm),
+                consumption_epoch=s["consumption_epoch"],state_revision=s["state_revision"],frame_bytes=canonical_json(frame),frame_digest=_digest(frame,self.algorithm),
                 unresolved_restrictions=active,action_permitted=False).items():object.__setattr__(result,k,v)
         return result

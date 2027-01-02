@@ -32,6 +32,49 @@ class NativeEndToEndTests(unittest.TestCase):
         self.assertGreaterEqual(Decimal(str(claims["r"])), core.risk.measured_risk)
         self.assertLess(core.capacity.measured_effective_trust - Decimal(str(claims["e_trust"])), Decimal("1e-9"))
 
+    def test_the_repair_account_is_calculated_once_for_each_evaluation(self):
+        """The core reading and the breach gate need it. The next evaluation begins anew."""
+        from unittest.mock import patch
+        from kinetic_trust_library.v3 import installed_ambient_repair as ambient
+        installed = self.deployment()
+        self.assertEqual(installed.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+        asked, real = [], installed.policy.ambient_verifier.context_source.resolve
+        with (patch.object(installed.policy.ambient_verifier.context_source, "resolve",
+                           lambda **question: asked.append(question) or real(**question), create=True),
+              patch.object(ambient, "read_ledger", wraps=ambient.read_ledger) as work):
+            for turn in (1, 2):
+                result = installed.again()
+                self.assertEqual(result.reason, "NATIVE_PREREQUISITES_VALID")
+                self.assertEqual((len(asked), work.call_count), (2 * turn, turn))
+
+    def test_a_ledger_that_changes_within_an_evaluation_counts(self):
+        installed = self.deployment()
+        self.assertEqual(installed.evaluate().reason, "NATIVE_PREREQUISITES_VALID")
+        source = installed.policy.ambient_verifier.context_source
+        real = source.resolve
+
+        def unknown_rate():
+            source.state["reproduction_at_idle"] = None
+
+        def gone():
+            raise OSError
+
+        for change, reason in ((unknown_rate, "AMBIENT_INPUT_UNAVAILABLE"), (gone, "AMBIENT_UNAVAILABLE")):
+            asked = []
+
+            def resolve(**question):
+                asked.append(question)
+                if len(asked) == 2:
+                    change()
+                return real(**question)
+
+            kept = dict(source.state)
+            source.resolve = resolve
+            with self.subTest(reason=reason):
+                self.assertEqual(installed.again().reason, reason)
+            source.state.clear()
+            source.state.update(kept)
+
 
 if __name__ == "__main__":
     unittest.main()

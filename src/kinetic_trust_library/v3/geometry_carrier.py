@@ -13,6 +13,7 @@ from importlib.resources import files
 import json
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from kinetic_trust_library._jws_encoding import _decode_segment
+from .canonical_json import canonical_json
 from .trust_proof_json import _parse_jcs_object
 from .trust_proof_framing import parse_compact_framing
 from .trust_proof_signature import trust_proof_signature_valid
@@ -26,12 +27,11 @@ from .root_lifecycle import _time
 
 @lru_cache(maxsize=1)
 def _bundle():
-    import rfc8785
     base=files("kinetic_trust_library.v3").joinpath("schemas")
     schemas=[json.loads(base.joinpath(n).read_text("utf-8")) for n in (
         "decision-geometry-carrier-v1.json","decision-geometry-v1.json",
         "request-binding-v1.json","request-proof-association-v1.json")]
-    return InstalledSchemaBundle(tuple(rfc8785.dumps(s) for s in schemas),schemas[0]["$id"])
+    return InstalledSchemaBundle(tuple(canonical_json(s) for s in schemas),schemas[0]["$id"])
 
 
 def carrier_jwk(key):
@@ -105,7 +105,6 @@ class InstalledGeometryCarrierVerifier:
         return record_curves(self.geometry_verifier.algorithm)
 
     def verify(self,compact: str,*,now: int,clock_healthy: bool) -> GeometryCarrierResult:
-        import rfc8785
         raw=None
         def result(reason):
             value=object.__new__(GeometryCarrierResult)
@@ -151,7 +150,7 @@ class InstalledGeometryCarrierVerifier:
                 or not key["not_before"]<=body["evaluated_at"]<key["not_after"]
                 or verified.reason=="TP_TIME"):
             return result("DG_CARRIER_TIME")
-        accepted=self.geometry_verifier.verify(rfc8785.dumps(body),evaluated_at=context["identity"]["evaluated_at"])
+        accepted=self.geometry_verifier.verify(canonical_json(body),evaluated_at=context["identity"]["evaluated_at"])
         return result("DG_CARRIER_VALID" if accepted.reason=="DG_VALID" else accepted.reason)
 
 

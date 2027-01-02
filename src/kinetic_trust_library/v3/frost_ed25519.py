@@ -8,6 +8,7 @@ from typing import Protocol
 
 from kinetic_trust_library.errors import ValidationError
 
+from .canonical_json import canonical_json
 from .threshold_assurance import (
     AuthenticatedThresholdParticipation,
     InstalledThresholdPolicy,
@@ -29,9 +30,8 @@ class FrostTranscriptSource(Protocol):
 
 def frost_participation_message(binding: ThresholdBinding | Level3ThresholdBinding, expires_at: int) -> bytes:
     """Encode the versioned message signed by the installed FROST group."""
-    import rfc8785
 
-    return b"KTP-FROST-ED25519-PARTICIPATION-V1\x00" + rfc8785.dumps({
+    return b"KTP-FROST-ED25519-PARTICIPATION-V1\x00" + canonical_json({
         "binding": asdict(binding), "expires_at": expires_at,
     })
 

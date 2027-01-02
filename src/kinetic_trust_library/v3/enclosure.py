@@ -12,7 +12,7 @@ from kinetic_trust_library.errors import ValidationError
 from kinetic_trust_library._decimal import as_decimal, DecimalLike
 from ._exact import finite_decimal
 from .root_lifecycle import _time
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .core_risk import NativeRiskAssessment
 from .evidence_state import UndefinedInputState, canonical_undefined_inputs
 
@@ -152,7 +152,7 @@ class InstalledEnclosureVerifier:
             raise ValidationError("enclosure assessment requires a healthy current clock")
         operation_bytes = canonical_demand_operation_bytes(actual_operation)
         profile = _profile(self.profile_bytes)
-        deployment = _digest(_parse_jcs_object(self.deployment_profile_bytes), self.algorithm)
+        deployment = digest_jcs(self.deployment_profile_bytes,self.algorithm)
         operation = digest_demand_operation(_parse_jcs_object(operation_bytes), algorithm=self.algorithm)
         source = self.source.resolve(deployment_profile_bytes=self.deployment_profile_bytes, profile_bytes=self.profile_bytes,
                                       operation_bytes=operation_bytes, evaluated_at=evaluated_at)

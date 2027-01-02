@@ -64,4 +64,16 @@ def canonical_json(value: object) -> bytes:
     return rfc8785.dumps(value)
 
 
-__all__ = ["canonical_json"]
+def exact_json(value: object) -> bytes | None:
+    """Return the canonical bytes of a value that no other value has, or None.
+
+    A tuple is written like a list and 1.0 like 1, so those have none. Nor has what
+    only the rfc8785 package can write.
+    """
+    try:
+        return _WRITE(value).encode("utf-8") if _is_usual(value) else None
+    except (UnicodeEncodeError, RecursionError):
+        return None
+
+
+__all__ = ["canonical_json", "exact_json"]

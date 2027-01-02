@@ -11,7 +11,7 @@ from hashlib import sha256
 from kinetic_trust_library.errors import ValidationError
 from .adjudication import InstalledAdjudicationVerifier
 from .relational_reissue import InstalledRelationalReissueVerifier
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .execution_observation import _name,_digest as is_digest
@@ -146,12 +146,12 @@ class InstalledRelationalDecisionVerifier:
         if ((p["evidence_level"]=="full-exogenous")!=(review is not None) or review is not None and (
                 type(review) is not InstalledDecisionReviewVerifier or review.deployment_profile_bytes!=av.deployment_profile_bytes
                 or _parse_jcs_object(review.profile_bytes)["zone"]!=p["zone"]
-                or p["production_review_profile_digest"]!=_digest(_parse_jcs_object(review.profile_bytes),"sha256"))):
+                or p["production_review_profile_digest"]!=digest_jcs(review.profile_bytes,"sha256"))):
             raise ValidationError("dual-schedule decision and exact installed production review selection must be symmetric")
         if (hv.algorithm!="sha256" or hv.deployment_profile_bytes!=av.deployment_profile_bytes
                 or p["zone"]!=ap["zone_id"] or p["zone"]!=_parse_jcs_object(rv.profile_bytes)["zone"] or ap["gate_required"] is not True
                 or p["adjudication_profile_digest"]!=_digest(ap,"sha256")
-                or p["relational_profile_digest"]!=_digest(_parse_jcs_object(rv.profile_bytes),"sha256")):
+                or p["relational_profile_digest"]!=digest_jcs(rv.profile_bytes,"sha256")):
             raise ValidationError("relational decision requires matching deployment/zone/required adjudication and selected SHA-256 policies")
 
     def evaluate(self,token_bytes,lease_bytes,*,evidence_digest,actual_operation,evaluated_at,clock_healthy):

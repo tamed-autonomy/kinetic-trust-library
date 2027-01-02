@@ -7,6 +7,7 @@ capacity and never synthesizes software generation/lineage/advancement fields.
 from dataclasses import dataclass
 from fractions import Fraction
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .installed_person_standing import PersonStandingAssessment
 from .installed_soul import NativeSoulAssessment
 from .installed_environment import NativeEnvironmentAssessment
@@ -70,7 +71,6 @@ class NativePersonClaimsSource:
             raise ValidationError("person proof cannot omit, contradict or outlive its boundary")
 
     def produce(self,*,evaluated_at):
-        import rfc8785
         if not _time(evaluated_at) or evaluated_at!=self.standing.evaluated_at:
             raise ValidationError("person claim snapshot belongs to another evaluation time")
         dp=_parse_jcs_object(self.deployment_profile_bytes);m=_parse_jcs_object(self.assertion_metadata_bytes)
@@ -106,7 +106,7 @@ class NativePersonClaimsSource:
             e_trust=None if wire is None else wire_number(wire.effective_trust),r=None if wire is None else wire_number(wire.risk),
             context=context,soul=soul_claim,peer_share=0,root_instrument=root,
             applicable_ceilings=[dict(ceiling=name,value=wire_number(wire_bound(finite_or_floor(value),up=False))) for name,value in standing.ceilings])
-        payload=rfc8785.dumps(dict(iss=m["iss"],sub=standing.subject,aud=m["aud"],iat=evaluated_at,exp=m["exp"],jti=m["jti"],ktp=ktp))
+        payload=canonical_json(dict(iss=m["iss"],sub=standing.subject,aud=m["aud"],iat=evaluated_at,exp=m["exp"],jti=m["jti"],ktp=ktp))
         if not native_schema_bundle().valid(payload) or not RootProofBinding(roots,m["zone"],self.no_credit_reason)(payload,evaluated_at):
             raise ValidationError("derived person claims violate the pinned native person proof contract")
         return payload

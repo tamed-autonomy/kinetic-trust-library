@@ -8,6 +8,7 @@ authorizes movement or implements gateway transport, audit export or logging.
 from dataclasses import dataclass
 
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .trust_proof_json import _parse_jcs_object
 from .complete_proof_verifier import InstalledProofVerifier, ProofVerificationResult
 from .core_claims import NativeCoreClaimsSource
@@ -126,12 +127,11 @@ class InstalledEgressProjector:
         # KTP-ZONES §§6.6, 7.4. The measurement ring receives the
         # remaining path. Its own receipt would name the hidden inner ring
         # as audience, even when the issuer is in the visible ancestry.
-        import rfc8785
         measurement_depth = max(0, len(ancestry)-2)
         path = payload["ktp"].get("ingress_path", [])
         visible = ingress.receipts[:measurement_depth] if ingress is not None else ()
         if (type(path) is not list or len(path) != measurement_depth
-                or tuple(rfc8785.dumps(receipt) for receipt in path) != tuple(r.receipt_bytes for r in visible)):
+                or tuple(canonical_json(receipt) for receipt in path) != tuple(r.receipt_bytes for r in visible)):
             raise ValidationError("outward path differs from the authenticated ingress prefix")
         enclosure = self.outward_claim_source.core.enclosure_assessment
         if measurement_depth > 0 and enclosure is None:

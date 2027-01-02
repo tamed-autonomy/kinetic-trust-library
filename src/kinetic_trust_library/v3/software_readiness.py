@@ -11,14 +11,14 @@ class that changes a relation to ``Relational``. No result permits an effect.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .clearance import _requested_operation
 from .demand_operation import canonical_demand_operation_bytes
-from .demand_supplier import _digest
 from .native_evaluation import InstalledNativeEvaluationVerifier,NativeEvaluationResult
 from .root_lifecycle import _time
 from .software_decision_use import SoftwareDecisionUse,assess_software_decision,check_software_declarations,unsigned_shape
 from .software_evidence import InstalledSoftwareEvidenceVerifier
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 
 
 @dataclass(frozen=True,slots=True,init=False)
@@ -80,7 +80,6 @@ class InstalledSoftwareReadinessVerifier:
         if not _time(evaluated_at) or clock_healthy is not True:
             raise ValidationError("software use requires healthy current trusted time")
         if type(native_result) is not NativeEvaluationResult:raise ValidationError("software use requires an actual native evaluation")
-        import rfc8785
         op_bytes=canonical_demand_operation_bytes(actual_operation);old=previous_assessment
         if old is not None and (type(old) is not SoftwareReadinessAssessment or old.verifier is not self
                 or old.operation_bytes!=op_bytes or old.checked_at>evaluated_at):
@@ -91,8 +90,8 @@ class InstalledSoftwareReadinessVerifier:
         signed=issuance_selection is None
         def result(use):
             r=object.__new__(SoftwareReadinessAssessment)
-            conditions=None if use.conditions is None else rfc8785.dumps(dict(use.conditions,
-                consumer_profile_digest=_digest(_parse_jcs_object(self.profile_bytes),self.evidence_verifier.algorithm)))
+            conditions=None if use.conditions is None else canonical_json(dict(use.conditions,
+                consumer_profile_digest=digest_jcs(self.profile_bytes,self.evidence_verifier.algorithm)))
             for k,v in dict(verifier=self,verified=use.verified and signed,issuance_prepared=use.verified and not signed,reason=use.reason,
                     conditional_consumption=use.conditional,action_permitted=False,checked_at=evaluated_at,expires_at=use.expires_at,
                     operation_bytes=op_bytes,decision_bytes=decision_bytes if use.verified and signed else None,native_result=native_result,

@@ -2,6 +2,7 @@
 import json
 import unittest
 from dataclasses import replace
+from decimal import Decimal
 from fractions import Fraction
 from importlib.util import find_spec
 from kinetic_trust_library.errors import ValidationError
@@ -249,6 +250,60 @@ class InstalledAmbientTests(unittest.TestCase):
             def normalize(self,**kwargs):return 0
         v,state,op,profile,calls=fixture()
         with self.assertRaises(ValidationError):replace(v,normalizer=Permissive()).evaluate(actual_operation=op,evaluated_at=1030,clock_healthy=True)
+
+    def test_one_decision_calculates_the_same_evidence_once(self):
+        """The source is asked each time. Whatever differs in its answer, or in the question, counts."""
+        import rfc8785
+        from unittest.mock import patch
+        from kinetic_trust_library.v3 import installed_ambient_repair as ambient
+        from kinetic_trust_library.v3.demand_operation import digest_demand_operation
+        from kinetic_trust_library.v3.passed import one_decision
+        v,state,op,profile,calls=fixture()
+        ask=lambda policy=v,operation=op,at=1030:policy.evaluate(actual_operation=operation,evaluated_at=at,clock_healthy=True)
+        with patch.object(ambient,"read_ledger",wraps=ambient.read_ledger) as work:
+            for _ in range(2):ask()
+            self.assertEqual(work.call_count,2)
+            with one_decision():
+                first=ask();self.assertIs(ask(),first)
+                self.assertEqual((work.call_count,len(calls)),(3,4))
+                self.assertIs(ask(replace(v)),first)  # The same policy, installed twice.
+                state["topology_epoch"]=6
+                self.assertEqual(ask().topology_epoch,6)
+                state["checked_at"]=1031
+                self.assertEqual(ask(at=1031).evaluated_at,1031)
+                with self.assertRaisesRegex(ValidationError,"actual invocation"):ask()
+                state["checked_at"]=1030
+                other=dict(op,request_id="another")
+                with self.assertRaisesRegex(ValidationError,"actual invocation"):ask(operation=other)
+                state["operation_digest"]=digest_demand_operation(other,algorithm="sha256")
+                self.assertEqual(ask(operation=other).operation_digest,state["operation_digest"])
+                state.update(operation_digest=digest_demand_operation(op,algorithm="sha256"),topology_epoch=5)
+                self.assertIs(ask(),first)
+                before=work.call_count
+                class Source:
+                    def resolve(self,**kwargs):return ambient.AuthenticatedAmbientContext(rfc8785.dumps(state),b"other evidence")
+                self.assertEqual(ask(replace(v,context_source=Source())).source_evidence_bytes,b"other evidence")
+                class Normalizer:
+                    def normalize(self,**kwargs):return v.normalizer.normalize(**kwargs)
+                self.assertIsNot(ask(replace(v,normalizer=Normalizer())),first)
+                self.assertEqual(work.call_count,before+2)
+                deployment=json.loads(v.deployment_profile_bytes);deployment["profile_id"]="another"
+                for changed in (dict(profile_bytes=rfc8785.dumps(dict(profile,criticality=3))),
+                        dict(deployment_profile_bytes=rfc8785.dumps(deployment))):
+                    with self.assertRaisesRegex(ValidationError,"actual invocation"):ask(replace(v,**changed))
+            self.assertIsNot(ask(),first)
+
+    def test_one_decision_remembers_no_refusal(self):
+        from kinetic_trust_library.v3.passed import one_decision
+        v,state,op,profile,calls=fixture()
+        answers=iter((Decimal(1),)*4)
+        class Moody:
+            def normalize(self,**kwargs):return next(answers,None) or v.normalizer.normalize(**kwargs)
+        moody=replace(v,normalizer=Moody())
+        with one_decision():
+            with self.assertRaisesRegex(ValidationError,"restrictive reference policy"):
+                moody.evaluate(actual_operation=op,evaluated_at=1030,clock_healthy=True)
+            self.assertEqual(moody.evaluate(actual_operation=op,evaluated_at=1030,clock_healthy=True).pressure_floor,Fraction(4,5))
 
     def test_zone_act_cannot_be_declared_as_ambient_breach(self):
         import rfc8785

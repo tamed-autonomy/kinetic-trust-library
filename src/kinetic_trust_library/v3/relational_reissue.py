@@ -9,7 +9,7 @@ consumed, no human decision is inferred, and eligibility never permits action.
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
 from .installed_hysteresis import InstalledHandBackHysteresisVerifier
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .execution_observation import _name,_digest as is_digest
@@ -76,7 +76,7 @@ class InstalledRelationalReissueVerifier:
         hv=self.hysteresis_verifier;p=_profile(_parse_jcs_object(self.profile_bytes));hp=_parse_jcs_object(hv.profile_bytes)
         lease=_parse_jcs_object(lease_bytes);ld=_digest(lease,hv.algorithm)
         op_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(op_bytes)
-        deployment=_digest(_parse_jcs_object(hv.deployment_profile_bytes),hv.algorithm)
+        deployment=digest_jcs(hv.deployment_profile_bytes,hv.algorithm)
         invocation=digest_demand_operation(op,algorithm=hv.algorithm)
         source=self.context_source.resolve(deployment_profile_bytes=hv.deployment_profile_bytes,profile_bytes=self.profile_bytes,
             lease_bytes=lease_bytes,operation_bytes=op_bytes,evaluated_at=evaluated_at)

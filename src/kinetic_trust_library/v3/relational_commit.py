@@ -8,8 +8,9 @@ conditions only. Serialized contract bytes are not authority or a receipt.
 """
 from dataclasses import dataclass,field
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
+from .canonical_json import canonical_json
 from .relational_decision import InstalledRelationalDecisionVerifier
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .execution_observation import _name,_digest as is_digest
@@ -132,7 +133,7 @@ class InstalledRelationalCommitVerifier:
         if (type(self.decision_verifier) is not InstalledRelationalDecisionVerifier or type(self.profile_bytes) is not bytes
                 or not callable(getattr(self.context_source,"resolve",None))):raise ValidationError("invalid installed relational commit verifier")
         p=_profile(_parse_jcs_object(self.profile_bytes));dv=self.decision_verifier
-        if p["zone"]!=_parse_jcs_object(dv.profile_bytes)["zone"] or p["decision_profile_digest"]!=_digest(_parse_jcs_object(dv.profile_bytes),"sha256"):
+        if p["zone"]!=_parse_jcs_object(dv.profile_bytes)["zone"] or p["decision_profile_digest"]!=digest_jcs(dv.profile_bytes,"sha256"):
             raise ValidationError("commit policy differs from selected accountable decision/zone")
 
     def evaluate(self,token_bytes,lease_bytes,*,evidence_digest,actual_operation,evaluated_at,clock_healthy,not_after=None):
@@ -144,10 +145,9 @@ class InstalledRelationalCommitVerifier:
             evaluated_at=evaluated_at,clock_healthy=clock_healthy)
         source=None
         def result(reason,body=None,expiry=None):
-            import rfc8785
             r=object.__new__(RelationalCommitAssessment)
             for key,value in dict(conditional_commit=body is not None,action_permitted=False,reason=reason,decision=decision,
-                    contract_bytes=None if body is None else rfc8785.dumps(body),contract_digest=None if body is None else _digest(body,"sha256"),
+                    contract_bytes=None if body is None else canonical_json(body),contract_digest=None if body is None else _digest(body,"sha256"),
                     profile_bytes=self.profile_bytes,operation_bytes=decision.operation_bytes,evaluated_at=evaluated_at,expires_at=expiry,
                     authenticated_state_bytes=None if source is None else source.state_bytes,source_evidence_bytes=None if source is None else source.evidence_bytes).items():
                 object.__setattr__(r,key,value)
