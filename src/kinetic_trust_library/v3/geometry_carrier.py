@@ -105,6 +105,7 @@ class InstalledGeometryCarrierVerifier:
         return record_curves(self.geometry_verifier.algorithm)
 
     def verify(self,compact: str,*,now: int,clock_healthy: bool) -> GeometryCarrierResult:
+        import rfc8785  # noqa: F401  A missing package is no wrong form.
         raw=None
         def result(reason):
             value=object.__new__(GeometryCarrierResult)

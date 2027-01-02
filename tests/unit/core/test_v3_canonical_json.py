@@ -13,7 +13,9 @@ from unittest.mock import patch
 
 from kinetic_trust_library.v3 import canonical_json as writer
 from kinetic_trust_library.v3.api import (
+    InstalledGeometryCarrierVerifier,
     InstalledGeometryVerifier,
+    InstalledProofVerifier,
     InstalledRequestAssociationVerifier,
     canonical_json,
 )
@@ -161,6 +163,16 @@ class CanonicalJson(unittest.TestCase):
                 self.assertIsNone(writer.exact_json(value))
                 self.assertIsNone(writer.exact_json({"in": [value]}))
 
+    def test_a_value_that_another_thread_changes(self):
+        value = {"a": [1]}
+
+        def late(seen):
+            seen["a"][0] = {1}
+            return True
+
+        with patch.object(writer, "_is_usual", late):
+            self.assertIsNone(writer.exact_json(value))
+
     def test_deep_values(self):
         """What the other writer can still write, this one can write too."""
         for depth in (1, 31, 32, 33, 34, 700):
@@ -201,6 +213,8 @@ class CanonicalJson(unittest.TestCase):
     def test_a_missing_package_is_no_wrong_evidence(self):
         geometry = object.__new__(InstalledGeometryVerifier)
         request = object.__new__(InstalledRequestAssociationVerifier)
+        carrier = object.__new__(InstalledGeometryCarrierVerifier)
+        proof = object.__new__(InstalledProofVerifier)
         with patch.dict(sys.modules, {"rfc8785": None}):
             with self.assertRaises(ImportError):
                 geometry.verify(b"{", evaluated_at=1)
@@ -208,6 +222,10 @@ class CanonicalJson(unittest.TestCase):
                 request.verify(
                     b"{", b"{}", "proof", invocation_evidence=b"", now=1, clock_healthy=True
                 )
+            with self.assertRaises(ImportError):
+                carrier.verify("e30.e30.e30", now=1, clock_healthy=True)
+            with self.assertRaises(ImportError):
+                proof._claims_result("proof", {}, b"{}", None, now=1, clock_healthy=True)
 
     def test_usual_evidence_does_not_need_the_slow_writer(self):
         """It is most of the work of a decision, so it has to stay fast."""

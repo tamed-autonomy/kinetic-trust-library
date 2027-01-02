@@ -72,7 +72,8 @@ def exact_json(value: object) -> bytes | None:
     """
     try:
         return _WRITE(value).encode("utf-8") if _is_usual(value) else None
-    except (UnicodeEncodeError, RecursionError):
+    except (TypeError, UnicodeEncodeError, RecursionError):
+        # Also if another thread changes the value after the look at it.
         return None
 
 

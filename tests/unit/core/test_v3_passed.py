@@ -125,8 +125,9 @@ class WithinOneDecision(unittest.TestCase):
         with self.assertRaises(KeyError), one_decision():
             self.assertEqual([ask(), ask()], [4, 4])
             raise KeyError
+        self.assertEqual([ask(), ask()], [5, 6])
         with one_decision():
-            self.assertEqual(ask(), 5)
+            self.assertEqual(ask(), 7)
 
     def test_nothing_is_left_of_it(self):
         """Also not in a task that began meanwhile, and goes on."""
