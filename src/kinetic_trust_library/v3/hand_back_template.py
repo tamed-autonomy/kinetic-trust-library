@@ -6,13 +6,14 @@ actual registration, authority/endpoint/independence and redaction-policy facts.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .hand_back import InstalledHandBackVerifier,_profile,_strings
 from .hand_back_declaration import recipient_is_declared
 from .root_lifecycle import _time
 from .execution_observation import _name,_digest as is_digest
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 
 V2="registered-template-and-sealed-context-v2"
 
@@ -136,7 +137,7 @@ class InstalledHandBackTemplateVerifier:
             raise ValidationError("template verification requires exact digest and healthy current clock")
         hb=self.hand_back_verifier;p=_profile(_parse_jcs_object(hb.profile_bytes))
         operation_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(operation_bytes)
-        deployment=_digest(_parse_jcs_object(hb.deployment_profile_bytes),hb.algorithm)
+        deployment=digest_jcs(hb.deployment_profile_bytes,hb.algorithm)
         invocation=digest_demand_operation(op,algorithm=hb.algorithm)
         source=self.context_source.resolve(deployment_profile_bytes=hb.deployment_profile_bytes,profile_bytes=hb.profile_bytes,
             template_digest=template_digest,operation_bytes=operation_bytes,evaluated_at=evaluated_at)
@@ -156,9 +157,8 @@ class InstalledHandBackTemplateVerifier:
         if _digest(t,hb.algorithm)!=template_digest:raise ValidationError("registry returned another grant template")
         if not recipient_is_declared(_parse_jcs_object(hb.deployment_profile_bytes),t["recipient"]["endpoint"]):
             raise ValidationError("recipient is not declared by the deployment")
-        import rfc8785
         result=object.__new__(HandBackTemplateAssessment)
-        for key,value in dict(template_bytes=rfc8785.dumps(t),template_digest=template_digest,profile_bytes=hb.profile_bytes,
+        for key,value in dict(template_bytes=canonical_json(t),template_digest=template_digest,profile_bytes=hb.profile_bytes,
                 deployment_digest=deployment,operation_digest=invocation,subject=s["subject"],subject_profile=s["subject_profile"],principal=s["subject"] if s["subject_profile"]=="person" else s["delegator"],
                 zone=s["zone"],consequence_class=s["consequence_class"],registered_at=t["registered_at"],evaluated_at=evaluated_at,expires_at=s["expires_at"],
                 authenticated_state_bytes=source.state_bytes,source_evidence_bytes=source.evidence_bytes).items():object.__setattr__(result,key,value)

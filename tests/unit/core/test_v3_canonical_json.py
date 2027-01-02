@@ -8,11 +8,14 @@ import sys
 import unittest
 from enum import Enum
 from importlib.util import find_spec
+from pathlib import Path
 from unittest.mock import patch
 
 from kinetic_trust_library.v3 import canonical_json as writer
 from kinetic_trust_library.v3.api import (
+    InstalledGeometryCarrierVerifier,
     InstalledGeometryVerifier,
+    InstalledProofVerifier,
     InstalledRequestAssociationVerifier,
     canonical_json,
 )
@@ -118,6 +121,66 @@ class CanonicalJson(unittest.TestCase):
             with self.subTest(turn=turn):
                 self.same(found)
 
+    def test_every_document_of_the_rfc(self):
+        """Real profiles, records and evidence, on each supported Python."""
+        root, count = Path(__file__).parents[3], 0
+        for folder in ("spec", "src"):
+            for file in (root / folder).rglob("*.json"):
+                found = json.loads(file.read_text("utf-8"))
+                with self.subTest(file=file.name):
+                    try:
+                        rfc8785.dumps(found)
+                    except rfc8785.CanonicalizationError as error:
+                        # Two lists of cases also hold numbers that nobody may write.
+                        with self.assertRaises(type(error)):
+                            canonical_json(found)
+                    else:
+                        self.same(found)
+                        count += 1
+        self.assertGreater(count, 100)
+
+    def test_nobody_else_writes_it(self):
+        """Two writers in one decision could differ one day, and a digest with them."""
+        package = Path(writer.__file__).parents[1]
+        found = {
+            file.name
+            for file in package.rglob("*.py")
+            if "rfc8785.dumps" in file.read_text("utf-8")
+        }
+        self.assertEqual(found, {"canonical_json.py"})
+
+    def test_exact_bytes_stand_for_one_value(self):
+        """Python says that 1, 1.0 and True are equal. Their check can differ."""
+        for value in (None, True, 1, -5, 0.5, "1", [1], {"a": [True, 1]}):
+            raw = writer.exact_json(value)
+            with self.subTest(value=value):
+                self.assertEqual(raw, rfc8785.dumps(value))
+                self.assertEqual(repr(json.loads(raw)), repr(value))
+        endless = []
+        endless.append(endless)
+        for value in (1.0, -0.0, 1e-9, 2**53, math.nan, (1,), Word.ONE, "\ud800", b"", endless):
+            with self.subTest(value=repr(value)):
+                self.assertIsNone(writer.exact_json(value))
+                self.assertIsNone(writer.exact_json({"in": [value]}))
+
+    def test_a_value_that_another_thread_changes(self):
+        """After the look at it. Then the other writer says what is wrong with it."""
+        for wrong in ({1}, math.nan, math.inf, "\ud800"):
+            value = {"a": [1]}
+
+            def late(seen, wrong=wrong):
+                seen["a"][0] = wrong
+                return True
+
+            with self.subTest(wrong=repr(wrong)), patch.object(writer, "_is_usual", late):
+                self.assertIsNone(writer.exact_json(value))
+                with self.assertRaises(rfc8785.CanonicalizationError):
+                    canonical_json(value)
+        meanwhile = RuntimeError("dictionary changed size during iteration")
+        with patch.object(writer, "_is_usual", side_effect=meanwhile):
+            self.assertIsNone(writer.exact_json({"a": 1}))
+            self.assertEqual(canonical_json({"a": 1}), b'{"a":1}')
+
     def test_deep_values(self):
         """What the other writer can still write, this one can write too."""
         for depth in (1, 31, 32, 33, 34, 700):
@@ -158,6 +221,8 @@ class CanonicalJson(unittest.TestCase):
     def test_a_missing_package_is_no_wrong_evidence(self):
         geometry = object.__new__(InstalledGeometryVerifier)
         request = object.__new__(InstalledRequestAssociationVerifier)
+        carrier = object.__new__(InstalledGeometryCarrierVerifier)
+        proof = object.__new__(InstalledProofVerifier)
         with patch.dict(sys.modules, {"rfc8785": None}):
             with self.assertRaises(ImportError):
                 geometry.verify(b"{", evaluated_at=1)
@@ -165,6 +230,10 @@ class CanonicalJson(unittest.TestCase):
                 request.verify(
                     b"{", b"{}", "proof", invocation_evidence=b"", now=1, clock_healthy=True
                 )
+            with self.assertRaises(ImportError):
+                carrier.verify("e30.e30.e30", now=1, clock_healthy=True)
+            with self.assertRaises(ImportError):
+                proof._claims_result("proof", {}, b"{}", None, now=1, clock_healthy=True)
 
     def test_usual_evidence_does_not_need_the_slow_writer(self):
         """It is most of the work of a decision, so it has to stay fast."""

@@ -6,6 +6,7 @@ the earliest supporting expiry. A signed record is never execution permission.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .native_issuance import _segment
 from .geometry_carrier import InstalledGeometryCarrierVerifier, GeometryCarrierResult, _bundle, carrier_jwk
 from .trust_proof_json import _parse_jcs_object
@@ -39,7 +40,6 @@ class InstalledGeometryCarrierIssuer:
             raise ValidationError("installed geometry issuance policy is invalid")
 
     def issue(self, *, now: int, clock_healthy: bool) -> IssuedGeometryCarrier:
-        import rfc8785
         if not _time(now) or clock_healthy is not True:
             raise ValidationError("geometry issuance requires a healthy installed clock")
         context=_parse_jcs_object(self.verifier.expected_context_bytes)
@@ -75,11 +75,11 @@ class InstalledGeometryCarrierIssuer:
         verified_body=self.verifier.geometry_verifier.verify(raw,evaluated_at=evaluated_at)
         if verified_body.reason!="DG_VALID":
             raise ValidationError("geometry producer failed independent verification: "+verified_body.reason)
-        payload=rfc8785.dumps(dict(carrier_version="decision-geometry-carrier-v1",geometry=body,
+        payload=canonical_json(dict(carrier_version="decision-geometry-carrier-v1",geometry=body,
             geometry_digest=digest_geometry_body(body,algorithm=self.verifier.geometry_verifier.algorithm),expires_at=min(limits)))
         if not _bundle().valid(payload):
             raise ValidationError("geometry producer returned an invalid carrier payload")
-        header=rfc8785.dumps(dict(alg=self.algorithm,kid=self.kid,typ="ktp-decision-geometry-v1"))
+        header=canonical_json(dict(alg=self.algorithm,kid=self.kid,typ="ktp-decision-geometry-v1"))
         signing_input=(_segment(header)+"."+_segment(payload)).encode("ascii")
         signature=self.signer.sign(signing_input,algorithm=self.algorithm,kid=self.kid)
         if type(signature) is not bytes:

@@ -14,6 +14,9 @@ _MAX_SAFE_INTEGER = 2**53 - 1
 _WRITE = json.JSONEncoder(
     ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
 ).encode
+# Half of a surrogate pair, little room on the stack, or another thread that changes the
+# value during the look at it or after that.
+_UNWRITTEN = TypeError, ValueError, RuntimeError
 
 
 def _is_usual(value: object, levels: int = 32) -> bool:
@@ -57,11 +60,22 @@ def canonical_json(value: object) -> bytes:
     try:
         if _is_usual(value):
             return _WRITE(value).encode("utf-8")
-    except (UnicodeEncodeError, RecursionError):
-        # Half of a surrogate pair, or little room on the stack. The other writer says
-        # so in its own way, or still succeeds.
+    except _UNWRITTEN:
+        # The other writer says so in its own way, or still succeeds.
         pass
     return rfc8785.dumps(value)
 
 
-__all__ = ["canonical_json"]
+def exact_json(value: object) -> bytes | None:
+    """Return the canonical bytes of a value that no other value has, or None.
+
+    A tuple is written like a list and 1.0 like 1, so those have none. Nor has what
+    only the rfc8785 package can write.
+    """
+    try:
+        return _WRITE(value).encode("utf-8") if _is_usual(value) else None
+    except _UNWRITTEN:
+        return None
+
+
+__all__ = ["canonical_json", "exact_json"]

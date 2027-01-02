@@ -15,7 +15,7 @@ from typing import Protocol
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .demand_supplier import _digest, _schemas, precheck_demand_value, supplier_is_requester
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 
 
 class DemandVerificationFailure(Exception):
@@ -138,7 +138,7 @@ class InstalledDemandVerifier:
             ("observed_value", value), ("decision_reading", Decimal(1) if value is None else value),
             ("reason", reason), ("original_evidence", evidence),
             ("operation_digest", operation_digest),
-            ("deployment_digest", _digest(profile, self.algorithm)), ("evaluated_at", evaluated_at),
+            ("deployment_digest", digest_jcs(self.deployment_profile_bytes, self.algorithm)), ("evaluated_at", evaluated_at),
             ("payload_bytes", None if authenticated is None else authenticated.payload_bytes),
             ("provenance_bytes", None if authenticated is None else authenticated.provenance_bytes),
             ("provenance_reference", None if authenticated is None else authenticated.provenance_reference),

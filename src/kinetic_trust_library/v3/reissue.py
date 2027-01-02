@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
 from .installed_hysteresis import InstalledHandBackHysteresisVerifier
 from .hand_back_hysteresis import profile_terms as hysteresis_profile,project_hysteresis,_at
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .root_lifecycle import _time
@@ -76,7 +76,7 @@ class InstalledHandBackReissueVerifier:
         selected=p["relational_reissue"]=="relationship-record-v1"
         rv=self.relational_verifier
         if (selected!=(rv is not None) or rv is not None and (type(rv) is not InstalledRelationalReissueVerifier
-                or rv.hysteresis_verifier is not hv or p["relational_profile_digest"]!=_digest(_parse_jcs_object(rv.profile_bytes),hv.algorithm))):
+                or rv.hysteresis_verifier is not hv or p["relational_profile_digest"]!=digest_jcs(rv.profile_bytes,hv.algorithm))):
             raise ValidationError("relational reissue selection requires the exact installed shared ledger policy")
 
     def evaluate(self,lease_bytes,*,actual_operation,evaluated_at,clock_healthy):
@@ -85,7 +85,7 @@ class InstalledHandBackReissueVerifier:
         hv=self.hysteresis_verifier;p=_profile(_parse_jcs_object(self.profile_bytes));hp=hysteresis_profile(_parse_jcs_object(hv.profile_bytes))
         lease=_parse_jcs_object(lease_bytes);ld=_digest(lease,hv.algorithm)
         op_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(op_bytes)
-        deployment=_digest(_parse_jcs_object(hv.deployment_profile_bytes),hv.algorithm);invocation=digest_demand_operation(op,algorithm=hv.algorithm)
+        deployment=digest_jcs(hv.deployment_profile_bytes,hv.algorithm);invocation=digest_demand_operation(op,algorithm=hv.algorithm)
         source=self.context_source.resolve(deployment_profile_bytes=hv.deployment_profile_bytes,profile_bytes=self.profile_bytes,
             hysteresis_profile_bytes=hv.profile_bytes,lease_bytes=lease_bytes,operation_bytes=op_bytes,evaluated_at=evaluated_at)
         if (type(source) is not AuthenticatedReissueContext or type(source.state_bytes) is not bytes or len(source.state_bytes)>262144

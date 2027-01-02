@@ -7,6 +7,7 @@ ordinary authorization, epoch continuity, complete consumption or execution.
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
 from kinetic_trust_library._jws_encoding import _decode_segment
+from .canonical_json import canonical_json
 from .software_decision_shape import parse_software_decision
 from .trust_proof_json import _parse_jcs_object
 from .trust_proof_signature import trust_proof_signature_valid
@@ -81,9 +82,8 @@ class InstalledSoftwareDecisionSignatureVerifier:
                 if (not _software_key_authorized(key,p,body,now) or header.get("kid")!=key["kid"]
                         or header!={"alg":key["alg"],"kid":key["kid"],"typ":SOFTWARE_DECISION_PURPOSE}):
                     raise ValidationError("software signature differs from installed issuer/purpose/profile/time")
-                import rfc8785
                 payload=_decode_segment(pieces[1],name="software signature payload")
-                if payload!=rfc8785.dumps({k:v for k,v in body.items() if k!="signature"}):
+                if payload!=canonical_json({k:v for k,v in body.items() if k!="signature"}):
                     raise ValidationError("software signature payload does not match complete original decision")
                 # Reuse only the strict raw JWS cryptographic
                 # primitive, after independently checking this distinct purpose.

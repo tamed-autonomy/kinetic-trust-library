@@ -8,11 +8,12 @@ recheck the returned complete conditions and enforce every native/software limit
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .clearance import InstalledClearanceVerifier
 from .software_decision_use import assess_software_decision,check_software_declarations,unsigned_shape
 from .software_evidence import InstalledSoftwareEvidenceVerifier,software_thresholds
 from .software_restrictions import project_software_restrictions
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes
 from .root_lifecycle import _time
@@ -101,7 +102,6 @@ class InstalledSoftwareConsumptionVerifier:
     def _assess(self,decision_bytes,native_result,*,actual_operation,evaluated_at,clock_healthy,previous_assessment,issuance_selection):
         if not _time(evaluated_at) or clock_healthy is not True:
             raise ValidationError("software use requires healthy current trusted time")
-        import rfc8785
         op_bytes=canonical_demand_operation_bytes(actual_operation);old=None
         if previous_assessment is not None:
             if (type(previous_assessment) is not SoftwareConsumptionAssessment or previous_assessment.verifier is not self
@@ -150,8 +150,8 @@ class InstalledSoftwareConsumptionVerifier:
         sig,projection,level,ceilings=use.signature,use.projection,use.supervision,use.ceilings
         if use.expires_at is not None:expiry=min(use.expires_at,c.expires_at)
         if use.conditions is not None:
-            conditions=rfc8785.dumps(dict(use.conditions,expires_at=expiry,
-                consumer_profile_digest=_digest(_parse_jcs_object(self.profile_bytes),self.evidence_verifier.algorithm),
+            conditions=canonical_json(dict(use.conditions,expires_at=expiry,
+                consumer_profile_digest=digest_jcs(self.profile_bytes,self.evidence_verifier.algorithm),
                 clearance_state=_parse_jcs_object(c.authenticated_state_bytes),
                 management_state=_parse_jcs_object(c.management.authenticated_state_bytes),
                 authority_state=_parse_jcs_object(c.authority_separation.authenticated_state_bytes)))

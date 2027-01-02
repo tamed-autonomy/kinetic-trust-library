@@ -8,8 +8,7 @@ from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
 from .soul import SoulGate, SoulQueryState, assess_soul_queries
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
-from .demand_supplier import _digest
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .root_lifecycle import _time
 
 
@@ -80,7 +79,7 @@ class InstalledSoulVerifier:
             responses=tuple(SoulQueryState(r.framework, r.state) for r in responses))
         result = object.__new__(NativeSoulAssessment)
         for name, value in (("gate", gate), ("required_frameworks", required), ("responses", responses),
-                            ("deployment_digest", _digest(profile, self.algorithm)),
+                            ("deployment_digest", digest_jcs(self.deployment_profile_bytes, self.algorithm)),
                             ("operation_digest", digest_demand_operation(operation, algorithm=self.algorithm)),
                             ("evaluated_at", evaluated_at)):
             object.__setattr__(result, name, value)

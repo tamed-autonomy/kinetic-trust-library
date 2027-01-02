@@ -15,7 +15,7 @@ import hashlib,json,re
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
 from .hand_back_declaration import check_declared_hand_back, recipient_is_declared
 from .root_lifecycle import _time
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .execution_observation import _name,_digest as is_digest
@@ -137,7 +137,7 @@ class InstalledHandBackVerifier:
             from .installed_hysteresis import InstalledHandBackHysteresisVerifier
             v=self.hysteresis_verifier
             if (type(v) is not InstalledHandBackHysteresisVerifier or v.deployment_profile_bytes!=self.deployment_profile_bytes
-                    or v.algorithm!=self.algorithm or p["hysteresis_profile_digest"]!=_digest(_parse_jcs_object(v.profile_bytes),self.algorithm)):
+                    or v.algorithm!=self.algorithm or p["hysteresis_profile_digest"]!=digest_jcs(v.profile_bytes,self.algorithm)):
                 raise ValidationError("hand-back hysteresis differs from installed deployment/profile")
             hp=_parse_jcs_object(v.profile_bytes)
             if hp["zone"]!=p["zone"] or any(hp["classes"][kind]["minimum_seconds"]!=c["minimum_reissue_seconds"] for kind,c in p["classes"].items()):
@@ -194,7 +194,7 @@ class InstalledHandBackVerifier:
         if p["formula"]=="registered-template-and-sealed-context-v2":expected.add("sovereign_authority")
         if self.hysteresis_verifier is not None:expected.add("stop_anchor")
         if (set(s)!=expected
-                or s["deployment_digest"]!=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm)
+                or s["deployment_digest"]!=digest_jcs(self.deployment_profile_bytes,self.algorithm)
                 or s["profile_digest"]!=_digest(p,self.algorithm) or s["operation_digest"]!=digest_demand_operation(op,algorithm=self.algorithm)
                 or s["subject"]!=op["actor"] or s["subject_profile"] not in ("software","person") or s["zone"]!=p["zone"]
                 or not _time(s["checked_at"]) or s["checked_at"]!=now or not _time(s["expires_at"]) or s["expires_at"]<=now

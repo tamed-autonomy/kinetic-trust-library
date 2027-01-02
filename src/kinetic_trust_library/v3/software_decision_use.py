@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 import hashlib
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .demand_supplier import _digest
 from .execution_observation import _name
 from .root_lifecycle import _time
@@ -18,7 +19,7 @@ from .software_evidence import software_thresholds
 from .software_restrictions import project_software_restrictions
 from .supervision_evidence import SUPERVISION_KINDS
 from .supervision_rails import LEVELS
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 
 
 def _number(value):return Fraction(str(value))
@@ -32,7 +33,7 @@ def _parse_array(raw):
 
 def _gate_profiles(native,algorithm):
     policies=(native.adjudication_verifier,) if native.adjudication_verifier is not None else native.adjudication_verifiers
-    return [dict(gate_id=_parse_jcs_object(v.profile_bytes)["gate_id"],profile_digest=_digest(_parse_jcs_object(v.profile_bytes),algorithm),
+    return [dict(gate_id=_parse_jcs_object(v.profile_bytes)["gate_id"],profile_digest=digest_jcs(v.profile_bytes,algorithm),
         required=_parse_jcs_object(v.profile_bytes)["gate_required"]) for v in policies]
 
 
@@ -78,13 +79,12 @@ def unsigned_shape(payload_bytes,*,evaluated_at,algorithms,algorithm,kid):
     schema to an unsigned payload. It is never signature-verified, returned
     as a decision, or given conditional-consumption/commit status.
     """
-    import rfc8785
     if type(payload_bytes) is not bytes or len(payload_bytes)>262144:
         raise ValidationError("bounded canonical software issuance payload required")
     body=_parse_jcs_object(payload_bytes)
     if "signature" in body or body.get("evaluated_at")!=evaluated_at or algorithm not in algorithms or not _name(kid):
         raise ValidationError("software issuer requires fresh unsigned payload and installed signing identity")
-    return rfc8785.dumps(dict(body,signature="e30.e30.AA"))
+    return canonical_json(dict(body,signature="e30.e30.AA"))
 
 
 @dataclass(frozen=True,slots=True)
@@ -145,7 +145,7 @@ def assess_software_decision(decision_bytes,native_result,evidence,*,native_veri
     gate_tokens=[];gate_payloads=[];gate_conditions=[]
     for declared,actual in zip(gates,native_result.adjudications):
         if (actual.checked_at!=evaluated_at or actual.gate_required!=declared["required"]
-                or _digest(_parse_jcs_object(actual.profile_bytes),algorithm)!=declared["profile_digest"]):
+                or digest_jcs(actual.profile_bytes,algorithm)!=declared["profile_digest"]):
             return result("SOFTWARE_PREREQUISITES_INVALID")
         token_digest=None
         if actual.gate_required:

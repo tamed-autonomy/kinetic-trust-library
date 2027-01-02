@@ -18,7 +18,7 @@ from .demand_supplier import _digest
 from .execution_observation import _digest as is_digest, _name
 from .human_eligibility import HumanEligibilityResult, InstalledHumanEligibilityVerifier
 from .root_lifecycle import _time
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 
 
 # What each level asks for. Stable asks for nothing, and nothing satisfies a veto.
@@ -125,7 +125,7 @@ class InstalledSupervisionVerifier:
                              "monitoring_scope", "response_authority", "conflict_policy_id"}
                 or any(not _name(profile[name]) for name in ("id", "zone_id", "monitoring_scope", "response_authority", "conflict_policy_id"))
                 or any(not _time(profile[name]) or profile[name] == 0 for name in ("version", "maximum_statement_seconds"))
-                or profile["deployment_digest"] != _digest(_parse_jcs_object(self.deployment_profile_bytes), self.algorithm)):
+                or profile["deployment_digest"] != digest_jcs(self.deployment_profile_bytes,self.algorithm)):
             raise ValidationError("supervision requires a complete profile of the installed deployment")
         check_supervision_participants(profile["participants"])
         people = [participant["id"] for required in profile["participants"].values() for participant in required

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .root_lifecycle import _time
 from .demand_supplier import _digest
 from .installed_repair import HARD_ENTRIES
@@ -113,7 +113,7 @@ class InstalledSponsorshipRepairVerifier:
                 or not _time(evaluated_at) or clock_healthy is not True):
             raise ValidationError("sponsorship opening requires bounded immutable evidence and trusted time")
         context=_parse_jcs_object(context_bytes);profile=_profile(self.profile_bytes)
-        deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm);policy=_digest(profile,self.algorithm)
+        deployment=digest_jcs(self.deployment_profile_bytes,self.algorithm);policy=_digest(profile,self.algorithm)
         if (context.get("deployment_digest")!=deployment or context.get("sponsorship_repair_profile_digest")!=policy
                 or context.get("subject_profile") not in ("software","person")):
             raise ValidationError("sponsorship policy differs from installed identity/deployment context")

@@ -6,9 +6,10 @@ projection neither appends records nor implements a lease or standing sanction.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .hand_back_declaration import check_declared_hand_back
 from .hand_back_hysteresis import profile_terms,project_hysteresis,_at
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .root_lifecycle import _time
@@ -61,7 +62,7 @@ class InstalledHandBackHysteresisVerifier:
     def evaluate(self,*,actual_operation,evaluated_at,clock_healthy):
         if not _time(evaluated_at) or clock_healthy is not True:raise ValidationError("current hysteresis requires healthy trusted time")
         p=profile_terms(_parse_jcs_object(self.profile_bytes));policy=_digest(p,self.algorithm)
-        deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm)
+        deployment=digest_jcs(self.deployment_profile_bytes,self.algorithm)
         operation_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(operation_bytes)
         invocation=digest_demand_operation(op,algorithm=self.algorithm)
         source=self.context_source.resolve(deployment_profile_bytes=self.deployment_profile_bytes,profile_bytes=self.profile_bytes,
@@ -97,7 +98,6 @@ class InstalledHandBackHysteresisVerifier:
             if e["variant"]=="Revoked" and any(a["outcome"]=="overturned" for a in e["adjudications"]):
                 end=_at(e["occurred_at"])+p["window_seconds"]
                 if end>=evaluated_at:expiry=min(expiry,int(end)+1)
-        import rfc8785
         frame={key:value for key,value in s.items() if key not in ("checked_at","expires_at")}
         bound=projection.reissue_not_before
         frame["derived"]=dict(count=projection.prior_adverse_count,delay_seconds=projection.delay_seconds,priced_stop_expunged=projection.priced_stop_expunged,
@@ -109,5 +109,5 @@ class InstalledHandBackHysteresisVerifier:
         for key,value in dict(projection=projection,stop_anchor=stop["stop_anchor"],subject=op["actor"],consequence_class=stop["consequence_class"],variant=current["variant"],
                 issued_at=issued,profile_bytes=self.profile_bytes,profile_digest=policy,deployment_digest=deployment,operation_digest=invocation,
                 evaluated_at=evaluated_at,expires_at=expiry,authenticated_state_bytes=source.state_bytes,source_evidence_bytes=source.evidence_bytes,
-                frame_bytes=rfc8785.dumps(frame),frame_digest=_digest(frame,self.algorithm)).items():object.__setattr__(result,key,value)
+                frame_bytes=canonical_json(frame),frame_digest=_digest(frame,self.algorithm)).items():object.__setattr__(result,key,value)
         return result

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import hashlib
 from kinetic_trust_library.errors import ValidationError
 from .hand_back import InstalledHandBackVerifier,_strings
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .execution_observation import _name
@@ -117,7 +117,7 @@ class InstalledCounterpartyHandBackVerifier:
         state=_parse_jcs_object(source.state_bytes);policy=_parse_jcs_object(source.redaction_policy_bytes)
         projection=_parse_jcs_object(source.limited_projection_bytes);template=hs['template']
         recipient=_policy(policy,template,hs['subject'],hs['consequence_class'],hs['lease']['issued_at'])
-        expected=dict(deployment_digest=_digest(_parse_jcs_object(hb.deployment_profile_bytes),algorithm),
+        expected=dict(deployment_digest=digest_jcs(hb.deployment_profile_bytes,algorithm),
             profile_digest=_digest(p,algorithm),operation_digest=digest_demand_operation(op,algorithm=algorithm),
             primary_hand_back_digest=_digest(wire,algorithm),primary_ciphertext_digest=_raw_digest(original.ciphertext_bytes,algorithm),
             template_digest=_digest(template,algorithm),policy_digest=_raw_digest(source.redaction_policy_bytes,algorithm),

@@ -9,7 +9,7 @@ import hashlib
 from kinetic_trust_library.errors import ValidationError
 from .hand_back import InstalledHandBackVerifier,_instant
 from .management import project_management_history,unmanaged_response
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .execution_observation import _name,_digest as is_digest
@@ -106,7 +106,7 @@ class InstalledManagementVerifier:
             from .installed_delivery import InstalledHandBackDeliveryVerifier
             dv=self.delivery_verifier
             if (type(dv) is not InstalledHandBackDeliveryVerifier or dv.hand_back_verifier is not hb
-                    or p["delivery_profile_digest"]!=_digest(_parse_jcs_object(dv.profile_bytes),hb.algorithm)):
+                    or p["delivery_profile_digest"]!=digest_jcs(dv.profile_bytes,hb.algorithm)):
                 raise ValidationError("management delivery verifier differs from installed hand-back graph")
 
     def evaluate(self,*,actual_operation,evaluated_at,clock_healthy,credential_bytes=None,previous_assessment=None):
@@ -126,7 +126,7 @@ class InstalledManagementVerifier:
         s=_parse_jcs_object(source.state_bytes)
         if (set(s)!={"deployment_digest","profile_digest","operation_digest","subject","zone","checked_at","expires_at",
                 "registry","append_protocol","credential_digest","request_kind","regime","history","event_count","ledger_head","surface"}
-                or s["deployment_digest"]!=_digest(_parse_jcs_object(hb.deployment_profile_bytes),hb.algorithm)
+                or s["deployment_digest"]!=digest_jcs(hb.deployment_profile_bytes,hb.algorithm)
                 or s["profile_digest"]!=_digest(p,hb.algorithm) or s["operation_digest"]!=digest_demand_operation(op,algorithm=hb.algorithm)
                 or s["subject"]!=op["actor"] or s["zone"]!=p["zone"] or s["registry"]!=p["registry"]
                 or s["append_protocol"]!=p["append_protocol"] or s["surface"]!=p["surface"]

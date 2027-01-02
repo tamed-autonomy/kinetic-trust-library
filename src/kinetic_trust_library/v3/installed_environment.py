@@ -18,8 +18,7 @@ from .evidence_state import FactorEvidenceState, UndefinedInputState, assess_req
 from .installed_ambient_repair import InstalledAmbientRepairVerifier,AmbientRepairAssessment
 from decimal import Decimal
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
-from .demand_supplier import _digest
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .root_lifecycle import _time
 
 
@@ -246,7 +245,7 @@ class InstalledEnvironmentVerifier:
         result = object.__new__(NativeEnvironmentAssessment)
         for name, value in (("factors", tuple(factors)), ("label_set_dependencies",dependencies), ("original_evidence", evidence),
                             ("authenticated_body_bytes", authenticated.body_bytes),
-                            ("deployment_digest", _digest(profile, self.algorithm)),
+                            ("deployment_digest", digest_jcs(self.deployment_profile_bytes, self.algorithm)),
                             ("operation_digest", digest_demand_operation(operation, algorithm=self.algorithm)),
                             ("evaluated_at", evaluated_at), ("evaluated_at_ms", evaluated_at_ms), ("ambient",ambient),
                             ("sensor_config_bytes", self.sensor_config_bytes), ("feeds_active", tuple(feeds_active)),

@@ -11,7 +11,7 @@ from fractions import Fraction
 import re
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .root_lifecycle import _time
 from .installed_root import RootVerificationFailure,_check_bond_parties,_posted_stake
 from .sponsorship_capital import BondCapital
@@ -478,7 +478,7 @@ class InstalledTrajectoryVerifier:
             algorithm="sha384" if expected["trusted_level"]==3 else "sha256"
             if (type(verifier) is not InstalledSponsorshipRepairVerifier or verifier.algorithm!=algorithm
                     or verifier.expected_zone!=expected["expected_zone"]
-                    or _digest(_parse_jcs_object(verifier.profile_bytes),algorithm)!=expected["sponsorship_repair_profile_digest"]):
+                    or digest_jcs(verifier.profile_bytes,algorithm)!=expected["sponsorship_repair_profile_digest"]):
                 raise ValidationError("selected trajectory sponsorship policy differs from installed profile/zone")
         elif self.sponsorship_repair_verifier is not None:
             raise ValidationError("trajectory sponsorship checks require an explicit profile binding")
@@ -486,7 +486,7 @@ class InstalledTrajectoryVerifier:
             policy=self.federated_sponsorship_verifier;algorithm="sha384" if expected["trusted_level"]==3 else "sha256"
             if (type(policy) is not InstalledFederatedSponsorshipVerifier or policy.algorithm!=algorithm
                     or _parse_jcs_object(policy.profile_bytes)["receiving_zone"]!=expected["expected_zone"]
-                    or _digest(_parse_jcs_object(policy.profile_bytes),algorithm)!=expected["federated_sponsorship_profile_digest"]):
+                    or digest_jcs(policy.profile_bytes,algorithm)!=expected["federated_sponsorship_profile_digest"]):
                 raise ValidationError("selected trajectory cross-zone sponsorship differs from installed profile/zone")
         elif self.federated_sponsorship_verifier is not None:
             raise ValidationError("trajectory cross-zone sponsorship requires an explicit profile binding")

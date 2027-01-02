@@ -15,7 +15,7 @@ from .demand_supplier import _digest
 from .federated_sponsorship import _commitments
 from .root_lifecycle import _time
 from .sponsorship_capital import BondPenalty, BondViolation, SponsorObligation, project_sponsor_obligations
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .wire_precision import ceiling_floor
 
 # The ceiling name under which a proof carries the standing left after penalties.
@@ -99,7 +99,7 @@ class InstalledSponsorObligationsVerifier:
         state = _parse_jcs_object(source.state_bytes)
         if (set(state) != {"deployment_digest", "profile_digest", "operation_digest", "sponsor", "checked_at",
                            "expires_at", "obligations"}
-                or state["deployment_digest"] != _digest(_parse_jcs_object(self.deployment_profile_bytes), self.algorithm)
+                or state["deployment_digest"] != digest_jcs(self.deployment_profile_bytes,self.algorithm)
                 or state["profile_digest"] != _digest(_profile(self.profile_bytes), self.algorithm)
                 or state["operation_digest"] != digest_demand_operation(operation, algorithm=self.algorithm)
                 or state["sponsor"] != operation["actor"]

@@ -8,6 +8,7 @@ import base64
 from dataclasses import dataclass
 
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .complete_proof_verifier import InstalledProofVerifier, ProofVerificationResult
 from .trust_proof_json import _parse_jcs_object
 from .trust_proof_key import trust_proof_stage3_reason
@@ -45,7 +46,6 @@ class InstalledProofIssuer:
             raise ValidationError("native proof issuance cannot select fixture semantics")
 
     def issue(self, *, now: int, clock_healthy: bool) -> IssuedProof:
-        import rfc8785
         if type(now) is not int or not 0 <= now <= 9007199254740991 or clock_healthy is not True:
             raise ValidationError("proof issuance requires a healthy installed clock")
         payload = self.claim_source.produce(evaluated_at=now)
@@ -73,7 +73,7 @@ class InstalledProofIssuer:
         unsigned = self.verifier._claims_result("", claims, payload, context, now=now, clock_healthy=clock_healthy)
         if unsigned.stage != 8:
             raise ValidationError("proof issuance precondition failed: " + unsigned.reason)
-        header = rfc8785.dumps(header_object)
+        header = canonical_json(header_object)
         signing_input = (_segment(header) + "." + _segment(payload)).encode("ascii")
         signature = self.signer.sign(signing_input, algorithm=self.algorithm, kid=self.kid)
         if type(signature) is not bytes:

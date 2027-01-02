@@ -8,10 +8,11 @@ from dataclasses import dataclass, replace
 from typing import Callable, Protocol
 from decimal import Decimal
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .request_association import InstalledRequestAssociationVerifier,RequestAssociationResult
 from .readiness_decision import InstalledReadinessDecisionVerifier,ReadinessDecisionResult
 from .geometry_verifier import InstalledGeometryVerifier
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from kinetic_trust_library._jws_encoding import _decode_segment
 from .root_lifecycle import _time
 from .adjudication import InstalledAdjudicationVerifier, AdjudicationAssessment
@@ -39,6 +40,7 @@ from .wire_precision import project_wire_trust, wire_bound, wire_number
 from .native_envelope import declared_supervision_floor
 from .supervision_evidence import InstalledSupervisionVerifier, SupervisionAssessment, SUPERVISION_KINDS, check_presented
 from ._source_outage import consult
+from .passed import one_decision
 from .execution_observation import _name
 
 _LEVELS=("stable","metacognitive","assisted","regulated","silent_veto")
@@ -110,7 +112,7 @@ class NativeEvaluationResult:
                 and self.checked_at > claims["iat"]):
             deployment = self.verifier.readiness_verifier.readiness_verifier.deployment_profile_bytes
             previous = AuthenticatedTrustMeasurement(
-                claims["sub"], signed["zone"], _digest(_parse_jcs_object(deployment), self.verifier.association_verifier.algorithm),
+                claims["sub"], signed["zone"], digest_jcs(deployment,self.verifier.association_verifier.algorithm),
                 Decimal(str(signed["e_trust"])), claims["iat"])
             return calculate_trust_velocity(previous, replace(
                 previous, effective_trust=Decimal(str(live["capacity"]["E"])), measured_at=self.checked_at))
@@ -217,7 +219,7 @@ class InstalledNativeEvaluationVerifier:
                     or type(self.normative_classifier_profile_bytes) is not bytes):
                 raise ValidationError("native normative policy differs from installed deployment/zone")
             classifier=_parse_jcs_object(self.normative_classifier_profile_bytes)
-            if classifier.get("normative_input_profile_digest")!=_digest(_parse_jcs_object(normative.profile_bytes),normative.algorithm):
+            if classifier.get("normative_input_profile_digest")!=digest_jcs(normative.profile_bytes,normative.algorithm):
                 raise ValidationError("native normative classifier profile differs from installed policy")
         if "boundary" in _parse_jcs_object(deployment):
             if (type(self.boundary_verifier) is not InstalledBoundaryVerifier
@@ -318,10 +320,10 @@ class InstalledNativeEvaluationVerifier:
             existing_association=association,supervision_statements=supervision_statements,
             supervision_human_claims=supervision_human_claims,minimum_supervision=_stricter(previous.supervision,minimum_supervision))
 
+    @one_decision()
     def _evaluate(self,request_bytes,association_bytes,compact_proof,*,decision_bytes,attestation_bytes,invocation_evidence,
             now,clock_healthy,geometry_body_bytes,adjudication_token,adjudication_tokens,human_claims_bytes,existing_association,
             supervision_statements,supervision_human_claims,minimum_supervision):
-        import rfc8785
         if not _time(now):raise ValidationError("native evaluation requires trusted current time")
         if (type(adjudication_tokens) is not tuple or len(adjudication_tokens)>256
                 or any(type(item) is not tuple or len(item)!=2 or type(item[0]) is not str
@@ -532,7 +534,7 @@ class InstalledNativeEvaluationVerifier:
                 if len(pressure)!=1 or Fraction(str(pressure[0].get("value")))<Fraction(ambient.pressure_floor):return result("AMBIENT_PRESSURE")
             except (ValueError,TypeError):return result("AMBIENT_PRESSURE")
         actual=_parse_jcs_object(association.canonical_request_bytes)
-        if (rfc8785.dumps(body["association"])!=association.canonical_association_bytes
+        if (canonical_json(body["association"])!=association.canonical_association_bytes
                 or any(body[name]!=actual[name] for name in ("subject","actor","audience"))):
             return result("DG_BINDING")
         projected=body.get("consumer_result",body["result"])
@@ -557,7 +559,7 @@ class InstalledNativeEvaluationVerifier:
                 return result("DG_CONSTRAINTS")
         if not _preserves_core_constraints(body["result"], projected, body["evaluation_profile"]["id"]):
             return result("DG_CONSTRAINTS")
-        constraints=rfc8785.dumps(projected["tightenedConstraints"])
+        constraints=canonical_json(projected["tightenedConstraints"])
         if projected["supervision"]=="silent_veto":return result("NATIVE_EVALUATION_RESTRICTED")
         readiness=self.readiness_verifier.verify(decision_bytes,attestation_bytes,association,
             evaluated_at=now,clock_healthy=clock_healthy)
@@ -636,7 +638,7 @@ class InstalledNativeEvaluationVerifier:
         algorithm = self.association_verifier.algorithm
         deployment = self.readiness_verifier.readiness_verifier.deployment_profile_bytes
         return (canonical_demand_operation_bytes(operation), digest_demand_operation(operation, algorithm=algorithm),
-                _digest(_parse_jcs_object(deployment), algorithm))
+                digest_jcs(deployment,algorithm))
 
     def _read_software(self, actual, now):
         """Consult the live source once and check its Soul reading.
@@ -778,7 +780,6 @@ def _live_reading(core, deployment, now):
     An unknown input counts as the highest stress (KTP-CORE 5.2). Risk and E are
     then a conservative estimate, which ``capacityKnown`` tells.
     """
-    import rfc8785
     if core.risk is None or core.capacity is None:
         raise ValidationError("a clear software reading requires risk and capacity")
     capacity = core.capacity
@@ -796,7 +797,7 @@ def _live_reading(core, deployment, now):
         # The kinetic envelope asks for at least ``assisted``. Between the declared margins
         # only the geometry's own profile knows the level, so require the strictest one.
         floor = "assisted" if floor == "stable" else "regulated"
-    return rfc8785.dumps(reading), written, reading["capacity"]["relation"], floor
+    return canonical_json(reading), written, reading["capacity"]["relation"], floor
 
 
 def _vetoing_authorities(soul):

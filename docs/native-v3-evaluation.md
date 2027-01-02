@@ -1715,6 +1715,13 @@ ledger, counters, topology, profile or evidence still changes it. Exact ratios
 may use the internal bounded `n`/`d` string form; there is no new public wire
 precision rule.
 
+One native evaluation needs this assessment twice: for the live core reading, and for
+its own gate. It asks the source both times. If both answers are the same bytes, and both
+places have the same normalizer object, the calculation runs only once. Its result ends
+with that evaluation. So a normalizer has to give the same number for the same question,
+and must use nothing else. It is not asked again, so the evaluation would not notice if it
+failed or changed its mind in between. What can go away or change belongs to the source.
+
 Select the verifier on `InstalledEnvironmentVerifier` and its exact profile as
 `NativeCoreContext.ambient_profile_bytes`. Known pressure can only raise the
 adversarial-pressure factor; it cannot repair missing baseline measurements.

@@ -8,8 +8,9 @@ schemas supply content; Library validates carriage and restriction direction.
 from dataclasses import dataclass
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .root_lifecycle import _time
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .execution_observation import _name,_digest as is_digest
@@ -106,7 +107,7 @@ class InstalledNormativeDemandVerifier:
             raise ValidationError("normative inputs require healthy current clock")
         baseline=as_decimal(baseline_demand,name="pre-norm demand",minimum=0,maximum=100)
         p=profile_terms(_parse_jcs_object(self.profile_bytes));policy=_digest(p,self.algorithm)
-        deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm)
+        deployment=digest_jcs(self.deployment_profile_bytes,self.algorithm)
         operation_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(operation_bytes)
         invocation=digest_demand_operation(op,algorithm=self.algorithm)
         source=self.context_source.resolve(deployment_profile_bytes=self.deployment_profile_bytes,profile_bytes=self.profile_bytes,
@@ -139,12 +140,11 @@ class InstalledNormativeDemandVerifier:
             seen.add(item["id"]);expiry=min(expiry,item["expires_at"])
             demands.append(as_decimal(item["demand"],name="whole-action normative demand",minimum=0,maximum=100))
         required=max(demands)
-        import rfc8785
         frame={key:value for key,value in s.items() if key not in ("checked_at","expires_at")}
         result=object.__new__(NormativeDemandAssessment)
         for key,value in dict(demand=max(baseline,required),baseline_demand=baseline,required_demand=required,
                 deployment_digest=deployment,operation_digest=invocation,profile_bytes=self.profile_bytes,profile_digest=policy,
                 external_schema_bytes=self.external_schema_bytes,evaluated_at=evaluated_at,expires_at=expiry,zone=s["zone"],
                 topology_epoch=s["topology_epoch"],authenticated_state_bytes=source.state_bytes,source_evidence_bytes=source.evidence_bytes,
-                frame_bytes=rfc8785.dumps(frame),frame_digest=_digest(frame,self.algorithm)).items():object.__setattr__(result,key,value)
+                frame_bytes=canonical_json(frame),frame_digest=_digest(frame,self.algorithm)).items():object.__setattr__(result,key,value)
         return result

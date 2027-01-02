@@ -8,9 +8,10 @@ from this module authorizes action or asserts delivery/record persistence.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
+from .canonical_json import canonical_json
 from .hand_back import InstalledHandBackVerifier,HandBackAssessment,_instant
 from .lease import LeaseProjection,project_lease
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .demand_supplier import _digest
 from .root_lifecycle import _time
@@ -72,7 +73,7 @@ class InstalledNonClearanceVerifier:
                 or not callable(getattr(self.context_source,"resolve",None))):
             raise ValidationError("invalid installed non-clearance verifier")
         p=_profile(_parse_jcs_object(self.profile_bytes));hb=self.hand_back_verifier
-        if p["hand_back_profile_digest"]!=_digest(_parse_jcs_object(hb.profile_bytes),hb.algorithm) or p["zone"]!=_parse_jcs_object(hb.profile_bytes)["zone"]:
+        if p["hand_back_profile_digest"]!=digest_jcs(hb.profile_bytes,hb.algorithm) or p["zone"]!=_parse_jcs_object(hb.profile_bytes)["zone"]:
             raise ValidationError("non-clearance differs from selected hand-back profile/zone")
 
     def evaluate(self,message_bytes,*,actual_operation,evaluated_at,clock_healthy):
@@ -111,7 +112,7 @@ class InstalledNonClearanceVerifier:
             s=_parse_jcs_object(source.state_bytes)
             if (set(s)!={"deployment_digest","profile_digest","operation_digest","subject","zone","managed_relation_id","checked_at","expires_at",
                     "principal","consequence_class","mutates_relation","current_grant_epoch","template_digest","lease","intent","adverse_stop"}
-                    or s["deployment_digest"]!=_digest(_parse_jcs_object(hb.deployment_profile_bytes),hb.algorithm)
+                    or s["deployment_digest"]!=digest_jcs(hb.deployment_profile_bytes,hb.algorithm)
                     or s["profile_digest"]!=_digest(p,hb.algorithm) or s["operation_digest"]!=digest_demand_operation(op,algorithm=hb.algorithm)
                     or s["subject"]!=op["actor"] or s["zone"]!=p["zone"] or not _name(s["managed_relation_id"])
                     or not _name(s["principal"]) or s["consequence_class"] not in ("Logistics","Coordination","Relational")
@@ -148,10 +149,9 @@ class InstalledNonClearanceVerifier:
                     evaluated_at=evaluated_at,formation=authority["formation"])
                 if (adverse["reason"]=="revoked_by_principal")!=(authority["claimant"]==s["principal"]):return result()
                 if not formation_authority.direct_revocation:return result(reason="CLEARANCE_FORMATION_CONTEST_REQUIRED")
-            import rfc8785
             if _digest(message["hand_back"],hb.algorithm)!=adverse["hand_back_digest"]:return result()
             in_hand_back_verifier=True
-            hand_back=hb.evaluate(rfc8785.dumps(message["hand_back"]),actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
+            hand_back=hb.evaluate(canonical_json(message["hand_back"]),actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
             in_hand_back_verifier=False
             if not hand_back.valid:return result()
             wire=_parse_jcs_object(hand_back.hand_back_bytes);hs=_parse_jcs_object(hand_back.authenticated_state_bytes)

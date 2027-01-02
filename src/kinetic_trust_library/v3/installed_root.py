@@ -12,9 +12,10 @@ from fractions import Fraction
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.agent_identity import validate_agent_uri
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
+from .canonical_json import canonical_json
 from .root_lifecycle import RootLifecycleEvent, project_root_lifecycle, _time
 from .root_projection import validate_root_projection
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .sponsorship_repair import InstalledSponsorshipRepairVerifier,SponsorshipRepairAssessment
 from .federated_sponsorship import InstalledFederatedSponsorshipVerifier,FederatedSponsorshipAssessment
 from .demand_supplier import _digest
@@ -155,7 +156,7 @@ class InstalledRootVerifier:
         if receiver != home:
             cross_zone = self.federated_sponsorship_verifier
             if (cross_zone is None or context.get("federated_sponsorship_profile_digest")
-                    != _digest(_parse_jcs_object(cross_zone.profile_bytes), self.algorithm)):
+                    != digest_jcs(cross_zone.profile_bytes,self.algorithm)):
                 raise RootVerificationFailure("invalid_instrument")
         if self.sponsorship_repair_verifier is None and "sponsorship_repair_profile_digest" in context:
             raise RootVerificationFailure("invalid_instrument")
@@ -191,7 +192,6 @@ class InstalledRootVerifier:
             return False
 
     def evaluate(self, evidence: bytes, *, context_bytes: bytes, evaluated_at: int) -> RootAssessment:
-        import rfc8785
         if type(evidence) is not bytes or type(context_bytes) is not bytes or not _time(evaluated_at):
             raise ValidationError("root evidence/context must be immutable with a valid evaluation time")
         context = _parse_jcs_object(context_bytes)
@@ -328,7 +328,7 @@ class InstalledRootVerifier:
             score = Decimal(0)
             exact_score = Fraction(0)
         result = object.__new__(RootAssessment)
-        for name, value in (("projection_bytes", rfc8785.dumps(projection)), ("score", score),
+        for name, value in (("projection_bytes", canonical_json(projection)), ("score", score),
                             ("complete_instrument_bytes", evidence), ("context_bytes", context_bytes),
                             ("evaluated_at", evaluated_at),
                             ("score_numerator", exact_score.numerator), ("score_denominator", exact_score.denominator),

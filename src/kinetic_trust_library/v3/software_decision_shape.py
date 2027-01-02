@@ -9,6 +9,7 @@ import hashlib
 import json
 from kinetic_trust_library.errors import ValidationError
 from .trust_proof_json import _parse_jcs_object
+from .passed import Fitting
 from .root_lifecycle import _time
 
 
@@ -25,11 +26,14 @@ def software_decision_validator():
     return Draft202012Validator(schema)
 
 
+_FITS=Fitting(software_decision_validator)
+
+
 def parse_software_decision(raw):
     if type(raw) is not bytes or len(raw)>262144:
         raise ValidationError("software decision requires bounded immutable canonical bytes")
     body=_parse_jcs_object(raw)
-    if not software_decision_validator().is_valid(body):
+    if not _FITS(body):
         raise ValidationError("software decision does not satisfy the installed proposal schema")
     if any(not _time(body[k]) for k in ("consumption_epoch","evaluated_at","expires_at")) or body["consumption_epoch"]==0:
         raise ValidationError("software decision control fields require safe integer tokens")

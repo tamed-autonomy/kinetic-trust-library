@@ -7,6 +7,7 @@ Service still owns complete authorization, custody, atomic fencing and effects.
 from dataclasses import dataclass
 from kinetic_trust_library._uri import validate_absolute_uri
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .native_evaluation import InstalledNativeEvaluationVerifier,NativeEvaluationResult
 from .hand_back import _instant
 from .hand_back_template import InstalledHandBackTemplateVerifier,HandBackTemplateAssessment
@@ -15,7 +16,7 @@ from .lease import LeaseProjection,project_lease
 from .formation_authority import project_formation_authority
 from .root_lifecycle import _time
 from .execution_observation import _name,_digest as is_digest
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .request_binding import digest_complete_proof
@@ -179,13 +180,13 @@ class InstalledClearanceVerifier:
                 or ev.proof_verifier is not self.native_verifier.association_verifier.proof_verifier
                 or _parse_jcs_object(ev.profile_bytes)["zone"]!=p["zone"]
                 or _parse_jcs_object(ev.profile_bytes)["refresh_path"]==_parse_jcs_object(self.non_clearance_verifier.profile_bytes)["reissue_path"]
-                or p["proof_expiry_profile_digest"]!=_digest(_parse_jcs_object(ev.profile_bytes),hb.algorithm)):
+                or p["proof_expiry_profile_digest"]!=digest_jcs(ev.profile_bytes,hb.algorithm)):
             raise ValidationError("proof refresh requires exact native proof/management policy and distinct lease reissue path")
         mv=self.management_verifier
         if ("management_profile_digest" in p)!=(mv is not None):raise ValidationError("Clear management selection must be symmetric")
         if mv is not None and (type(mv) is not InstalledManagementVerifier or mv.hand_back_verifier is not hb
                 or _parse_jcs_object(mv.profile_bytes)["zone"]!=p["zone"]
-                or p["management_profile_digest"]!=_digest(_parse_jcs_object(mv.profile_bytes),hb.algorithm)):
+                or p["management_profile_digest"]!=digest_jcs(mv.profile_bytes,hb.algorithm)):
             raise ValidationError("Clear management differs from installed return-path/zone policy")
         av=self.authority_verifier
         if ("authority_profile_digest" in p)!=(av is not None):
@@ -193,13 +194,13 @@ class InstalledClearanceVerifier:
         if av is not None and (type(av) is not InstalledAuthoritySeparationVerifier or av.deployment_profile_bytes!=hb.deployment_profile_bytes
                 or av.algorithm!=hb.algorithm or _parse_jcs_object(av.profile_bytes)["zone"]!=p["zone"]
                 or _parse_jcs_object(av.profile_bytes)["lease_authority"]!=_parse_jcs_object(self.non_clearance_verifier.profile_bytes)["lease_authority"]
-                or p["authority_profile_digest"]!=_digest(_parse_jcs_object(av.profile_bytes),hb.algorithm)):
+                or p["authority_profile_digest"]!=digest_jcs(av.profile_bytes,hb.algorithm)):
             raise ValidationError("Clear authority audit differs from actual deployment/zone/issuer policy")
         rv=self.reissue_verifier
         if ("reissue_profile_digest" in p)!=(rv is not None) or (hb.hysteresis_verifier is not None)!=(rv is not None):
             raise ValidationError("Clear hysteresis and reissue selection must be symmetric")
         if rv is not None and (type(rv) is not InstalledHandBackReissueVerifier or rv.hysteresis_verifier is not hb.hysteresis_verifier
-                or p["reissue_profile_digest"]!=_digest(_parse_jcs_object(rv.profile_bytes),hb.algorithm)):
+                or p["reissue_profile_digest"]!=digest_jcs(rv.profile_bytes,hb.algorithm)):
             raise ValidationError("Clear reissue differs from installed hand-back ledger/profile")
         cv=self.relational_commit_verifier
         if (p["relational_clear"]=="conditional-single-use-v1")!=(cv is not None):
@@ -207,7 +208,7 @@ class InstalledClearanceVerifier:
         if cv is not None and (type(cv) is not InstalledRelationalCommitVerifier or rv is None
                 or cv.decision_verifier.relational_verifier is not rv.relational_verifier
                 or self.native_verifier.boundary_verifier is None
-                or p["relational_commit_profile_digest"]!=_digest(_parse_jcs_object(cv.profile_bytes),hb.algorithm)
+                or p["relational_commit_profile_digest"]!=digest_jcs(cv.profile_bytes,hb.algorithm)
                 or _parse_jcs_object(cv.profile_bytes)["authority"]!=_parse_jcs_object(self.non_clearance_verifier.profile_bytes)["lease_authority"]):
             raise ValidationError("relational Clear requires the exact reissue/decision/authority policy and native boundary")
         if (self.non_clearance_verifier.hand_back_verifier is not hb
@@ -215,7 +216,7 @@ class InstalledClearanceVerifier:
                 or self.native_verifier.association_verifier.algorithm!=hb.algorithm
                 or self.native_verifier.readiness_verifier.readiness_verifier.receiving_zone!=p["zone"]
                 or _parse_jcs_object(hb.profile_bytes)["zone"]!=p["zone"]
-                or p["non_clearance_profile_digest"]!=_digest(_parse_jcs_object(self.non_clearance_verifier.profile_bytes),hb.algorithm)):
+                or p["non_clearance_profile_digest"]!=digest_jcs(self.non_clearance_verifier.profile_bytes,hb.algorithm)):
             raise ValidationError("clearance policies differ on native deployment/zone or return path")
 
     def evaluate(self,native_result,*,actual_operation,evaluated_at,clock_healthy,relational_token_bytes=None,previous_management=None):
@@ -251,8 +252,8 @@ class InstalledClearanceVerifier:
             if not management.valid:return result("CLEARANCE_MANAGEMENT_INVALID",hand_back_required=management.hand_back_required)
             if management.management.regime!="managed":return result("CLEARANCE_UNMANAGED",hand_back_required=management.hand_back_required)
         invocation=digest_demand_operation(op,algorithm=hb.algorithm)
-        deployment=_digest(_parse_jcs_object(hb.deployment_profile_bytes),hb.algorithm)
-        geometry_digest=None if native_result.canonical_geometry_bytes is None else _digest(_parse_jcs_object(native_result.canonical_geometry_bytes),hb.algorithm)
+        deployment=digest_jcs(hb.deployment_profile_bytes,hb.algorithm)
+        geometry_digest=None if native_result.canonical_geometry_bytes is None else digest_jcs(native_result.canonical_geometry_bytes,hb.algorithm)
         source=consult("clearance",self.context_source.resolve,deployment_profile_bytes=hb.deployment_profile_bytes,profile_bytes=self.profile_bytes,
             operation_bytes=op_bytes,native_geometry_digest=geometry_digest,evaluated_at=evaluated_at)
         if source is None:return result("CLEARANCE_SOURCE_UNAVAILABLE",hand_back_required=True)
@@ -271,13 +272,12 @@ class InstalledClearanceVerifier:
                 or not _time(s["checked_at"]) or s["checked_at"]!=evaluated_at or not _time(s["expires_at"]) or s["expires_at"]<=evaluated_at
                 or s["native_geometry_digest"]!=geometry_digest):
             raise ValidationError("clearance registry differs from current actual native evaluation scope")
-        import rfc8785
         if s["adverse_stop"] is not None:
             if source.hand_back_bytes is None:return result("CLEARANCE_HAND_BACK_REQUIRED",hand_back_required=True)
             stop=s["adverse_stop"]
             if type(stop) is not dict or stop.get("kind") not in ("Revoked","Exceeded"):
                 raise ValidationError("actual current stop requires a typed adverse variant")
-            non_clearance=self.non_clearance_verifier.evaluate(rfc8785.dumps(dict(kind=stop["kind"],hand_back=_parse_jcs_object(source.hand_back_bytes))),
+            non_clearance=self.non_clearance_verifier.evaluate(canonical_json(dict(kind=stop["kind"],hand_back=_parse_jcs_object(source.hand_back_bytes))),
                 actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
             if not non_clearance.valid:return result("CLEARANCE_HAND_BACK_INVALID",hand_back_required=True)
             if _requested_operation(native_result)!=op_bytes:return result("CLEARANCE_NATIVE_BINDING",hand_back_required=True)
@@ -344,7 +344,7 @@ class InstalledClearanceVerifier:
             if s["management_admission_anchor"]!=admission["anchor"] or lease.issued_at<admission["occurred_at"]:
                 return result("CLEARANCE_MANAGEMENT_GRANT_BINDING",hand_back_required=True)
         if lease.reason=="LEASE_EXPIRED":
-            non_clearance=self.non_clearance_verifier.evaluate(rfc8785.dumps(dict(kind="Expired",reissue_path=np["reissue_path"])),
+            non_clearance=self.non_clearance_verifier.evaluate(canonical_json(dict(kind="Expired",reissue_path=np["reissue_path"])),
                 actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
             if non_clearance.valid:return result(non_clearance.reason,"Expired",min(s["expires_at"],non_clearance.expires_at))
             return result("CLEARANCE_EXPIRY_UNVERIFIED",hand_back_required=True)
@@ -361,7 +361,7 @@ class InstalledClearanceVerifier:
         if (_requested_operation(native_result)!=op_bytes or ready is None or ready.deployment_profile_digest!=deployment):
             return result("CLEARANCE_NATIVE_BINDING",hand_back_required=True)
         if self.reissue_verifier is not None:
-            reissue=self.reissue_verifier.evaluate(rfc8785.dumps(s["lease"]),actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
+            reissue=self.reissue_verifier.evaluate(canonical_json(s["lease"]),actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy)
             if (reissue.current_grant_epoch!=s["current_grant_epoch"] or reissue.lease_id!=lease.lease_id or reissue.issued_at!=lease.issued_at):
                 return result("CLEARANCE_REISSUE_BINDING",hand_back_required=True)
             if not reissue.eligible:return result(reissue.reason,hand_back_required=True)
@@ -391,7 +391,7 @@ class InstalledClearanceVerifier:
         if authority_separation is not None:expiry=min(expiry,authority_separation.expires_at)
         if management is not None:expiry=min(expiry,management.expires_at)
         if lease.single_use_required:
-            relational_commit=self.relational_commit_verifier.evaluate(relational_token_bytes,rfc8785.dumps(s["lease"]),
+            relational_commit=self.relational_commit_verifier.evaluate(relational_token_bytes,canonical_json(s["lease"]),
                 evidence_digest=geometry_digest,actual_operation=op,evaluated_at=evaluated_at,clock_healthy=clock_healthy,not_after=expiry)
             if not relational_commit.conditional_commit:return result(relational_commit.reason,hand_back_required=True)
             human=relational_commit.decision;hr=human.reissue;pr=reissue.relational

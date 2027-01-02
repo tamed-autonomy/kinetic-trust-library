@@ -10,7 +10,7 @@ from kinetic_trust_library.errors import ValidationError,ProofFormatError
 from .hand_back_declaration import check_declared_hand_back
 from .hand_back import _wire_validator,_instant,_sealed_delivery
 from .hand_back_template import validate_return_path
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .demand_supplier import _digest
 from .execution_observation import _name,_digest as is_digest
@@ -84,7 +84,7 @@ class InstalledBootstrapHandBackVerifier:
         if hv is not None:
             from .installed_hysteresis import InstalledHandBackHysteresisVerifier
             if (type(hv) is not InstalledHandBackHysteresisVerifier or hv.deployment_profile_bytes!=self.deployment_profile_bytes
-                    or hv.algorithm!=self.algorithm or p["hysteresis_profile_digest"]!=_digest(_parse_jcs_object(hv.profile_bytes),self.algorithm)):
+                    or hv.algorithm!=self.algorithm or p["hysteresis_profile_digest"]!=digest_jcs(hv.profile_bytes,self.algorithm)):
                 raise ValidationError("bootstrap hysteresis differs from installed deployment/profile")
             hp=_parse_jcs_object(hv.profile_bytes)
             if hp["zone"]!=p["zone"] or any(hp["classes"][kind]["minimum_seconds"]!=c["minimum_reissue_seconds"] for kind,c in p["classes"].items()):
@@ -127,7 +127,7 @@ class InstalledBootstrapHandBackVerifier:
                     "template_lookup","fallback"}
             if self.hysteresis_verifier is not None:expected.add("stop_anchor")
             if (set(s)!=expected
-                    or s["deployment_digest"]!=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm)
+                    or s["deployment_digest"]!=digest_jcs(self.deployment_profile_bytes,self.algorithm)
                     or s["profile_digest"]!=_digest(p,self.algorithm) or s["operation_digest"]!=digest_demand_operation(op,algorithm=self.algorithm)
                     or s["subject"]!=op["actor"] or s["subject_profile"] not in ("software","person") or s["zone"]!=p["zone"]
                     or s["lease_authority"]!=p["lease_authority"] or s["lease"] is not None or s["reason"]!="mint_refused" or s["stop_origin"]!="system"

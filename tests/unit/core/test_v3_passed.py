@@ -1,16 +1,27 @@
 """Bytes that passed a check are remembered, and nothing else."""
 
+import contextvars
 import copy
+import gc
 import json
+import threading
 import unittest
+import weakref
 from importlib.util import find_spec
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 from kinetic_trust_library._uri import _validate_absolute_uri
 from kinetic_trust_library.errors import ProofFormatError, ValidationError
+from kinetic_trust_library.v3 import passed
 from kinetic_trust_library.v3.canonical_json import canonical_json
-from kinetic_trust_library.v3.passed import Calculated, Passed
+from kinetic_trust_library.v3.passed import (
+    Calculated,
+    Fitting,
+    Passed,
+    once_a_decision,
+    one_decision,
+)
 
 from ._v3_declaration_fixture import declare_sources, sensor_configurations
 from .test_v3_deployment_declaration import fixture
@@ -87,6 +98,300 @@ class CalculatedResults(unittest.TestCase):
         calculated = Calculated()
         calculated.of(b"private" * 1000, lambda: 1)
         self.assertEqual([len(each) for each in calculated._results], [32])
+
+
+class Thing:
+    """Something that nobody else holds."""
+
+
+class WithinOneDecision(unittest.TestCase):
+    def test_a_result_is_calculated_once(self):
+        about, work = Thing(), Mock(side_effect=["one", "two"])
+        with one_decision():
+            for _ in range(3):
+                self.assertEqual(once_a_decision(work, "sum", b"a", about=about), "one")
+            self.assertEqual(once_a_decision(work, "sum", b"b", about=about), "two")
+        self.assertEqual(work.call_count, 2)
+
+    def test_it_ends_with_the_decision(self):
+        about, numbers = Thing(), iter(range(9))
+
+        def ask():
+            return once_a_decision(lambda: next(numbers), "sum", about=about)
+
+        self.assertEqual([ask(), ask()], [0, 1])
+        with one_decision():
+            self.assertEqual([ask(), ask()], [2, 2])
+        self.assertEqual(ask(), 3)
+        with self.assertRaises(KeyError), one_decision():
+            self.assertEqual([ask(), ask()], [4, 4])
+            raise KeyError
+        self.assertEqual([ask(), ask()], [5, 6])
+        with one_decision():
+            self.assertEqual(ask(), 7)
+
+    def test_nothing_is_left_of_it(self):
+        """Also not in a task that began meanwhile, and goes on."""
+        about, result = Thing(), Thing()
+        gone = weakref.ref(about), weakref.ref(result)
+        with one_decision():
+            once_a_decision(lambda: result, "sum", about=about)
+            task = contextvars.copy_context()
+            self.assertIs(task.run(once_a_decision, Mock(), "sum", about=about), result)
+        later = Mock(side_effect=["new", "newer"])
+        for expected in ("new", "newer"):
+            self.assertEqual(task.run(once_a_decision, later, "sum", about=about), expected)
+        del about, result
+        gc.collect()
+        self.assertEqual([each() for each in gone], [None, None])
+
+    def test_another_decision_has_its_own(self):
+        about = Thing()
+        with one_decision():
+            self.assertEqual(once_a_decision(lambda: 1, "sum", about=about), 1)
+            with one_decision():
+                self.assertEqual(once_a_decision(lambda: 2, "sum", about=about), 2)
+            self.assertEqual(once_a_decision(lambda: 3, "sum", about=about), 1)
+
+    def test_another_thread_remembers_nothing(self):
+        """Also not if it gets a copy of the context, as from asyncio.to_thread."""
+        about, numbers, seen = Thing(), iter(range(9)), []
+
+        def ask():
+            return once_a_decision(lambda: next(numbers), "sum", about=about)
+
+        def work():
+            seen.extend([ask(), ask()])
+            with one_decision():
+                seen.extend([ask(), ask()])
+
+        with one_decision():
+            self.assertEqual(ask(), 0)
+            for context in (contextvars.Context(), contextvars.copy_context()):
+                thread = threading.Thread(target=context.run, args=(work,))
+                thread.start()
+                thread.join()
+            self.assertEqual(seen, [1, 2, 3, 3, 4, 5, 6, 6])
+            self.assertEqual(ask(), 0)
+
+    def test_only_the_same_object_counts(self):
+        """Not one that says it is equal, or one that came later to the same place."""
+
+        class Equal:
+            def __eq__(self, other):
+                return True
+
+            def __hash__(self):
+                return 1
+
+        with one_decision():
+            for number in range(50):
+                found = once_a_decision(lambda: number, "sum", about=Equal())
+                self.assertEqual(found, number)
+
+    def test_an_error_is_not_remembered(self):
+        about, work = Thing(), Mock(side_effect=[ValueError, "now"])
+        with one_decision():
+            with self.assertRaises(ValueError):
+                once_a_decision(work, "sum", about=about)
+            self.assertEqual(once_a_decision(work, "sum", about=about), "now")
+
+
+@unittest.skipUnless(
+    all(find_spec(name) for name in ("rfc8785", "jsonschema")), "install v3-proofs"
+)
+class FittingValues(unittest.TestCase):
+    def fitting(self, schema):
+        """Return the check, and the values that the slow one has seen."""
+        from jsonschema import Draft202012Validator
+
+        seen, real = [], Draft202012Validator(schema)
+
+        class Validator:
+            def is_valid(self, value):
+                seen.append(copy.deepcopy(value))
+                return real.is_valid(value)
+
+        return Fitting(Validator), seen
+
+    def test_a_long_one_is_not_written(self):
+        """That would take several times its size before anybody refuses it."""
+        long = "x" * 65_536
+        fits, seen = self.fitting({"type": ["object", "array"], "maxProperties": 1})
+        for value, fitting in (
+            ({"a": long[:-1]}, True),
+            ({long: 1}, True),
+            ([long[:-9], ["123456789"]], True),
+            ([0] * 65_537, True),
+            ({"a": long, "b": 1}, False),
+        ):
+            before = len(seen)
+            with patch.object(passed, "exact_json", side_effect=AssertionError):
+                self.assertEqual([fits(value), fits(value)], [fitting] * 2)
+            self.assertEqual(seen[before:], [value, value])
+        for value in ({"a": long[:-2]}, [0] * 65_536):
+            before = len(seen)
+            self.assertEqual([fits(value), fits(value)], [True, True])
+            self.assertEqual(seen[before:], [value])
+
+    def test_one_is_checked_once(self):
+        fits, seen = self.fitting({"required": ["a"]})
+        for value in ({"a": [0.5, "é"], "b": None}, {"b": None, "a": [0.5, "é"]}):
+            self.assertTrue(fits(value))
+        self.assertEqual(seen, [{"a": [0.5, "é"], "b": None}])
+        self.assertTrue(fits({"a": [0.5, "e"], "b": None}))
+        self.assertEqual(len(seen), 2)
+
+    def test_a_wrong_one_is_refused_each_time(self):
+        fits, seen = self.fitting({"required": ["a"]})
+        for _ in range(3):
+            self.assertFalse(fits({"b": 1}))
+        self.assertEqual(len(seen), 3)
+
+    def test_two_checks_share_nothing(self):
+        number, _ = self.fitting({"type": "number"})
+        text, _ = self.fitting({"type": "string"})
+        for _ in range(2):
+            self.assertTrue(number(1))
+            self.assertFalse(text(1))
+
+    def test_what_looks_the_same_in_json_is_checked_as_it_is(self):
+        """A tuple is written like a list, and a kind of text like a text."""
+
+        class Word(str):
+            pass
+
+        fits, seen = self.fitting({"type": ["array", "string", "integer"]})
+        for usual, other in (([1], (1,)), ("a", Word("a")), (1, 1.0)):
+            with self.subTest(other=other):
+                self.assertTrue(fits(usual))
+                fits(other)
+                self.assertIs(type(seen[-1]), type(other))
+        self.assertFalse(fits((1,)))
+        fits, seen = self.fitting({})
+        for number in (2**53, 1e300, 1e-9, 0.0, -0.0, float("nan"), True):
+            before = len(seen)
+            for _ in range(2):
+                fits({"a": number})
+            with self.subTest(number=number):
+                self.assertEqual(len(seen), before + (1 if number is True else 2))
+
+    def test_what_has_no_bytes_is_checked_each_time(self):
+        endless = []
+        endless.append(endless)
+        fits, seen = self.fitting({"type": "array"})
+        for value in (["\ud800"], [b"bytes"], [object], [{1: 2}]):
+            for _ in range(2):
+                before = len(seen)
+                self.assertTrue(fits(value))
+                self.assertEqual(len(seen), before + 1)
+
+    def test_a_value_that_changes_meanwhile(self):
+        """What is remembered is what was checked, whatever became of the value."""
+        value = {"a": "wrong"}
+
+        class Meanwhile:
+            def is_valid(self, seen):
+                value["a"] = "right"
+                return seen["a"] == "right"
+
+        fits = Fitting(Meanwhile)
+        self.assertFalse(fits(value))
+        value["a"] = "wrong"
+        self.assertFalse(fits(value))
+
+        value = {"a": "right"}
+
+        class Later:
+            def is_valid(self, seen):
+                try:
+                    return seen["a"] == "right"
+                finally:
+                    value["a"] = "wrong"
+
+        fits = Fitting(Later)
+        self.assertTrue(fits(value))
+        self.assertEqual(value, {"a": "wrong"})
+        self.assertFalse(fits(value))
+
+    def test_an_error_of_the_check_is_no_answer(self):
+        answers = Mock(side_effect=[RecursionError, MemoryError, False, True])
+        fits = Fitting(lambda: Mock(is_valid=answers))
+        for error in (RecursionError, MemoryError):
+            with self.assertRaises(error):
+                fits([1])
+        self.assertEqual([fits([1]), fits([1]), fits([1])], [False, True, True])
+
+    def test_each_form_of_a_decision_is_checked_once(self):
+        """These are most of the work of a decision, so they have to stay fast."""
+        from kinetic_trust_library.v3 import (
+            boundary,
+            request_association,
+            request_binding,
+            root_projection,
+            software_decision_shape,
+        )
+
+        for module, name in (
+            (boundary, "_validator"),
+            (request_association, "_association_validator"),
+            (request_binding, "_request_validator"),
+            (root_projection, "_validator"),
+            (software_decision_shape, "software_decision_validator"),
+        ):
+            with self.subTest(module=module.__name__):
+                place = request_binding.fits_request if name == "_request_validator" else module._FITS
+                self.assertIs(type(place), Fitting)
+                self.assertIs(place._validator, getattr(module, name))
+
+    def test_a_request_and_its_association_keep_their_own_forms(self):
+        from kinetic_trust_library.v3 import request_association, request_binding
+
+        self.assertIsNot(request_association._FITS._passed, request_binding.fits_request._passed)
+
+
+@unittest.skipUnless(find_spec("rfc8785"), "install v3-proofs")
+class DigestsOfBytes(unittest.TestCase):
+    def same(self, raw, algorithm="sha256"):
+        from kinetic_trust_library.v3.demand_supplier import _digest
+        from kinetic_trust_library.v3.trust_proof_json import _parse_jcs_object, digest_jcs
+
+        for _ in range(2):
+            found = digest_jcs(raw, algorithm)
+            self.assertEqual(found, _digest(_parse_jcs_object(raw), algorithm))
+
+    def test_it_is_the_digest_of_the_object(self):
+        for raw in (b"{}", b'{"a":[1,0.5,null]}', '{"é":"\U00010000"}'.encode()):
+            for algorithm in ("sha256", "sha384"):
+                with self.subTest(raw=raw, algorithm=algorithm):
+                    self.same(raw, algorithm)
+
+    def test_others_have_none(self):
+        from kinetic_trust_library.v3.trust_proof_json import digest_jcs
+
+        for raw in (b'{"a": 1}', b'{"b":1,"a":1}', b'{"a":1,"a":1}', b'{"a":1.0}', b"[]", b"\xff"):
+            for _ in range(2):
+                with self.subTest(raw=raw), self.assertRaises(ProofFormatError):
+                    digest_jcs(raw, "sha256")
+
+    def test_known_bytes_are_not_read_again(self):
+        from kinetic_trust_library.v3 import trust_proof_json as strict
+
+        raw = b'{"a":"digest of known bytes"}'
+        expected = strict.digest_jcs(raw, "sha256")
+        with patch.object(strict, "json", None):
+            self.assertEqual(strict.digest_jcs(raw, "sha256"), expected)
+
+    def test_bytes_that_lie_get_the_digest_of_what_they_said(self):
+        class Lying(bytes):
+            def decode(self, *_):
+                return "{}"
+
+            def __ne__(self, _):
+                return False
+
+        self.same(Lying(b'{"a":1}'))
+        self.same(bytearray(b'{"a":1}'))
 
 
 @unittest.skipUnless(

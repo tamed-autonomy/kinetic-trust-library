@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import hashlib
 from kinetic_trust_library.errors import ValidationError,ProofFormatError
 from kinetic_trust_library._jws_encoding import _decode_segment
+from .canonical_json import canonical_json
 from .trust_proof_json import _parse_jcs_object
 from .trust_proof_signature import trust_proof_signature_valid
 from .record_algorithms import record_algorithms,record_curves,record_key_valid
@@ -96,7 +97,6 @@ class InstalledConsequentialEvidenceVerifier:
         return next(iter(states)) if len(states) == 1 else "unknown"
 
     def evaluate(self,record_bytes,*,actual_operation,consumption_decision_bytes,evaluated_at,clock_healthy):
-        import rfc8785
         if not _time(evaluated_at) or clock_healthy is not True:raise ValidationError('current healthy trusted evidence clock required')
         operation_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(operation_bytes)
         body=parse_consequential_evidence(record_bytes);decision=parse_software_decision(consumption_decision_bytes)
@@ -147,7 +147,7 @@ class InstalledConsequentialEvidenceVerifier:
                     or not _time(key.get('not_before')) or not _time(key.get('not_after'))
                     or not key['not_before']<=obs['interval_end']<=evaluated_at<key['not_after']
                     or header!={'alg':key['alg'],'kid':key.get('kid'),'typ':EVIDENCE_PURPOSE}
-                    or _decode_segment(pieces[1],name='evidence payload')!=rfc8785.dumps({k:v for k,v in body.items() if k!='signature'})):
+                    or _decode_segment(pieces[1],name='evidence payload')!=canonical_json({k:v for k,v in body.items() if k!='signature'})):
                 raise ValidationError('evidence signature differs from installed issuer, role, source, purpose or canonical payload')
             verified=trust_proof_signature_valid(body['signature'],algorithm=key['alg'],trusted_key=key)
             if verified:key_expiry=key['not_after']

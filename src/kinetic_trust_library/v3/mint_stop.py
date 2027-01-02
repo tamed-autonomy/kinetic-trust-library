@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
 from .hand_back_declaration import check_declared_hand_back
 from .hand_back import InstalledHandBackVerifier, HandBackAssessment, _instant
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
 from .execution_observation import _name, _digest as is_digest
@@ -78,7 +78,7 @@ class InstalledMintStopVerifier:
         if ("bootstrap_profile_digest" in p)!=(bv is not None):raise ValidationError("mint-stop bootstrap selection must be symmetric")
         if bv is not None:
             if (type(bv) is not InstalledBootstrapHandBackVerifier or bv.deployment_profile_bytes!=hb.deployment_profile_bytes
-                    or bv.algorithm!=hb.algorithm or p["bootstrap_profile_digest"]!=_digest(_parse_jcs_object(bv.profile_bytes),hb.algorithm)):
+                    or bv.algorithm!=hb.algorithm or p["bootstrap_profile_digest"]!=digest_jcs(bv.profile_bytes,hb.algorithm)):
                 raise ValidationError("bootstrap differs from installed authority/deployment policy")
             bp=_parse_jcs_object(bv.profile_bytes)
             if (bp["zone"]!=p["zone"] or bp["lease_authority"]!=p["authority"]
@@ -114,7 +114,7 @@ class InstalledMintStopVerifier:
             s=_parse_jcs_object(source.state_bytes)
             if (set(s)!={"deployment_digest","profile_digest","operation_digest","subject","zone","checked_at","expires_at",
                     "request","response","silence_record","authority_declaration"}
-                    or s["deployment_digest"]!=_digest(_parse_jcs_object(hb.deployment_profile_bytes),hb.algorithm)
+                    or s["deployment_digest"]!=digest_jcs(hb.deployment_profile_bytes,hb.algorithm)
                     or s["profile_digest"]!=_digest(p,hb.algorithm)
                     or s["operation_digest"]!=digest_demand_operation(op,algorithm=hb.algorithm)
                     or s["subject"]!=op["actor"] or s["zone"]!=p["zone"]

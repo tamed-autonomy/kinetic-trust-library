@@ -11,13 +11,15 @@ from fractions import Fraction
 import re
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .ambient_repair import project_ambient_window,reference_criticality_valid,ratio
 from .repair_capacity import RepairCapacityRecord,RepairCapacityWindow,project_repair_capacity,project_capacity_by_class
 from .installed_repair import HARD_ENTRIES
 from .installed_repair_recovery import validate_recovery_declaration,project_installed_recovery,project_installed_rule_repair
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
+from .passed import once_a_decision
 from .root_lifecycle import _time
 from .risk import _FACTORS
 
@@ -373,14 +375,20 @@ class InstalledAmbientRepairVerifier:
     def evaluate(self,*,actual_operation,evaluated_at,clock_healthy):
         if not _time(evaluated_at) or clock_healthy is not True:raise ValidationError("ambient verification requires a healthy current clock")
         operation_bytes=canonical_demand_operation_bytes(actual_operation);operation=_parse_jcs_object(operation_bytes)
-        profile=_profile(self.profile_bytes);policy=_digest(profile,self.algorithm)
-        deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm)
+        profile=_profile(self.profile_bytes);policy=digest_jcs(self.profile_bytes,self.algorithm)
+        deployment=digest_jcs(self.deployment_profile_bytes,self.algorithm)
         invocation=digest_demand_operation(operation,algorithm=self.algorithm)
         source=self.context_source.resolve(deployment_profile_bytes=self.deployment_profile_bytes,profile_bytes=self.profile_bytes,
             normalizer_profile_bytes=self.normalizer_profile_bytes,operation_bytes=operation_bytes,evaluated_at=evaluated_at)
         if (type(source) is not AuthenticatedAmbientContext or type(source.state_bytes) is not bytes or len(source.state_bytes)>262144
                 or type(source.evidence_bytes) is not bytes or not source.evidence_bytes):
             raise ValidationError("ambient source must authenticate complete current zone-wide evidence")
+        # The source is asked each time. Only the calculation with its answer is not repeated.
+        return once_a_decision(lambda:self._calculate(source,profile,policy,deployment,invocation,evaluated_at),
+            "ambient repair",self.algorithm,evaluated_at,self.deployment_profile_bytes,self.profile_bytes,self.normalizer_profile_bytes,
+            operation_bytes,source.state_bytes,source.evidence_bytes,about=self.normalizer)
+
+    def _calculate(self,source,profile,policy,deployment,invocation,evaluated_at):
         state=_parse_jcs_object(source.state_bytes)
         if (set(state)-{"running"}!={"deployment_digest","profile_digest","operation_digest","checked_at","expires_at","zone_id","topology_epoch",
                 "parent","ledger_head","window_ledger_head","accountable_roots","consequential","reproduction_at_idle","prior_hard_times","capacity_windows","current"}|({"recovery"} if "recovery" in profile else set())
@@ -436,7 +444,6 @@ class InstalledAmbientRepairVerifier:
             if recovery.tier in ("debt-growth","crisis") and contingency is not None:
                 available_contingency=tuple(name for name in ("triage_order","verifier_mutual_aid","admission_tightening") if contingency[name])
         result=object.__new__(AmbientRepairAssessment)
-        import rfc8785
         frame={name:value for name,value in state.items() if name not in ("checked_at","expires_at")}
         for name,value in dict(deployment_digest=deployment,operation_digest=invocation,profile_bytes=self.profile_bytes,normalizer_profile_bytes=self.normalizer_profile_bytes,
             evaluated_at=evaluated_at,expires_at=state["expires_at"],zone_id=state["zone_id"],parent_zone=None if parent is None else parent["zone_id"],
@@ -446,7 +453,7 @@ class InstalledAmbientRepairVerifier:
             supervision_floor="assisted" if pressure is None else metrics.supervision_floor,
             consequential_hosting_forbidden=(any(view.consequential_hosting_forbidden for view in views)
                 or recovery is not None and recovery.consequential_hosting_forbidden) and state["consequential"],profile_digest=policy,
-            frame_digest=_digest(frame,self.algorithm),frame_bytes=rfc8785.dumps(frame),
+            frame_digest=_digest(frame,self.algorithm),frame_bytes=canonical_json(frame),
             authenticated_state_bytes=source.state_bytes,source_evidence_bytes=source.evidence_bytes).items():object.__setattr__(result,name,value)
         return result
 

@@ -9,7 +9,7 @@ These private semantic projections do not introduce an audit wire format.
 from dataclasses import dataclass
 import hashlib
 from kinetic_trust_library.errors import ValidationError
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .root_lifecycle import _time
@@ -75,7 +75,7 @@ class InstalledExecutionObservationVerifier:
             raise ValidationError("execution observation requires healthy current clock")
         operation_bytes=canonical_demand_operation_bytes(actual_operation)
         operation=_parse_jcs_object(operation_bytes)
-        deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm)
+        deployment=digest_jcs(self.deployment_profile_bytes,self.algorithm)
         profile=_profile(_parse_jcs_object(self.profile_bytes));policy=_digest(profile,self.algorithm)
         invocation=digest_demand_operation(operation,algorithm=self.algorithm)
         source=self.context_source.resolve(deployment_profile_bytes=self.deployment_profile_bytes,

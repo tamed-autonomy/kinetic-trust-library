@@ -9,7 +9,7 @@ import re
 
 from kinetic_trust_library.errors import ValidationError
 from .root_lifecycle import _time
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 
 LEVELS = ("stable", "metacognitive", "assisted", "regulated", "silent_veto")
 
@@ -205,7 +205,7 @@ class InstalledSupervisionRailVerifier:
         operation=_parse_jcs_object(context.operation_bytes)
         if (set(state)!={"profile_digest","deployment_digest","operation_digest","evaluation_profile_digest","checked_at","scope","active_increment_digests","expires_at"}
                 or state["profile_digest"]!=c.digest(profile,level)
-                or state["deployment_digest"]!=_digest(_parse_jcs_object(context.deployment_profile_bytes),context.algorithm)
+                or state["deployment_digest"]!=digest_jcs(context.deployment_profile_bytes,context.algorithm)
                 or state["operation_digest"]!=digest_demand_operation(operation,algorithm=context.algorithm)
                 or state["evaluation_profile_digest"]!=_digest(geometry,context.algorithm)
                 or not _time(state["checked_at"]) or state["checked_at"]!=evaluated_at

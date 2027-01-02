@@ -13,7 +13,8 @@ import json
 from kinetic_trust_library.errors import ValidationError
 from .canonical_json import canonical_json
 from .trust_proof_json import _reject_duplicate, _reject_constant, _check_tree, _parse_jcs_object
-from .request_binding import _request_validator, canonical_request_bytes, digest_canonical_request, digest_complete_proof
+from .passed import Fitting
+from .request_binding import fits_request, canonical_request_bytes, digest_canonical_request, digest_complete_proof
 from .complete_proof_verifier import InstalledProofVerifier, ProofVerificationResult
 from ._source_outage import consult
 
@@ -63,6 +64,9 @@ def _association_validator():
     from jsonschema import Draft202012Validator
     schema=json.loads(files("kinetic_trust_library.v3").joinpath("schemas/request-proof-association-v1.json").read_text("utf-8"))
     return Draft202012Validator(schema,format_checker=installed_format_checker())
+
+
+_FITS=Fitting(_association_validator)
 
 
 @dataclass(frozen=True,slots=True,init=False)
@@ -119,7 +123,7 @@ class InstalledRequestAssociationVerifier:
                 raise _Failure("RB_ENCODING")
             if request.get("version")!="request-binding-v1" or association.get("version")!="request-proof-association-v1":
                 raise _Failure("RB_VERSION")
-            if not _request_validator().is_valid(request) or not _association_validator().is_valid(association):
+            if not fits_request(request) or not _FITS(association):
                 raise _Failure("RB_SCHEMA")
             if type(invocation_evidence) is not bytes:
                 raise ValidationError("actual invocation evidence must be immutable bytes")
@@ -136,7 +140,7 @@ class InstalledRequestAssociationVerifier:
             context_fields = set(request) - {"demand", "classification_profile"}
             if canonical_json({k:request[k] for k in context_fields}) != canonical_json({k:actual[k] for k in context_fields if k in actual}):
                 raise _Failure("RB_CONTEXT")
-            if (not _request_validator().is_valid(actual) or request["demand"]!=actual.get("demand")
+            if (not fits_request(actual) or request["demand"]!=actual.get("demand")
                     or request["classification_profile"]!=actual.get("classification_profile")
                     or canonical != actual_bytes
                     or any(not digest.startswith(self.algorithm+":") for digest in

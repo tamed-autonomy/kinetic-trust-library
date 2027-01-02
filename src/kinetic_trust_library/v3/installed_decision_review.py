@@ -8,9 +8,10 @@ window/threshold; prior persisted findings are not implicitly discharged here.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .hand_back_declaration import check_declared_hand_back
 from .decision_review import profile_terms,project_decision_review
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 from .execution_observation import _name,_digest as is_digest
@@ -156,7 +157,7 @@ class InstalledDecisionReviewVerifier:
         if not _name(decided_by) or not _time(evaluated_at) or clock_healthy is not True:
             raise ValidationError("actual decider and healthy current time required for production review")
         p=profile_terms(_parse_jcs_object(self.profile_bytes));policy=_digest(p,"sha256")
-        deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),"sha256")
+        deployment=digest_jcs(self.deployment_profile_bytes,"sha256")
         op_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(op_bytes)
         source=self.context_source.resolve(deployment_profile_bytes=self.deployment_profile_bytes,profile_bytes=self.profile_bytes,
             decided_by=decided_by,operation_bytes=op_bytes,evaluated_at=evaluated_at)
@@ -209,7 +210,6 @@ class InstalledDecisionReviewVerifier:
         expiry=s["expires_at"]
         if projection.next_change_at is not None:expiry=min(expiry,projection.next_change_at)
         result=object.__new__(DecisionReviewAssessment)
-        import rfc8785
         frame=_review_frame(s)
         for key,value in dict(review_current=not projection.overdue_reviews and not new_finding and not active_findings,action_permitted=False,
                 reason="DECISION_REVIEW_UNRESOLVED_FINDING" if active_findings else "DECISION_REVIEW_RUBBER_STAMP_FINDING" if new_finding else "DECISION_REVIEW_OVERDUE" if projection.overdue_reviews else "DECISION_REVIEW_RESOLVED_FINDING" if resolved_pattern else "DECISION_REVIEW_CURRENT",
@@ -217,7 +217,7 @@ class InstalledDecisionReviewVerifier:
                 profile_bytes=self.profile_bytes,operation_bytes=op_bytes,evaluated_at=evaluated_at,expires_at=expiry,
                 authenticated_state_bytes=source.state_bytes,source_evidence_bytes=source.evidence_bytes,
                 active_findings=active_findings,closed_findings=closed_findings,finding_record_required=new_finding,
-                state_revision=s["state_revision"],frame_bytes=rfc8785.dumps(frame),frame_digest=_review_frame_digest(frame)).items():object.__setattr__(result,key,value)
+                state_revision=s["state_revision"],frame_bytes=canonical_json(frame),frame_digest=_review_frame_digest(frame)).items():object.__setattr__(result,key,value)
         return result
 
 

@@ -15,6 +15,7 @@ import re
 from kinetic_trust_library.errors import ValidationError
 
 from .canonical_json import canonical_json
+from .passed import Fitting
 
 
 _COMPACT = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\Z")
@@ -33,6 +34,9 @@ def _request_validator():
     return Draft202012Validator(schema, format_checker=installed_format_checker())
 
 
+fits_request = Fitting(_request_validator)
+
+
 def canonical_request_bytes(request: dict[str, object]) -> bytes:
     """Validate and JCS-encode an already reconstructed actual request.
 
@@ -46,7 +50,7 @@ def canonical_request_bytes(request: dict[str, object]) -> bytes:
         from kinetic_trust_library.v3.trust_proof_json import _check_tree
 
         _check_tree(request, 1)
-        if not _request_validator().is_valid(request):
+        if not fits_request(request):
             raise ValidationError("v3 request does not match its proposed schema")
         canonical = canonical_json(request)
         if len(canonical) > 65_536:

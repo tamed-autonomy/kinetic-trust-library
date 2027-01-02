@@ -11,7 +11,7 @@ from kinetic_trust_library.errors import ValidationError
 from .authority_separation import project_authority_separation,_names
 from .execution_observation import _name,_digest as is_digest
 from .root_lifecycle import _time
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
 
@@ -82,7 +82,7 @@ class InstalledAuthoritySeparationVerifier:
         s=_parse_jcs_object(source.state_bytes)
         if (set(s)!={"deployment_digest","profile_digest","operation_digest","decision_digest","subject","zone","lease_authority",
                     "checked_at","expires_at","inventory","audit","attestations"}
-                or s["deployment_digest"]!=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm)
+                or s["deployment_digest"]!=digest_jcs(self.deployment_profile_bytes,self.algorithm)
                 or s["profile_digest"]!=_digest(p,self.algorithm) or s["operation_digest"]!=digest_demand_operation(op,algorithm=self.algorithm)
                 or s["decision_digest"]!=decision_digest or s["subject"]!=op["actor"] or s["zone"]!=p["zone"]
                 or s["lease_authority"]!=p["lease_authority"] or not _time(s["checked_at"]) or s["checked_at"]!=evaluated_at

@@ -8,6 +8,7 @@ state with protected effects; these results grant no execution permission.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError, ProofFormatError
+from .canonical_json import canonical_json
 from ._source_outage import consult
 from .installed_root import InstalledRootVerifier
 from .assessed_root_selection import AssessedRootSelection, select_assessed_roots
@@ -63,8 +64,7 @@ class InstalledLiveRootVerifier:
         if context.get("receiving_zone",self.expected_zone)!=self.expected_zone:
             raise ValidationError("current root context differs from the installed receiving zone")
         if "receiving_zone" not in context:
-            import rfc8785
-            object.__setattr__(self,"context_bytes",rfc8785.dumps({**context,"receiving_zone":self.expected_zone}))
+            object.__setattr__(self,"context_bytes",canonical_json({**context,"receiving_zone":self.expected_zone}))
 
     def __call__(self, payload_bytes: bytes, now: int) -> RootProofVerificationResult:
         return self.evaluate(payload_bytes,evaluated_at=now)

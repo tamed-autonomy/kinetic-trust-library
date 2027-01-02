@@ -7,6 +7,7 @@ charge expiry. Even a positive result requires atomic Service compare/reserve.
 """
 from dataclasses import dataclass
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .trust_proof_json import _parse_jcs_object
 from .software_evidence import software_binding
 from .software_decision_shape import parse_software_decision
@@ -120,7 +121,6 @@ class InstalledEffectBudgetVerifier:
             raise ValidationError('effect budget must pin the installed observer graph and recovery boundary')
 
     def evaluate(self,decision_bytes,*,actual_operation,target_revision,evaluated_at,clock_healthy,previous_assessment=None,non_dispatch=None):
-        import rfc8785
         if not _time(evaluated_at) or clock_healthy is not True or not _name(target_revision):raise ValidationError('actual target revision and healthy current effect clock required')
         op_bytes=canonical_demand_operation_bytes(actual_operation);op=_parse_jcs_object(op_bytes);p=_parse_jcs_object(self.profile_bytes)
         decision=parse_software_decision(decision_bytes);binding=software_binding(decision['request_binding'])
@@ -173,7 +173,7 @@ class InstalledEffectBudgetVerifier:
         expiry=min(s['expires_at'],evaluated_at+p['checkpoint_seconds'])
         if eligible and group:expiry=min(expiry,non_dispatch.expires_at)
         if eligible:
-            conditions=rfc8785.dumps(dict(profile_digest=s['profile_digest'],registry=p['registry'],scope=p['scope'],units=p['units'],maximum=p['maximum'],
+            conditions=canonical_json(dict(profile_digest=s['profile_digest'],registry=p['registry'],scope=p['scope'],units=p['units'],maximum=p['maximum'],
                 epoch=s['epoch'],revision=s['revision'],checkpoint_anchor=s['checkpoint_anchor'],ledger_digest=_digest(s['ledger'],self.algorithm),
                 request_id=op['request_id'],operation_fingerprint_digest=decision['request_digest'],consumption_decision_digest=_digest(decision,self.algorithm),
                 enforcement_destination=binding['enforcement_destination'],target_revision=target_revision,target_contract_digest=p['target_contract_digest'],

@@ -17,6 +17,7 @@ import hashlib
 import json
 import math
 import re
+from .canonical_json import canonical_json
 from ._jws_keys import KeyBinding
 from datetime import datetime
 from importlib.resources import files
@@ -95,7 +96,7 @@ def json_value(value, active=None):
 def canonical(value):
     try:
         json_value(value)
-        return rfc8785.dumps(value)
+        return canonical_json(value)
     except (rfc8785.CanonicalizationError, RecursionError) as error:
         raise InvalidRecord('cannot canonicalize JSON') from error
 

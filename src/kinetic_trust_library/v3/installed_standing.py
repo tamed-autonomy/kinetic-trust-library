@@ -13,9 +13,8 @@ from kinetic_trust_library.errors import ValidationError
 from .assessed_root_selection import AssessedRootSelection
 from .base_trust import NativeBaseTrust, calculate_native_base_trust, generation_ceiling
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
-from .demand_supplier import _digest
 from .root_lifecycle import _time
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .passed import Calculated
 from .installed_repair import InstalledRepairVerifier,RepairAssessment
 from .federation import InstalledFederationVerifier,FederationAssessment,FEDERATION_CEILING_PREFIX
@@ -160,7 +159,7 @@ class InstalledStandingVerifier:
         operation_bytes = canonical_demand_operation_bytes(actual_operation)
         operation = _parse_jcs_object(operation_bytes)
         profile = _parse_jcs_object(self.deployment_profile_bytes)
-        deployment_digest = _digest(profile, self.algorithm)
+        deployment_digest = digest_jcs(self.deployment_profile_bytes, self.algorithm)
         repair=None
         federation=None
         if self.repair_verifier is not None:

@@ -14,6 +14,7 @@ from fractions import Fraction
 
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from ._exact import finite_decimal
 
 
@@ -70,9 +71,8 @@ def wire_number(value):
     number = int(value) if value == value.to_integral_value() else float(value)
     # Compare the actual JCS spelling, not Python's float repr (which may use
     # a different shortest spelling at the integer/scientific boundary).
-    import rfc8785
     try:
-        spelling = rfc8785.dumps(number).decode("ascii")
+        spelling = canonical_json(number).decode("ascii")
     except (ValueError, OverflowError) as error:
         raise ValidationError("Core number has no supported canonical wire representation") from error
     if Decimal(spelling) != value:

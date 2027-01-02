@@ -10,8 +10,9 @@ from decimal import Decimal
 from fractions import Fraction
 from kinetic_trust_library._decimal import as_decimal
 from kinetic_trust_library.errors import ValidationError
+from .canonical_json import canonical_json
 from .repair import ReconciliationFacts,ReentryProjection,project_reentry,project_breach_ceiling
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .root_lifecycle import _time
 from .demand_supplier import _digest
 from .demand_operation import canonical_demand_operation_bytes,digest_demand_operation
@@ -160,10 +161,10 @@ class InstalledRepairVerifier:
                 or type(source.evidence_bytes) is not bytes or not source.evidence_bytes):
             raise ValidationError("repair source must authenticate the complete current inventory")
         state=_parse_jcs_object(source.state_bytes)
-        deployment=_digest(_parse_jcs_object(self.deployment_profile_bytes),self.algorithm)
+        deployment=digest_jcs(self.deployment_profile_bytes,self.algorithm)
         invocation=digest_demand_operation(op,algorithm=self.algorithm)
         if (set(state)!={"deployment_digest","profile_digest","operation_digest","checked_at","expires_at","actor","lineage","zone_id","breaches"}
-                or state["deployment_digest"]!=deployment or state["profile_digest"]!=_digest(profile,self.algorithm)
+                or state["deployment_digest"]!=deployment or state["profile_digest"]!=digest_jcs(self.profile_bytes,self.algorithm)
                 or state["operation_digest"]!=invocation or not _time(state["checked_at"]) or state["checked_at"]!=evaluated_at
                 or not _time(state["expires_at"]) or state["expires_at"]<=evaluated_at or state["actor"]!=op["actor"]
                 or any(type(state[name]) is not str or not state[name] for name in ("lineage","zone_id"))
@@ -224,14 +225,13 @@ class InstalledRepairVerifier:
                     current=_gained_ceiling(current,before,now,_peer_share(self.deployment_profile_bytes))
                     lifted.append((entry["breach_anchor"],current))
                 elif "ceiling_lift" in profile:
-                    import rfc8785
                     raw_acts=entry["post_record_acts"]
                     if type(raw_acts) is not list or len(raw_acts)>4096:raise ValidationError("bounded ordinary repair acts required")
                     acts=[]
                     for act in raw_acts:
                         if type(act) is not dict or set(act)!={"anchor","recorded_at","lineage","ordinary_profile_digest","record","current_anchor_verified","ordinary_admissible"}:
                             raise ValidationError("invalid authenticated ordinary repair act")
-                        acts.append(EarnedRepairAct(**{name:value for name,value in act.items() if name!="record"},record_bytes=rfc8785.dumps(act["record"])))
+                        acts.append(EarnedRepairAct(**{name:value for name,value in act.items() if name!="record"},record_bytes=canonical_json(act["record"])))
                     current=project_earned_ceiling(projection,tuple(acts),lineage=state["lineage"],evaluated_at=evaluated_at,
                         profile_bytes=self.ceiling_lift_profile_bytes,adapter=self.ceiling_lift_adapter)
                     lifted.append((entry["breach_anchor"],current))

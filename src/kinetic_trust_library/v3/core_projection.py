@@ -22,8 +22,7 @@ from .evidence_state import (
 )
 from .soul import SoulGate, SoulGateState
 from .demand_classification import NativeClassifiedDemand
-from .trust_proof_json import _parse_jcs_object
-from .demand_supplier import _digest
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .demand_operation import digest_demand_operation
 from .installed_standing import NativeStandingAssessment
 from .installed_soul import NativeSoulAssessment
@@ -173,7 +172,7 @@ def project_classified_native_core(
     if type(context) is not NativeCoreContext:
         raise ValidationError("installed native Core context is required")
     profile = _parse_jcs_object(context.deployment_profile_bytes)
-    deployment_digest = _digest(profile, context.algorithm)
+    deployment_digest = digest_jcs(context.deployment_profile_bytes, context.algorithm)
     operation_digest = digest_demand_operation(_parse_jcs_object(context.operation_bytes), algorithm=context.algorithm)
     if "boundary" in profile:
         if (type(boundary) is not BoundaryAssessment or boundary.deployment_digest!=deployment_digest
@@ -199,7 +198,7 @@ def project_classified_native_core(
         raise ValidationError("installed classified demand is required")
     if type(standing) is not NativeStandingAssessment:
         raise ValidationError("installed standing assessment is required")
-    if (demand.deployment_digest != _digest(profile, context.algorithm)
+    if (demand.deployment_digest != digest_jcs(context.deployment_profile_bytes, context.algorithm)
             or demand.operation_digest != digest_demand_operation(_parse_jcs_object(context.operation_bytes), algorithm=context.algorithm)
             or demand.evaluated_at != context.evaluated_at):
         raise ValidationError("classified demand belongs to another Core context")

@@ -13,9 +13,8 @@ from typing import Protocol
 from kinetic_trust_library._decimal import DecimalLike, as_decimal
 from kinetic_trust_library.errors import ValidationError
 from .demand_operation import canonical_demand_operation_bytes, digest_demand_operation
-from .demand_supplier import _digest
 from .installed_demand import DemandAssessment
-from .trust_proof_json import _parse_jcs_object
+from .trust_proof_json import _parse_jcs_object, digest_jcs
 from .schema_formats import installed_format_checker
 from .normative_demand import InstalledNormativeDemandVerifier
 
@@ -73,7 +72,7 @@ class InstalledDemandClassifier:
             raise ValidationError("classifier normative profile selection must be symmetric")
         if normative is not None and (type(normative) is not InstalledNormativeDemandVerifier
                 or normative.deployment_profile_bytes!=self.deployment_profile_bytes or normative.algorithm!=self.algorithm
-                or classifier["normative_input_profile_digest"]!=_digest(_parse_jcs_object(normative.profile_bytes),self.algorithm)):
+                or classifier["normative_input_profile_digest"]!=digest_jcs(normative.profile_bytes,self.algorithm)):
             raise ValidationError("classifier normative policy differs from installed deployment/profile")
 
     def classify(self, assessment: DemandAssessment, *, actual_operation: dict,
@@ -83,7 +82,7 @@ class InstalledDemandClassifier:
         operation_bytes = canonical_demand_operation_bytes(actual_operation)
         operation = _parse_jcs_object(operation_bytes)
         operation_digest = digest_demand_operation(operation, algorithm=self.algorithm)
-        deployment_digest = _digest(_parse_jcs_object(self.deployment_profile_bytes), self.algorithm)
+        deployment_digest = digest_jcs(self.deployment_profile_bytes,self.algorithm)
         if (type(evaluated_at) is not int or evaluated_at != assessment.evaluated_at
                 or assessment.operation_digest != operation_digest
                 or assessment.deployment_digest != deployment_digest):
@@ -114,7 +113,7 @@ class InstalledDemandClassifier:
             ("conservative", assessment.state == "unavailable"), ("evidence", assessment),
             ("classifier_profile_bytes",self.classifier_profile_bytes),
             ("classification_profile_id",_parse_jcs_object(self.classifier_profile_bytes)["id"]),
-            ("classification_profile_digest",_digest(_parse_jcs_object(self.classifier_profile_bytes),self.algorithm)),
+            ("classification_profile_digest",digest_jcs(self.classifier_profile_bytes,self.algorithm)),
             ("pre_normative_demand",before),("normative",normative),
         ):
             object.__setattr__(result, name, value)
